@@ -1,0 +1,6 @@
+scratch/
+.agents/
+.claude/
+implementation_plan*.md
+*.log
+node_modules/

@@ -1,0 +1,12 @@
+{
+  "chat-cost-command": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node \"C:/Users/Rinat/.gemini/config/plugins/chat-cost-hud/hooks/calc-chat-cost.mjs\"",
+        "timeout": 5
+      }
+    ]
+  }
+}

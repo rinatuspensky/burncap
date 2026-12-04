@@ -1,0 +1,20 @@
+{
+  "display_name": "Цена и КПД чата",
+  "description": "Живая боковая панель стоимости беседы ($ API-экв.), токенов по моделям, экономии переключениями, налога на контекст и интегрального КПД (0–100) с автопереключением между чатами и сводкой за день.",
+  "command": "node",
+  "args": [
+    "server.mjs"
+  ],
+  "has_web_ui": true,
+  "restart_policy": "always",
+  "ui_config": {
+    "display_name": "Цена и КПД",
+    "views": [
+      {
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "path": "/",
+        "title": "💰 Цена и КПД"
+      }
+    ]
+  }
+}

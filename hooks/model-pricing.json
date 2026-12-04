@@ -1,0 +1,126 @@
+{
+  "note": "API-эквивалент цен за 1M токенов (USD) и относительный вес лимита подписки (quotaWeight). При окне > tieredThreshold (200K) включается множитель tieredMultiplier.",
+  "tieredThreshold": 200000,
+  "defaultModel": {
+    "label": "Gemini 4 Carbon (Low)",
+    "tier": "light",
+    "input": 0.50,
+    "cacheRead": 0.05,
+    "output": 3.00,
+    "tieredMultiplier": 1.5,
+    "quotaWeight": 0.4,
+    "quotaLabel": "🟢 Низкий"
+  },
+  "models": {
+    "gemini-3.8-flash-low": {
+      "label": "Gemini 3.8 Flash (Low)",
+      "tier": "flash",
+      "input": 0.15,
+      "cacheRead": 0.02,
+      "output": 0.60,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.15,
+      "quotaLabel": "🟢 Минимальный"
+    },
+    "gemini-3.8-flash-medium": {
+      "label": "Gemini 3.8 Flash (Med)",
+      "tier": "flash",
+      "input": 0.25,
+      "cacheRead": 0.03,
+      "output": 1.00,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.25,
+      "quotaLabel": "🟢 Минимальный"
+    },
+    "gemini-4-carbon-low": {
+      "label": "Gemini 4 Carbon (Low)",
+      "tier": "light",
+      "input": 0.50,
+      "cacheRead": 0.05,
+      "output": 3.00,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.4,
+      "quotaLabel": "🟢 Низкий"
+    },
+    "gemini-4-neon-low": {
+      "label": "Gemini 4 Neon (Low)",
+      "tier": "mid",
+      "input": 0.80,
+      "cacheRead": 0.08,
+      "output": 4.50,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.65,
+      "quotaLabel": "🟡 Умеренный"
+    },
+    "gemini-4-neon-medium": {
+      "label": "Gemini 4 Neon (Med)",
+      "tier": "mid",
+      "input": 1.00,
+      "cacheRead": 0.10,
+      "output": 6.00,
+      "tieredMultiplier": 1.75,
+      "quotaWeight": 0.8,
+      "quotaLabel": "🟡 Умеренный"
+    },
+    "gemini-4-hydrogen-low": {
+      "label": "Gemini 4 Hydrogen (Low)",
+      "tier": "pro",
+      "input": 1.50,
+      "cacheRead": 0.15,
+      "output": 10.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 1.2,
+      "quotaLabel": "🟠 Средне-высокий"
+    },
+    "gemini-4-hydrogen-medium": {
+      "label": "Gemini 4 Hydrogen (Med)",
+      "tier": "pro",
+      "input": 2.00,
+      "cacheRead": 0.20,
+      "output": 12.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 1.6,
+      "quotaLabel": "🟠 Высокий"
+    },
+    "gemini-4-hydrogen-tiered-high": {
+      "label": "Gemini 4 Hydrogen (High)",
+      "tier": "flagship",
+      "input": 2.50,
+      "cacheRead": 0.25,
+      "output": 15.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 2.2,
+      "quotaLabel": "🔥 Высокий"
+    },
+    "gemini-4-hydrogen-tiered-xhigh": {
+      "label": "Gemini 4 Hydrogen (XHigh)",
+      "tier": "flagship",
+      "input": 3.50,
+      "cacheRead": 0.35,
+      "output": 20.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 3.0,
+      "quotaLabel": "🔥 Максимальный"
+    },
+    "claude-sonnet-5-5-low": {
+      "label": "Claude Sonnet 5.5 (Low)",
+      "tier": "pro",
+      "input": 3.00,
+      "cacheRead": 0.30,
+      "output": 15.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 2.0,
+      "quotaLabel": "🟠 Высокий"
+    },
+    "claude-opus-5-5-low": {
+      "label": "Claude Opus 5.5 (Low)",
+      "tier": "flagship",
+      "input": 5.00,
+      "cacheRead": 0.50,
+      "output": 25.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 3.5,
+      "quotaLabel": "🔥 Максимальный"
+    }
+  }
+}
