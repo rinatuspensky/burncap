@@ -61,7 +61,50 @@
       color: var(--muted);
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
+    }
+    .compact-alert {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid transparent;
+      white-space: nowrap;
+      transition: transform 0.12s ease;
+    }
+    .compact-alert:hover { transform: scale(1.03); }
+    .compact-alert.warn {
+      display: inline-flex;
+      color: #fde68a;
+      background: rgba(245, 196, 81, 0.16);
+      border-color: rgba(245, 196, 81, 0.55);
+      animation: compactPulseWarn 2.2s ease-in-out infinite;
+    }
+    .compact-alert.crit {
+      display: inline-flex;
+      color: #fecdd3;
+      background: rgba(255, 92, 108, 0.2);
+      border-color: rgba(255, 92, 108, 0.7);
+      animation: compactPulseCrit 1.25s ease-in-out infinite;
+    }
+    .compact-alert.copied {
+      display: inline-flex;
+      color: #bbf7d0;
+      background: rgba(46, 230, 147, 0.18);
+      border-color: rgba(46, 230, 147, 0.6);
+      animation: none;
+    }
+    @keyframes compactPulseWarn {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 196, 81, 0.35); opacity: 1; }
+      50% { box-shadow: 0 0 0 5px rgba(245, 196, 81, 0); opacity: 0.78; }
+    }
+    @keyframes compactPulseCrit {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 92, 108, 0.5); opacity: 1; }
+      50% { box-shadow: 0 0 0 6px rgba(255, 92, 108, 0); opacity: 0.7; }
     }
     .dot {
       width: 7px;
@@ -277,7 +320,10 @@
       <button class="tab active" id="tab-chat">Текущий чат</button>
       <button class="tab" id="tab-today">За сегодня</button>
     </div>
-    <div class="pulse"><span class="dot"></span><span id="sync-time">Live</span></div>
+    <div class="pulse">
+      <button type="button" id="compact-alert" class="compact-alert" title="Клик — скопировать /compact в буфер обмена"></button>
+      <span class="dot"></span><span id="sync-time">Live</span>
+    </div>
   </div>
 
   <div id="view-chat">
@@ -655,8 +701,54 @@
       `;
     }
 
+    let compactCopiedUntil = 0;
+
+    function updateCompactBadge(win) {
+      const btn = document.getElementById('compact-alert');
+      if (!btn) return;
+      if (Date.now() < compactCopiedUntil) {
+        btn.className = 'compact-alert copied';
+        btn.textContent = '✓ /compact скопирован';
+        return;
+      }
+      if (!win || win < 80000) {
+        btn.className = 'compact-alert';
+        btn.textContent = '';
+        return;
+      }
+      if (win >= 140000) {
+        btn.className = 'compact-alert crit';
+        btn.textContent = '🔴 Срочно /compact';
+      } else {
+        btn.className = 'compact-alert warn';
+        btn.textContent = '✂ Пора /compact';
+      }
+    }
+
+    async function copyCompactCommand() {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText('/compact');
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = '/compact';
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        compactCopiedUntil = Date.now() + 2000;
+        const win = lastChatData?.stats?.currentWindow || 0;
+        updateCompactBadge(win);
+        setTimeout(() => updateCompactBadge(lastChatData?.stats?.currentWindow || 0), 2100);
+      } catch {}
+    }
+
     function renderChat(data) {
       lastChatData = data;
+      updateCompactBadge(data?.stats?.currentWindow || 0);
       const sel = document.getElementById('conv-select');
       const prevVal = selectedConv;
       sel.innerHTML = '<option value="auto">⚡ Авто: последний активный чат</option>';
@@ -903,6 +995,7 @@
       document.getElementById('view-today').classList.toggle('hidden', tab !== 'today');
     }
 
+    document.getElementById('compact-alert').addEventListener('click', copyCompactCommand);
     document.getElementById('tab-chat').addEventListener('click', () => { switchTab('chat'); refresh(); });
     document.getElementById('tab-today').addEventListener('click', () => { switchTab('today'); refresh(); });
     document.getElementById('conv-select').addEventListener('change', (e) => {
