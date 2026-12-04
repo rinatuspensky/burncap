@@ -197,6 +197,36 @@
     .clickable-row:hover { background: rgba(255, 255, 255, 0.04); }
     .hidden { display: none; }
     .muted { color: var(--muted); }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .card-head .card-title { margin-bottom: 0; }
+    .mode-switch {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1px;
+      gap: 2px;
+    }
+    .mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 2px 7px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+    .mode-btn.active {
+      background: var(--card-2);
+      color: var(--text);
+    }
     .chart-legend {
       display: flex;
       flex-wrap: wrap;
@@ -271,6 +301,11 @@
     let activeTab = 'chat';
     let selectedConv = INIT_CONV || 'auto';
     let lastChatData = null;
+    let chartMode = 'cum'; // 'cum' (накопительно) | 'step' (по шагам)
+    try {
+      const savedMode = localStorage.getItem('chat_cost_hud_mode');
+      if (savedMode === 'step' || savedMode === 'cum') chartMode = savedMode;
+    } catch {}
 
     const SERIES_DEF = [
       { key: 'win', label: 'Окно (налог)', color: '#ff5c6c', width: 1.8, kind: 'tok', area: true, defaultOn: true },
@@ -376,13 +411,34 @@
       }
     }
 
+    function buildPlotPoints(timeline) {
+      if (chartMode !== 'cum') return timeline;
+      const acc = { win: 0, cache: 0, inpCacheRebuild: 0, inpCode: 0, inpDocs: 0, inpTerm: 0, inpUser: 0, out: 0 };
+      return timeline.map((p) => {
+        for (const k of Object.keys(acc)) acc[k] += Number(p[k] || 0);
+        return {
+          ...p,
+          win: acc.win,
+          cache: acc.cache,
+          inpCacheRebuild: acc.inpCacheRebuild,
+          inpCode: acc.inpCode,
+          inpDocs: acc.inpDocs,
+          inpTerm: acc.inpTerm,
+          inpUser: acc.inpUser,
+          out: acc.out,
+          _step: p,
+        };
+      });
+    }
+
     function buildTimelineSvg(timeline) {
       if (!Array.isArray(timeline) || timeline.length < 2) {
         return '<div class="muted" style="font-size:11.5px">Нужно минимум 2 шага для построения графика.</div>';
       }
+      const pts = buildPlotPoints(timeline);
       const W = 420;
       const H = 144;
-      const padL = 36;
+      const padL = 38;
       const padR = 36;
       const padT = 12;
       const padB = 20;
@@ -391,28 +447,28 @@
 
       const activeTokSeries = SERIES_DEF.filter((s) => s.kind === 'tok' && visibleSeries[s.key]);
       let rawMaxTok = 0;
-      for (const p of timeline) {
+      for (const p of pts) {
         for (const s of activeTokSeries) {
           const v = Number(p[s.key] || 0);
           if (v > rawMaxTok) rawMaxTok = v;
         }
       }
-      const showThresholds = visibleSeries.win || visibleSeries.cache;
+      const showThresholds = chartMode === 'step' && (visibleSeries.win || visibleSeries.cache);
       const maxTok = showThresholds
         ? Math.max(145000, rawMaxTok)
-        : Math.max(2000, Math.ceil(rawMaxTok * 1.12));
-      const maxCost = Math.max(0.02, ...timeline.map((p) => p.cumCost || 0));
-      const n = timeline.length;
+        : Math.max(2000, Math.ceil(rawMaxTok * 1.1));
+      const maxCost = Math.max(0.02, ...pts.map((p) => p.cumCost || 0));
+      const n = pts.length;
 
       const xAt = (i) => padL + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
       const yTok = (v) => padT + plotH - (Math.max(0, v) / maxTok) * plotH;
       const yCost = (v) => padT + plotH - (Math.max(0, v) / maxCost) * plotH;
 
       const makePath = (getter, yFn) =>
-        timeline.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yFn(getter(p)).toFixed(1)}`).join(' ');
+        pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yFn(getter(p)).toFixed(1)}`).join(' ');
 
       const stepOpacity = n > 85 ? '0.11' : '0.18';
-      const stepLines = timeline
+      const stepLines = pts
         .map((_, i) => {
           const x = xAt(i).toFixed(1);
           return `<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT + plotH}" stroke="#8b95a7" stroke-opacity="${stepOpacity}" stroke-width="1" />`;
@@ -420,20 +476,20 @@
         .join('');
 
       let thresholdsSvg = '';
-      if (80000 <= maxTok) {
+      if (showThresholds && 80000 <= maxTok) {
         const y80 = yTok(80000).toFixed(1);
         thresholdsSvg +=
           `<line x1="${padL}" y1="${y80}" x2="${W - padR}" y2="${y80}" stroke="#f5c451" stroke-opacity="0.32" stroke-dasharray="3,3" />` +
           `<text x="${padL - 4}" y="${Number(y80) + 3}" fill="#f5c451" font-size="8.5" text-anchor="end">80K</text>`;
       }
-      if (140000 <= maxTok) {
+      if (showThresholds && 140000 <= maxTok) {
         const y140 = yTok(140000).toFixed(1);
         thresholdsSvg +=
           `<line x1="${padL}" y1="${y140}" x2="${W - padR}" y2="${y140}" stroke="#ff5c6c" stroke-opacity="0.42" stroke-dasharray="3,3" />` +
           `<text x="${padL - 4}" y="${Number(y140) + 3}" fill="#ff5c6c" font-size="8.5" text-anchor="end">140K</text>`;
       }
 
-      const eventMarkers = timeline
+      const eventMarkers = pts
         .map((p, i) => {
           const x = xAt(i).toFixed(1);
           let out = '';
@@ -468,7 +524,7 @@
         pathsSvg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width}"${op}${dash} />`;
       }
 
-      const hitCols = timeline
+      const hitCols = pts
         .map((p, i) => {
           const x = xAt(i);
           const colW = Math.max(5, plotW / n);
@@ -476,9 +532,9 @@
         })
         .join('');
 
-      const tStart = fmtTime(timeline[0].ts) || '#1';
-      const tMid = fmtTime(timeline[Math.floor(n / 2)].ts) || `#${Math.floor(n / 2) + 1}`;
-      const tEnd = fmtTime(timeline[n - 1].ts) || `#${n}`;
+      const tStart = fmtTime(pts[0].ts) || '#1';
+      const tMid = fmtTime(pts[Math.floor(n / 2)].ts) || `#${Math.floor(n / 2) + 1}`;
+      const tEnd = fmtTime(pts[n - 1].ts) || `#${n}`;
 
       const legendHtml = SERIES_DEF.map((s) => {
         const off = visibleSeries[s.key] ? '' : ' off';
@@ -602,7 +658,13 @@
         </div>
 
         <div class="card">
-          <div class="card-title">История контекста и расхода (${(s.timeline || []).length} шагов)</div>
+          <div class="card-head">
+            <div class="card-title">История контекста и расхода (${(s.timeline || []).length} шагов)</div>
+            <div class="mode-switch">
+              <button type="button" class="mode-btn${chartMode === 'cum' ? ' active' : ''}" data-mode="cum">Накопительно</button>
+              <button type="button" class="mode-btn${chartMode === 'step' ? ' active' : ''}" data-mode="step">По шагам</button>
+            </div>
+          </div>
           ${buildTimelineSvg(s.timeline)}
         </div>
 
@@ -631,9 +693,19 @@
         </div>
       `;
 
-      const tl = s.timeline || [];
+      const tl = buildPlotPoints(s.timeline || []);
       const tipEl = document.getElementById('chart-tip');
       const hoverLine = document.getElementById('chart-hover-line');
+
+      root.querySelectorAll('.mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const m = btn.getAttribute('data-mode');
+          if (m !== 'cum' && m !== 'step') return;
+          chartMode = m;
+          try { localStorage.setItem('chat_cost_hud_mode', chartMode); } catch {}
+          if (lastChatData) renderChat(lastChatData);
+        });
+      });
 
       root.querySelectorAll('.leg-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -660,6 +732,7 @@
             if (p.switched) badges.push('⚡ смена модели');
             if (p.compacted) badges.push('✂ /compact');
             const badgeStr = badges.length ? ' • ' + badges.join(' • ') : '';
+            const modeTag = chartMode === 'cum' ? ' (накопит.)' : '';
 
             const parts = [];
             if (p.inpCacheRebuild > 0) parts.push(`Пересчет кэша: <strong>${fmtTokens(p.inpCacheRebuild)}</strong>`);
@@ -670,7 +743,7 @@
             if (p.out > 0) parts.push(`Ответ: <strong>${fmtTokens(p.out)}</strong>`);
 
             tipEl.innerHTML =
-              `<strong>Шаг #${p.idx}</strong> ${tStr ? '(' + esc(tStr) + ')' : ''} • ${esc(p.model)}${badgeStr}<br/>` +
+              `<strong>Шаг #${p.idx}</strong>${modeTag} ${tStr ? '(' + esc(tStr) + ')' : ''} • ${esc(p.model)}${badgeStr}<br/>` +
               `Окно: <strong>${fmtTokens(p.win)}</strong> • Кэш: <strong>${fmtTokens(p.cache)}</strong> • Чек: <strong>${fmtUsd(p.cumCost)}</strong> (+${fmtUsd(p.stepCost)})` +
               (parts.length ? `<br/><span class="muted">${parts.join(' • ')}</span>` : '');
           });
