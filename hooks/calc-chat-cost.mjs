@@ -130,6 +130,44 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   let substantialReplies = 0;
   let subagentCallsPending = 0;
 
+  let prevWin = 0;
+  let pendingToolKinds = [];
+  let pendingWeights = { code: 0, docs: 0, terminal: 0, user: 0 };
+
+  function classifyToolCall(tc) {
+    const name = String(tc?.name || '');
+    const args = tc?.args || {};
+    if (name === 'run_command' || name === 'manage_task') return 'terminal';
+    if (name === 'read_file' || name === 'edit_file' || name === 'write_file') {
+      const p = String(args.Path || '').toLowerCase().replace(/\\/g, '/');
+      if (
+        p.includes('skill.md') ||
+        p.includes('agents.md') ||
+        p.includes('readme.md') ||
+        p.includes('implementation_plan') ||
+        p.includes('north_star') ||
+        p.includes('walkthrough.md') ||
+        p.includes('instructions.md') ||
+        p.includes('/skills/') ||
+        p.includes('/rules/') ||
+        p.includes('/builtin/') ||
+        p.includes('/brain/') ||
+        p.includes('/mcp/') ||
+        (p.includes('/.gemini/') && p.endsWith('.md'))
+      ) {
+        return 'docs';
+      }
+      return 'code';
+    }
+    if (name === 'call_mcp_tool') {
+      const srv = String(args.ServerName || '').toLowerCase();
+      if (srv === 'context7' || srv === 'memory') return 'docs';
+      return 'code';
+    }
+    if (name === 'search_web' || name === 'read_resource' || name === 'list_resources') return 'docs';
+    return 'docs';
+  }
+
   for (const line of lines) {
     let obj;
     try {
@@ -140,6 +178,13 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
 
     if (obj.type === 'USER_INPUT') {
       userTurns += 1;
+      const txt = String(obj.content || '');
+      const hasImg =
+        txt.includes('.user_uploaded') ||
+        txt.includes('image/') ||
+        /\.(png|jpe?g|webp|gif)\b/i.test(txt) ||
+        Array.isArray(obj.attachments) && obj.attachments.length > 0;
+      pendingWeights.user += Math.max(120, txt.length) + (hasImg ? 4000 : 0);
       continue;
     }
 
@@ -167,6 +212,47 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
         largeSpikeSteps += 1;
       }
 
+      const compactedHere = plannerSteps > 1 && prevWin >= 40_000 && win > 0 && win < prevWin * 0.55;
+
+      let inpCacheRebuild = 0;
+      let inpCode = 0;
+      let inpDocs = 0;
+      let inpTerm = 0;
+      let inpUser = 0;
+
+      if (plannerSteps === 1) {
+        // Step 1: baseline system prompt/rules (docs) + first user input
+        const uEst = Math.min(Math.round(inp * 0.4), Math.round(pendingWeights.user / 3.5));
+        inpUser = uEst;
+        inpDocs = Math.max(0, inp - uEst);
+      } else {
+        if (!compactedHere && prevWin > 0 && cache < prevWin * 0.75 && inp > 5_000) {
+          const dropped = Math.max(0, prevWin - cache);
+          inpCacheRebuild = Math.min(inp, dropped);
+        }
+        const netFresh = Math.max(0, inp - inpCacheRebuild);
+        if (compactedHere) {
+          // Compact summary + system prompt goes to docs; user turn if any to user
+          const wSum = pendingWeights.user + 12000;
+          inpUser = Math.round(netFresh * (pendingWeights.user / wSum));
+          inpDocs = Math.max(0, netFresh - inpUser);
+        } else {
+          const wTotal = pendingWeights.code + pendingWeights.docs + pendingWeights.terminal + pendingWeights.user;
+          if (wTotal > 0) {
+            inpCode = Math.round(netFresh * (pendingWeights.code / wTotal));
+            inpDocs = Math.round(netFresh * (pendingWeights.docs / wTotal));
+            inpTerm = Math.round(netFresh * (pendingWeights.terminal / wTotal));
+            inpUser = Math.max(0, netFresh - inpCode - inpDocs - inpTerm);
+          } else {
+            inpDocs = netFresh;
+          }
+        }
+      }
+
+      if (win > 0) prevWin = win;
+      pendingWeights = { code: 0, docs: 0, terminal: 0, user: 0 };
+      pendingToolKinds = [];
+
       totalInp += inp;
       totalCache += cache;
       totalOut += out;
@@ -181,11 +267,17 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
         model: spec.label,
         win,
         inp,
+        inpCacheRebuild,
+        inpCode,
+        inpDocs,
+        inpTerm,
+        inpUser,
         cache,
         out,
         stepCost,
         cumCost: prevCumCost + stepCost,
         switched: switchedHere,
+        compacted: compactedHere,
       });
       const prevAgg = byModel.get(modelId) || {
         modelId,
@@ -211,6 +303,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
 
       if (Array.isArray(obj.tool_calls)) {
         for (const tc of obj.tool_calls) {
+          pendingToolKinds.push(classifyToolCall(tc));
           const name = tc?.name || '';
           const args = tc?.args || {};
           if (name === 'edit_file' || name === 'write_file') {
@@ -236,6 +329,10 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     if (obj.type === 'GENERIC' || obj.type === 'ERROR_MESSAGE') {
       const content = String(obj.content || '');
       const errText = String(obj.error || '');
+
+      const kind = pendingToolKinds.length > 0 ? pendingToolKinds.shift() : 'docs';
+      const weight = Math.max(80, content.length + errText.length);
+      pendingWeights[kind] = (pendingWeights[kind] || 0) + weight;
 
       if (subagentCallsPending > 0) {
         const matches = content.match(UUID_RE) || [];

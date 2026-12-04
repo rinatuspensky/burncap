@@ -200,15 +200,35 @@
     .chart-legend {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 6px;
+      gap: 5px;
+      margin-bottom: 7px;
       font-size: 10.5px;
       color: var(--muted);
     }
-    .leg-item { display: inline-flex; align-items: center; gap: 4px; }
-    .leg-dot { width: 8px; height: 3px; border-radius: 2px; display: inline-block; }
+    .leg-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      color: var(--text);
+      font-size: 10.5px;
+      cursor: pointer;
+      user-select: none;
+      transition: opacity 0.15s ease, border-color 0.15s ease;
+    }
+    .leg-btn:hover { border-color: #4b566e; }
+    .leg-btn.off {
+      opacity: 0.35;
+      text-decoration: line-through;
+      background: transparent;
+    }
+    .leg-item { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; }
+    .leg-dot { width: 9px; height: 3px; border-radius: 2px; display: inline-block; }
     .chart-wrap { position: relative; width: 100%; }
-    .chart-svg { width: 100%; height: 148px; display: block; overflow: visible; }
+    .chart-svg { width: 100%; height: 156px; display: block; overflow: visible; }
     .chart-tip {
       margin-top: 6px;
       padding: 6px 8px;
@@ -217,7 +237,7 @@
       border: 1px solid var(--border);
       font-size: 11px;
       color: var(--text);
-      min-height: 28px;
+      min-height: 36px;
     }
   </style>
 </head>
@@ -250,6 +270,42 @@
 
     let activeTab = 'chat';
     let selectedConv = INIT_CONV || 'auto';
+    let lastChatData = null;
+
+    const SERIES_DEF = [
+      { key: 'win', label: 'Окно (налог)', color: '#ff5c6c', width: 1.8, kind: 'tok', area: true, defaultOn: true },
+      { key: 'cache', label: 'Кэш', color: '#38bdf8', width: 1.3, opacity: 0.85, kind: 'tok', defaultOn: true },
+      { key: 'inpCacheRebuild', label: 'Пересчет кэша', color: '#c084fc', width: 1.6, kind: 'tok', defaultOn: true },
+      { key: 'inpCode', label: 'Код проекта', color: '#22d3ee', width: 1.5, kind: 'tok', defaultOn: true },
+      { key: 'inpDocs', label: 'Инструкции', color: '#f59e0b', width: 1.5, kind: 'tok', defaultOn: true },
+      { key: 'inpTerm', label: 'Терминал/логи', color: '#fb7185', width: 1.4, kind: 'tok', defaultOn: true },
+      { key: 'inpUser', label: 'Ввод/скрины', color: '#a3e635', width: 1.4, kind: 'tok', defaultOn: true },
+      { key: 'out', label: 'Ответ/мысли', color: '#e879f9', width: 1.3, dash: '2,2', kind: 'tok', defaultOn: true },
+      { key: 'cost', label: 'Чек ($)', color: '#2ee693', width: 1.6, dash: '4,2', kind: 'cost', defaultOn: true },
+    ];
+
+    function loadVisibleSeries() {
+      const def = {};
+      for (const s of SERIES_DEF) def[s.key] = s.defaultOn;
+      try {
+        const raw = localStorage.getItem('chat_cost_hud_series_v2');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          for (const s of SERIES_DEF) {
+            if (typeof parsed[s.key] === 'boolean') def[s.key] = parsed[s.key];
+          }
+        }
+      } catch {}
+      return def;
+    }
+
+    const visibleSeries = loadVisibleSeries();
+
+    function saveVisibleSeries() {
+      try {
+        localStorage.setItem('chat_cost_hud_series_v2', JSON.stringify(visibleSeries));
+      } catch {}
+    }
 
     function apiUrl(path, extra = {}) {
       const u = new URL(path, window.location.origin);
@@ -325,15 +381,26 @@
         return '<div class="muted" style="font-size:11.5px">Нужно минимум 2 шага для построения графика.</div>';
       }
       const W = 420;
-      const H = 136;
-      const padL = 34;
+      const H = 144;
+      const padL = 36;
       const padR = 36;
-      const padT = 10;
+      const padT = 12;
       const padB = 20;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
 
-      const maxTok = Math.max(145000, ...timeline.map((p) => p.win || 0));
+      const activeTokSeries = SERIES_DEF.filter((s) => s.kind === 'tok' && visibleSeries[s.key]);
+      let rawMaxTok = 0;
+      for (const p of timeline) {
+        for (const s of activeTokSeries) {
+          const v = Number(p[s.key] || 0);
+          if (v > rawMaxTok) rawMaxTok = v;
+        }
+      }
+      const showThresholds = visibleSeries.win || visibleSeries.cache;
+      const maxTok = showThresholds
+        ? Math.max(145000, rawMaxTok)
+        : Math.max(2000, Math.ceil(rawMaxTok * 1.12));
       const maxCost = Math.max(0.02, ...timeline.map((p) => p.cumCost || 0));
       const n = timeline.length;
 
@@ -344,29 +411,68 @@
       const makePath = (getter, yFn) =>
         timeline.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yFn(getter(p)).toFixed(1)}`).join(' ');
 
-      const winPath = makePath((p) => p.win, yTok);
-      const cachePath = makePath((p) => p.cache, yTok);
-      const inpPath = makePath((p) => p.inp, yTok);
-      const costPath = makePath((p) => p.cumCost, yCost);
-      const winArea = `${winPath} L${xAt(n - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
-
-      const y80 = yTok(80000).toFixed(1);
-      const y140 = yTok(140000).toFixed(1);
-
-      const switchMarkers = timeline
-        .map((p, i) =>
-          p.switched
-            ? `<line x1="${xAt(i).toFixed(1)}" y1="${padT}" x2="${xAt(i).toFixed(1)}" y2="${padT + plotH}" stroke="#c084fc" stroke-width="1" stroke-dasharray="3,2" />` +
-              `<text x="${xAt(i).toFixed(1)}" y="${padT + 8}" fill="#c084fc" font-size="9" text-anchor="middle">⚡</text>`
-            : ''
-        )
+      const stepOpacity = n > 85 ? '0.11' : '0.18';
+      const stepLines = timeline
+        .map((_, i) => {
+          const x = xAt(i).toFixed(1);
+          return `<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT + plotH}" stroke="#8b95a7" stroke-opacity="${stepOpacity}" stroke-width="1" />`;
+        })
         .join('');
+
+      let thresholdsSvg = '';
+      if (80000 <= maxTok) {
+        const y80 = yTok(80000).toFixed(1);
+        thresholdsSvg +=
+          `<line x1="${padL}" y1="${y80}" x2="${W - padR}" y2="${y80}" stroke="#f5c451" stroke-opacity="0.32" stroke-dasharray="3,3" />` +
+          `<text x="${padL - 4}" y="${Number(y80) + 3}" fill="#f5c451" font-size="8.5" text-anchor="end">80K</text>`;
+      }
+      if (140000 <= maxTok) {
+        const y140 = yTok(140000).toFixed(1);
+        thresholdsSvg +=
+          `<line x1="${padL}" y1="${y140}" x2="${W - padR}" y2="${y140}" stroke="#ff5c6c" stroke-opacity="0.42" stroke-dasharray="3,3" />` +
+          `<text x="${padL - 4}" y="${Number(y140) + 3}" fill="#ff5c6c" font-size="8.5" text-anchor="end">140K</text>`;
+      }
+
+      const eventMarkers = timeline
+        .map((p, i) => {
+          const x = xAt(i).toFixed(1);
+          let out = '';
+          if (p.switched) {
+            out +=
+              `<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT + plotH}" stroke="#c084fc" stroke-width="1" stroke-dasharray="3,2" />` +
+              `<text x="${x}" y="${padT + 8}" fill="#c084fc" font-size="9" text-anchor="middle">⚡</text>`;
+          }
+          if (p.compacted) {
+            out +=
+              `<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT + plotH}" stroke="#2dd4bf" stroke-width="1.2" stroke-dasharray="3,2" />` +
+              `<text x="${x}" y="${padT + 9}" fill="#2dd4bf" font-size="9" text-anchor="middle">✂</text>`;
+          }
+          return out;
+        })
+        .join('');
+
+      let pathsSvg = '';
+      if (visibleSeries.win) {
+        const winPath = makePath((p) => p.win || 0, yTok);
+        const winArea = `${winPath} L${xAt(n - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+        pathsSvg += `<path d="${winArea}" fill="url(#winGrad)" />`;
+      }
+
+      for (const s of SERIES_DEF) {
+        if (!visibleSeries[s.key]) continue;
+        const d = s.kind === 'cost'
+          ? makePath((p) => p.cumCost || 0, yCost)
+          : makePath((p) => p[s.key] || 0, yTok);
+        const dash = s.dash ? ` stroke-dasharray="${s.dash}"` : '';
+        const op = s.opacity ? ` stroke-opacity="${s.opacity}"` : '';
+        pathsSvg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width}"${op}${dash} />`;
+      }
 
       const hitCols = timeline
         .map((p, i) => {
           const x = xAt(i);
-          const colW = Math.max(6, plotW / n);
-          return `<rect class="chart-hit" data-i="${i}" x="${(x - colW / 2).toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:crosshair" />`;
+          const colW = Math.max(5, plotW / n);
+          return `<rect class="chart-hit" data-i="${i}" data-x="${x.toFixed(1)}" x="${(x - colW / 2).toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:crosshair" />`;
         })
         .join('');
 
@@ -374,46 +480,45 @@
       const tMid = fmtTime(timeline[Math.floor(n / 2)].ts) || `#${Math.floor(n / 2) + 1}`;
       const tEnd = fmtTime(timeline[n - 1].ts) || `#${n}`;
 
+      const legendHtml = SERIES_DEF.map((s) => {
+        const off = visibleSeries[s.key] ? '' : ' off';
+        return `<button type="button" class="leg-btn${off}" data-series="${s.key}" title="Клик — скрыть/показать линию"><span class="leg-dot" style="background:${s.color}"></span>${esc(s.label)}</button>`;
+      }).join('');
+
       return `
         <div class="chart-legend">
-          <span class="leg-item"><span class="leg-dot" style="background:#ff5c6c"></span>Окно (налог)</span>
-          <span class="leg-item"><span class="leg-dot" style="background:#f59e0b"></span>Свежие данные</span>
-          <span class="leg-item"><span class="leg-dot" style="background:#38bdf8"></span>Кэш</span>
-          <span class="leg-item"><span class="leg-dot" style="background:#2ee693"></span>Чек ($)</span>
-          <span class="leg-item" style="color:#c084fc">⚡ Смена модели</span>
+          ${legendHtml}
+          <span class="leg-item" style="color:#c084fc">⚡ Модель</span>
+          <span class="leg-item" style="color:#2dd4bf">✂ /compact</span>
         </div>
         <div class="chart-wrap">
           <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
             <defs>
               <linearGradient id="winGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#ff5c6c" stop-opacity="0.22" />
+                <stop offset="0%" stop-color="#ff5c6c" stop-opacity="0.20" />
                 <stop offset="100%" stop-color="#ff5c6c" stop-opacity="0.01" />
               </linearGradient>
             </defs>
-            <line x1="${padL}" y1="${y80}" x2="${W - padR}" y2="${y80}" stroke="#f5c451" stroke-opacity="0.35" stroke-dasharray="3,3" />
-            <text x="${padL - 4}" y="${Number(y80) + 3}" fill="#f5c451" font-size="8.5" text-anchor="end">80K</text>
-            <line x1="${padL}" y1="${y140}" x2="${W - padR}" y2="${y140}" stroke="#ff5c6c" stroke-opacity="0.45" stroke-dasharray="3,3" />
-            <text x="${padL - 4}" y="${Number(y140) + 3}" fill="#ff5c6c" font-size="8.5" text-anchor="end">140K</text>
+            ${stepLines}
+            ${thresholdsSvg}
             <text x="${padL - 4}" y="${padT + 6}" fill="#8b95a7" font-size="8.5" text-anchor="end">${fmtTokens(maxTok)}</text>
-            <text x="${W - padR + 4}" y="${padT + 6}" fill="#2ee693" font-size="8.5" text-anchor="start">${fmtUsd(maxCost)}</text>
-            <text x="${W - padR + 4}" y="${padT + plotH}" fill="#8b95a7" font-size="8.5" text-anchor="start">$0</text>
-            ${switchMarkers}
-            <path d="${winArea}" fill="url(#winGrad)" />
-            <path d="${cachePath}" fill="none" stroke="#38bdf8" stroke-width="1.3" stroke-opacity="0.85" />
-            <path d="${inpPath}" fill="none" stroke="#f59e0b" stroke-width="1.5" />
-            <path d="${winPath}" fill="none" stroke="#ff5c6c" stroke-width="1.8" />
-            <path d="${costPath}" fill="none" stroke="#2ee693" stroke-width="1.6" stroke-dasharray="4,2" />
+            ${visibleSeries.cost ? `<text x="${W - padR + 4}" y="${padT + 6}" fill="#2ee693" font-size="8.5" text-anchor="start">${fmtUsd(maxCost)}</text>` : ''}
+            ${visibleSeries.cost ? `<text x="${W - padR + 4}" y="${padT + plotH}" fill="#8b95a7" font-size="8.5" text-anchor="start">$0</text>` : ''}
+            ${eventMarkers}
+            ${pathsSvg}
+            <line id="chart-hover-line" x1="-10" y1="${padT}" x2="-10" y2="${padT + plotH}" stroke="#e6eaf2" stroke-opacity="0.55" stroke-width="1" />
             <text x="${padL}" y="${H - 4}" fill="#8b95a7" font-size="8.5" text-anchor="start">${esc(tStart)}</text>
             <text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" fill="#8b95a7" font-size="8.5" text-anchor="middle">${esc(tMid)}</text>
             <text x="${W - padR}" y="${H - 4}" fill="#8b95a7" font-size="8.5" text-anchor="end">${esc(tEnd)}</text>
             ${hitCols}
           </svg>
-          <div class="chart-tip" id="chart-tip">Наведи на график, чтобы увидеть детали любого шага во времени.</div>
+          <div class="chart-tip" id="chart-tip">Наведи на шаг для деталей • Клик по легенде включает/отключает линии.</div>
         </div>
       `;
     }
 
     function renderChat(data) {
+      lastChatData = data;
       const sel = document.getElementById('conv-select');
       const prevVal = selectedConv;
       sel.innerHTML = '<option value="auto">⚡ Авто: последний активный чат</option>';
@@ -528,16 +633,46 @@
 
       const tl = s.timeline || [];
       const tipEl = document.getElementById('chart-tip');
+      const hoverLine = document.getElementById('chart-hover-line');
+
+      root.querySelectorAll('.leg-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.getAttribute('data-series');
+          if (!key) return;
+          visibleSeries[key] = !visibleSeries[key];
+          saveVisibleSeries();
+          if (lastChatData) renderChat(lastChatData);
+        });
+      });
+
       if (tipEl && tl.length > 0) {
         root.querySelectorAll('.chart-hit').forEach((el) => {
           el.addEventListener('mouseenter', () => {
             const p = tl[Number(el.getAttribute('data-i'))];
             if (!p) return;
+            if (hoverLine) {
+              const x = el.getAttribute('data-x') || '-10';
+              hoverLine.setAttribute('x1', x);
+              hoverLine.setAttribute('x2', x);
+            }
             const tStr = fmtTime(p.ts);
-            const sw = p.switched ? ' • ⚡ смена модели' : '';
+            const badges = [];
+            if (p.switched) badges.push('⚡ смена модели');
+            if (p.compacted) badges.push('✂ /compact');
+            const badgeStr = badges.length ? ' • ' + badges.join(' • ') : '';
+
+            const parts = [];
+            if (p.inpCacheRebuild > 0) parts.push(`Пересчет кэша: <strong>${fmtTokens(p.inpCacheRebuild)}</strong>`);
+            if (p.inpCode > 0) parts.push(`Код: <strong>${fmtTokens(p.inpCode)}</strong>`);
+            if (p.inpDocs > 0) parts.push(`Инструкции: <strong>${fmtTokens(p.inpDocs)}</strong>`);
+            if (p.inpTerm > 0) parts.push(`Терминал: <strong>${fmtTokens(p.inpTerm)}</strong>`);
+            if (p.inpUser > 0) parts.push(`Ввод: <strong>${fmtTokens(p.inpUser)}</strong>`);
+            if (p.out > 0) parts.push(`Ответ: <strong>${fmtTokens(p.out)}</strong>`);
+
             tipEl.innerHTML =
-              `<strong>Шаг #${p.idx}</strong> ${tStr ? '(' + esc(tStr) + ')' : ''} • ${esc(p.model)}${sw}<br/>` +
-              `🔴 Окно: <strong>${fmtTokens(p.win)}</strong> • 🟠 Вход: <strong>${fmtTokens(p.inp)}</strong> • 🔵 Кэш: <strong>${fmtTokens(p.cache)}</strong> • 🟢 Чек: <strong>${fmtUsd(p.cumCost)}</strong> (+${fmtUsd(p.stepCost)})`;
+              `<strong>Шаг #${p.idx}</strong> ${tStr ? '(' + esc(tStr) + ')' : ''} • ${esc(p.model)}${badgeStr}<br/>` +
+              `Окно: <strong>${fmtTokens(p.win)}</strong> • Кэш: <strong>${fmtTokens(p.cache)}</strong> • Чек: <strong>${fmtUsd(p.cumCost)}</strong> (+${fmtUsd(p.stepCost)})` +
+              (parts.length ? `<br/><span class="muted">${parts.join(' • ')}</span>` : '');
           });
         });
       }
