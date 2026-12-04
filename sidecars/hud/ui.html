@@ -258,7 +258,7 @@
     .leg-item { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; }
     .leg-dot { width: 9px; height: 3px; border-radius: 2px; display: inline-block; }
     .chart-wrap { position: relative; width: 100%; }
-    .chart-svg { width: 100%; height: 156px; display: block; overflow: visible; }
+    .chart-svg { width: 100%; height: 176px; display: block; overflow: visible; }
     .chart-tip {
       margin-top: 6px;
       padding: 6px 8px;
@@ -308,15 +308,15 @@
     } catch {}
 
     const SERIES_DEF = [
-      { key: 'win', label: 'Окно (налог)', color: '#ff5c6c', width: 1.8, kind: 'tok', area: true, defaultOn: true },
-      { key: 'cache', label: 'Кэш', color: '#38bdf8', width: 1.3, opacity: 0.85, kind: 'tok', defaultOn: true },
-      { key: 'inpCacheRebuild', label: 'Пересчет кэша', color: '#c084fc', width: 1.6, kind: 'tok', defaultOn: true },
-      { key: 'inpCode', label: 'Код проекта', color: '#22d3ee', width: 1.5, kind: 'tok', defaultOn: true },
-      { key: 'inpDocs', label: 'Инструкции', color: '#f59e0b', width: 1.5, kind: 'tok', defaultOn: true },
-      { key: 'inpTerm', label: 'Терминал/логи', color: '#fb7185', width: 1.4, kind: 'tok', defaultOn: true },
-      { key: 'inpUser', label: 'Ввод/скрины', color: '#a3e635', width: 1.4, kind: 'tok', defaultOn: true },
-      { key: 'out', label: 'Ответ/мысли', color: '#e879f9', width: 1.3, dash: '2,2', kind: 'tok', defaultOn: true },
-      { key: 'cost', label: 'Чек ($)', color: '#2ee693', width: 1.6, dash: '4,2', kind: 'cost', defaultOn: true },
+      { key: 'win', label: 'Окно (налог)', color: '#ff5c6c', width: 1.7, axis: 'macro', area: true, defaultOn: true },
+      { key: 'cache', label: 'Кэш', color: '#38bdf8', width: 1.3, opacity: 0.85, axis: 'macro', defaultOn: true },
+      { key: 'inpCacheRebuild', label: 'Пересчет кэша', color: '#c084fc', width: 1.6, axis: 'detail', defaultOn: true },
+      { key: 'inpCode', label: 'Код проекта', color: '#22d3ee', width: 1.6, axis: 'detail', defaultOn: true },
+      { key: 'inpDocs', label: 'Инструкции', color: '#f59e0b', width: 1.6, axis: 'detail', defaultOn: true },
+      { key: 'inpTerm', label: 'Терминал/логи', color: '#fb7185', width: 1.5, axis: 'detail', defaultOn: true },
+      { key: 'inpUser', label: 'Ввод/скрины', color: '#a3e635', width: 1.5, axis: 'detail', defaultOn: true },
+      { key: 'out', label: 'Ответ/мысли', color: '#e879f9', width: 1.4, dash: '2,2', axis: 'detail', defaultOn: true },
+      { key: 'cost', label: 'Чек ($)', color: '#2ee693', width: 1.6, dash: '4,2', axis: 'cost', defaultOn: true },
     ];
 
     function loadVisibleSeries() {
@@ -431,37 +431,65 @@
       });
     }
 
+    function shortModelLabel(label) {
+      return String(label || 'Model')
+        .replace(/^Gemini\s+\d+(?:\.\d+)?\s+/i, '')
+        .replace(/^Claude\s+/i, '')
+        .replace(/[()]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function modelBandColor(shortLabel) {
+      const s = shortLabel.toLowerCase();
+      if (s.includes('carbon') || s.includes('flash') || s.includes('lite')) return '#0ea5e9';
+      if (s.includes('neon')) return '#8b5cf6';
+      if (s.includes('sonnet')) return '#ec4899';
+      if (s.includes('pro') || s.includes('opus') || s.includes('ultra') || s.includes('high')) return '#f59e0b';
+      return '#64748b';
+    }
+
     function buildTimelineSvg(timeline) {
       if (!Array.isArray(timeline) || timeline.length < 2) {
         return '<div class="muted" style="font-size:11.5px">Нужно минимум 2 шага для построения графика.</div>';
       }
       const pts = buildPlotPoints(timeline);
       const W = 420;
-      const H = 144;
+      const H = 166;
       const padL = 38;
-      const padR = 36;
+      const padR = 42;
       const padT = 12;
-      const padB = 20;
+      const padB = 38;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
 
-      const activeTokSeries = SERIES_DEF.filter((s) => s.kind === 'tok' && visibleSeries[s.key]);
-      let rawMaxTok = 0;
+      const activeDetail = SERIES_DEF.filter((s) => s.axis === 'detail' && visibleSeries[s.key]);
+      const activeMacro = SERIES_DEF.filter((s) => s.axis === 'macro' && visibleSeries[s.key]);
+
+      let rawMaxDetail = 0;
+      let rawMaxMacro = 0;
       for (const p of pts) {
-        for (const s of activeTokSeries) {
+        for (const s of activeDetail) {
           const v = Number(p[s.key] || 0);
-          if (v > rawMaxTok) rawMaxTok = v;
+          if (v > rawMaxDetail) rawMaxDetail = v;
+        }
+        for (const s of activeMacro) {
+          const v = Number(p[s.key] || 0);
+          if (v > rawMaxMacro) rawMaxMacro = v;
         }
       }
-      const showThresholds = chartMode === 'step' && (visibleSeries.win || visibleSeries.cache);
-      const maxTok = showThresholds
-        ? Math.max(145000, rawMaxTok)
-        : Math.max(2000, Math.ceil(rawMaxTok * 1.1));
+
+      const showThresholds = chartMode === 'step' && activeMacro.length > 0;
+      const maxDetail = Math.max(1000, Math.ceil(rawMaxDetail * 1.12));
+      const maxMacro = showThresholds
+        ? Math.max(145000, rawMaxMacro)
+        : Math.max(10000, Math.ceil(rawMaxMacro * 1.1));
       const maxCost = Math.max(0.02, ...pts.map((p) => p.cumCost || 0));
       const n = pts.length;
 
       const xAt = (i) => padL + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
-      const yTok = (v) => padT + plotH - (Math.max(0, v) / maxTok) * plotH;
+      const yDetail = (v) => padT + plotH - (Math.max(0, v) / maxDetail) * plotH;
+      const yMacro = (v) => padT + plotH - (Math.max(0, v) / maxMacro) * plotH;
       const yCost = (v) => padT + plotH - (Math.max(0, v) / maxCost) * plotH;
 
       const makePath = (getter, yFn) =>
@@ -476,17 +504,17 @@
         .join('');
 
       let thresholdsSvg = '';
-      if (showThresholds && 80000 <= maxTok) {
-        const y80 = yTok(80000).toFixed(1);
+      if (showThresholds && 80000 <= maxMacro) {
+        const y80 = yMacro(80000).toFixed(1);
         thresholdsSvg +=
-          `<line x1="${padL}" y1="${y80}" x2="${W - padR}" y2="${y80}" stroke="#f5c451" stroke-opacity="0.32" stroke-dasharray="3,3" />` +
-          `<text x="${padL - 4}" y="${Number(y80) + 3}" fill="#f5c451" font-size="8.5" text-anchor="end">80K</text>`;
+          `<line x1="${padL}" y1="${y80}" x2="${W - padR}" y2="${y80}" stroke="#f5c451" stroke-opacity="0.30" stroke-dasharray="3,3" />` +
+          `<text x="${W - padR + 4}" y="${Number(y80) + 3}" fill="#f5c451" font-size="8" text-anchor="start">80K</text>`;
       }
-      if (showThresholds && 140000 <= maxTok) {
-        const y140 = yTok(140000).toFixed(1);
+      if (showThresholds && 140000 <= maxMacro) {
+        const y140 = yMacro(140000).toFixed(1);
         thresholdsSvg +=
-          `<line x1="${padL}" y1="${y140}" x2="${W - padR}" y2="${y140}" stroke="#ff5c6c" stroke-opacity="0.42" stroke-dasharray="3,3" />` +
-          `<text x="${padL - 4}" y="${Number(y140) + 3}" fill="#ff5c6c" font-size="8.5" text-anchor="end">140K</text>`;
+          `<line x1="${padL}" y1="${y140}" x2="${W - padR}" y2="${y140}" stroke="#ff5c6c" stroke-opacity="0.38" stroke-dasharray="3,3" />` +
+          `<text x="${W - padR + 4}" y="${Number(y140) + 3}" fill="#ff5c6c" font-size="8" text-anchor="start">140K</text>`;
       }
 
       const eventMarkers = pts
@@ -509,26 +537,62 @@
 
       let pathsSvg = '';
       if (visibleSeries.win) {
-        const winPath = makePath((p) => p.win || 0, yTok);
+        const winPath = makePath((p) => p.win || 0, yMacro);
         const winArea = `${winPath} L${xAt(n - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
         pathsSvg += `<path d="${winArea}" fill="url(#winGrad)" />`;
       }
 
       for (const s of SERIES_DEF) {
         if (!visibleSeries[s.key]) continue;
-        const d = s.kind === 'cost'
-          ? makePath((p) => p.cumCost || 0, yCost)
-          : makePath((p) => p[s.key] || 0, yTok);
+        const yFn = s.axis === 'macro' ? yMacro : (s.axis === 'cost' ? yCost : yDetail);
+        const getter = s.axis === 'cost' ? (p) => p.cumCost || 0 : (p) => p[s.key] || 0;
+        const d = makePath(getter, yFn);
         const dash = s.dash ? ` stroke-dasharray="${s.dash}"` : '';
         const op = s.opacity ? ` stroke-opacity="${s.opacity}"` : '';
         pathsSvg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width}"${op}${dash} />`;
       }
 
+      // Model ribbon below the plot
+      const bandY = padT + plotH + 5;
+      const bandH = 14;
+      const segments = [];
+      for (let i = 0; i < n; i++) {
+        const lbl = shortModelLabel(pts[i].model);
+        if (segments.length > 0 && segments[segments.length - 1].label === lbl) {
+          segments[segments.length - 1].end = i;
+        } else {
+          segments.push({ label: lbl, start: i, end: i });
+        }
+      }
+      const stepSpan = n > 1 ? plotW / (n - 1) : plotW;
+      const modelRibbonSvg = segments
+        .map((seg, idx) => {
+          const x1 = seg.start === 0 ? padL : xAt(seg.start) - stepSpan / 2;
+          const x2 = seg.end === n - 1 ? padL + plotW : xAt(seg.end) + stepSpan / 2;
+          const w = Math.max(2, x2 - x1);
+          const col = modelBandColor(seg.label);
+          const cx = x1 + w / 2;
+          const showText = w >= 42;
+          const textHtml = showText
+            ? `<text x="${cx.toFixed(1)}" y="${(bandY + 10).toFixed(1)}" fill="#e6eaf2" font-size="8.5" font-weight="600" text-anchor="middle">${esc(seg.label)}</text>`
+            : '';
+          const sep = idx > 0
+            ? `<line x1="${x1.toFixed(1)}" y1="${bandY}" x2="${x1.toFixed(1)}" y2="${bandY + bandH}" stroke="#111318" stroke-width="1.2" />`
+            : '';
+          return (
+            `<rect x="${x1.toFixed(1)}" y="${bandY}" width="${w.toFixed(1)}" height="${bandH}" rx="2" fill="${col}" fill-opacity="0.28" stroke="${col}" stroke-opacity="0.55" stroke-width="0.7">` +
+            `<title>${esc(seg.label)} (шаги #${seg.start + 1}–#${seg.end + 1})</title></rect>` +
+            sep +
+            textHtml
+          );
+        })
+        .join('');
+
       const hitCols = pts
         .map((p, i) => {
           const x = xAt(i);
           const colW = Math.max(5, plotW / n);
-          return `<rect class="chart-hit" data-i="${i}" data-x="${x.toFixed(1)}" x="${(x - colW / 2).toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:crosshair" />`;
+          return `<rect class="chart-hit" data-i="${i}" data-x="${x.toFixed(1)}" x="${(x - colW / 2).toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH + bandH + 6}" fill="transparent" style="cursor:crosshair" />`;
         })
         .join('');
 
@@ -538,8 +602,26 @@
 
       const legendHtml = SERIES_DEF.map((s) => {
         const off = visibleSeries[s.key] ? '' : ' off';
-        return `<button type="button" class="leg-btn${off}" data-series="${s.key}" title="Клик — скрыть/показать линию"><span class="leg-dot" style="background:${s.color}"></span>${esc(s.label)}</button>`;
+        const sideHint = s.axis === 'macro' ? ' (правая ось)' : (s.axis === 'detail' ? ' (левая ось)' : '');
+        return `<button type="button" class="leg-btn${off}" data-series="${s.key}" title="Клик — скрыть/показать${sideHint}"><span class="leg-dot" style="background:${s.color}"></span>${esc(s.label)}</button>`;
       }).join('');
+
+      const leftAxisSvg = activeDetail.length > 0
+        ? `<line x1="${padL}" y1="${(padT + plotH / 2).toFixed(1)}" x2="${W - padR}" y2="${(padT + plotH / 2).toFixed(1)}" stroke="#8b95a7" stroke-opacity="0.14" stroke-dasharray="2,3" />` +
+          `<text x="${padL - 4}" y="${padT + 6}" fill="#cbd5e1" font-size="8.5" text-anchor="end">${fmtTokens(maxDetail)}</text>` +
+          `<text x="${padL - 4}" y="${(padT + plotH / 2 + 3).toFixed(1)}" fill="#8b95a7" font-size="8" text-anchor="end">${fmtTokens(maxDetail / 2)}</text>` +
+          `<text x="${padL - 4}" y="${padT + plotH}" fill="#8b95a7" font-size="8" text-anchor="end">0</text>`
+        : '';
+
+      const macroColor = visibleSeries.win ? '#ff5c6c' : '#38bdf8';
+      const rightAxisSvg =
+        (activeMacro.length > 0
+          ? `<text x="${W - padR + 4}" y="${padT + 6}" fill="${macroColor}" font-size="8.5" text-anchor="start">${fmtTokens(maxMacro)}</text>` +
+            `<text x="${W - padR + 4}" y="${padT + plotH}" fill="#8b95a7" font-size="8" text-anchor="start">0</text>`
+          : '') +
+        (visibleSeries.cost
+          ? `<text x="${W - padR + 4}" y="${activeMacro.length > 0 ? padT + 17 : padT + 6}" fill="#2ee693" font-size="8.5" text-anchor="start">${fmtUsd(maxCost)}</text>`
+          : '');
 
       return `
         <div class="chart-legend">
@@ -551,24 +633,24 @@
           <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
             <defs>
               <linearGradient id="winGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#ff5c6c" stop-opacity="0.20" />
+                <stop offset="0%" stop-color="#ff5c6c" stop-opacity="0.18" />
                 <stop offset="100%" stop-color="#ff5c6c" stop-opacity="0.01" />
               </linearGradient>
             </defs>
             ${stepLines}
+            ${leftAxisSvg}
             ${thresholdsSvg}
-            <text x="${padL - 4}" y="${padT + 6}" fill="#8b95a7" font-size="8.5" text-anchor="end">${fmtTokens(maxTok)}</text>
-            ${visibleSeries.cost ? `<text x="${W - padR + 4}" y="${padT + 6}" fill="#2ee693" font-size="8.5" text-anchor="start">${fmtUsd(maxCost)}</text>` : ''}
-            ${visibleSeries.cost ? `<text x="${W - padR + 4}" y="${padT + plotH}" fill="#8b95a7" font-size="8.5" text-anchor="start">$0</text>` : ''}
+            ${rightAxisSvg}
             ${eventMarkers}
             ${pathsSvg}
             <line id="chart-hover-line" x1="-10" y1="${padT}" x2="-10" y2="${padT + plotH}" stroke="#e6eaf2" stroke-opacity="0.55" stroke-width="1" />
-            <text x="${padL}" y="${H - 4}" fill="#8b95a7" font-size="8.5" text-anchor="start">${esc(tStart)}</text>
-            <text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" fill="#8b95a7" font-size="8.5" text-anchor="middle">${esc(tMid)}</text>
-            <text x="${W - padR}" y="${H - 4}" fill="#8b95a7" font-size="8.5" text-anchor="end">${esc(tEnd)}</text>
+            ${modelRibbonSvg}
+            <text x="${padL}" y="${H - 3}" fill="#8b95a7" font-size="8.5" text-anchor="start">${esc(tStart)}</text>
+            <text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 3}" fill="#8b95a7" font-size="8.5" text-anchor="middle">${esc(tMid)}</text>
+            <text x="${W - padR}" y="${H - 3}" fill="#8b95a7" font-size="8.5" text-anchor="end">${esc(tEnd)}</text>
             ${hitCols}
           </svg>
-          <div class="chart-tip" id="chart-tip">Наведи на шаг для деталей • Клик по легенде включает/отключает линии.</div>
+          <div class="chart-tip" id="chart-tip">Левая ось: детали • Правая ось: Окно/Кэш • Клик по легенде скрывает линии.</div>
         </div>
       `;
     }
