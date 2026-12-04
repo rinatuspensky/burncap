@@ -199,8 +199,36 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
 
       const inp = Number(obj.input_tokens || 0);
       const cache = Number(obj.cache_read_tokens || 0);
-      const out = Number(obj.output_tokens || 0) + Number(obj.thinking_tokens || 0);
+      const rawOut = Number(obj.output_tokens || 0);
+      const explicitThink = Number(obj.thinking_tokens || 0);
+      const out = rawOut + explicitThink;
       const win = inp + cache;
+
+      // Separate visible answer/tool_calls from reasoning (thinking) tokens
+      let outThink = 0;
+      let outAnswer = out;
+      if (explicitThink > 0) {
+        outThink = explicitThink;
+        outAnswer = rawOut;
+      } else if (out > 0) {
+        const thinkChars = typeof obj.thinking === 'string' ? obj.thinking.length : 0;
+        const ansChars =
+          (typeof obj.content === 'string' ? obj.content.length : 0) +
+          (Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0 ? JSON.stringify(obj.tool_calls).length : 0);
+        const estAns = Math.round(ansChars / 3.2);
+        const estThink = Math.round(thinkChars / 3.2);
+        const residual = Math.max(0, out - estAns);
+        if (thinkChars > 0) {
+          if (estAns + estThink > out && estAns + estThink > 0) {
+            outThink = Math.round(out * (estThink / (estAns + estThink)));
+          } else {
+            outThink = Math.min(out, Math.max(residual, estThink));
+          }
+        } else if (residual > 0 && out > estAns * 1.15) {
+          outThink = Math.min(out, residual);
+        }
+        outAnswer = Math.max(0, out - outThink);
+      }
 
       if (plannerSteps === 1 && win > 0) startWindow = win;
       if (win > 0) {
@@ -274,6 +302,8 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
         inpUser,
         cache,
         out,
+        outAnswer,
+        outThink,
         stepCost,
         cumCost: prevCumCost + stepCost,
         switched: switchedHere,

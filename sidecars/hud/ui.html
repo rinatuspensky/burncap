@@ -361,7 +361,8 @@
       { key: 'inpDocs', label: 'Инструкции', color: '#f59e0b', width: 1.6, axis: 'detail', defaultOn: true },
       { key: 'inpTerm', label: 'Терминал/логи', color: '#fb7185', width: 1.5, axis: 'detail', defaultOn: true },
       { key: 'inpUser', label: 'Ввод/скрины', color: '#a3e635', width: 1.5, axis: 'detail', defaultOn: true },
-      { key: 'out', label: 'Ответ/мысли', color: '#e879f9', width: 1.4, dash: '2,2', axis: 'detail', defaultOn: true },
+      { key: 'outAnswer', label: 'Ответ/код', color: '#e879f9', width: 1.4, dash: '2,2', axis: 'detail', defaultOn: true },
+      { key: 'outThink', label: 'Рассуждения', color: '#818cf8', width: 1.6, axis: 'detail', defaultOn: true },
       { key: 'cost', label: 'Чек ($)', color: '#2ee693', width: 1.6, dash: '4,2', axis: 'cost', defaultOn: true },
     ];
 
@@ -369,7 +370,7 @@
       const def = {};
       for (const s of SERIES_DEF) def[s.key] = s.defaultOn;
       try {
-        const raw = localStorage.getItem('chat_cost_hud_series_v2');
+        const raw = localStorage.getItem('chat_cost_hud_series_v3');
         if (raw) {
           const parsed = JSON.parse(raw);
           for (const s of SERIES_DEF) {
@@ -384,7 +385,7 @@
 
     function saveVisibleSeries() {
       try {
-        localStorage.setItem('chat_cost_hud_series_v2', JSON.stringify(visibleSeries));
+        localStorage.setItem('chat_cost_hud_series_v3', JSON.stringify(visibleSeries));
       } catch {}
     }
 
@@ -459,7 +460,7 @@
 
     function buildPlotPoints(timeline) {
       if (chartMode !== 'cum') return timeline;
-      const acc = { win: 0, cache: 0, inpCacheRebuild: 0, inpCode: 0, inpDocs: 0, inpTerm: 0, inpUser: 0, out: 0 };
+      const acc = { win: 0, cache: 0, inpCacheRebuild: 0, inpCode: 0, inpDocs: 0, inpTerm: 0, inpUser: 0, outAnswer: 0, outThink: 0 };
       return timeline.map((p) => {
         for (const k of Object.keys(acc)) acc[k] += Number(p[k] || 0);
         return {
@@ -471,7 +472,8 @@
           inpDocs: acc.inpDocs,
           inpTerm: acc.inpTerm,
           inpUser: acc.inpUser,
-          out: acc.out,
+          outAnswer: acc.outAnswer,
+          outThink: acc.outThink,
           _step: p,
         };
       });
@@ -914,7 +916,8 @@
             if (p.inpDocs > 0) parts.push(`Инструкции: <strong>${fmtTokens(p.inpDocs)}</strong>`);
             if (p.inpTerm > 0) parts.push(`Терминал: <strong>${fmtTokens(p.inpTerm)}</strong>`);
             if (p.inpUser > 0) parts.push(`Ввод: <strong>${fmtTokens(p.inpUser)}</strong>`);
-            if (p.out > 0) parts.push(`Ответ: <strong>${fmtTokens(p.out)}</strong>`);
+            if (p.outAnswer > 0) parts.push(`Ответ: <strong>${fmtTokens(p.outAnswer)}</strong>`);
+            if (p.outThink > 0) parts.push(`Рассуждения: <strong>${fmtTokens(p.outThink)}</strong>`);
 
             tipEl.innerHTML =
               `<strong>Шаг #${p.idx}</strong>${modeTag} ${tStr ? '(' + esc(tStr) + ')' : ''} • ${esc(p.model)}${badgeStr}<br/>` +
