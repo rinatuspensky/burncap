@@ -6,16 +6,20 @@
   <title>💰 Цена и КПД чата</title>
   <style>
     :root {
-      --bg: #111318;
-      --card: #181c24;
-      --card-2: #1f2430;
-      --border: #2a3140;
-      --text: #e6eaf2;
-      --muted: #8b95a7;
-      --green: #2ee693;
-      --yellow: #f5c451;
-      --red: #ff5c6c;
-      --accent: #6da8ff;
+      --bg: #0d1016;
+      --card: #141821;
+      --card-2: #1b202c;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #eef2f8;
+      --muted: #828da3;
+      --subtle: #5c667a;
+      --green: #34d399;
+      --yellow: #fbbf24;
+      --red: #fb7185;
+      --blue: #38bdf8;
+      --violet: #a78bfa;
+      --cyan: #22d3ee;
     }
     * { box-sizing: border-box; }
     body {
@@ -23,10 +27,13 @@
       padding: 12px;
       background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      font-size: 13px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      font-size: 12.5px;
       line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
     }
+
+    /* Header */
     .header {
       display: flex;
       align-items: center;
@@ -35,283 +42,619 @@
       margin-bottom: 10px;
     }
     .tabs {
-      display: flex;
+      display: inline-flex;
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 2px;
+      border-radius: 9px;
+      padding: 3px;
       gap: 2px;
     }
     .tab {
       border: none;
       background: transparent;
       color: var(--muted);
-      padding: 5px 10px;
+      padding: 5px 11px;
       border-radius: 6px;
       cursor: pointer;
       font-size: 12px;
       font-weight: 600;
+      transition: background 0.15s ease, color 0.15s ease;
     }
+    .tab:hover { color: var(--text); }
     .tab.active {
       background: var(--card-2);
       color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
     }
     .pulse {
       font-size: 11px;
       color: var(--muted);
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
+      font-variant-numeric: tabular-nums;
     }
     .compact-alert {
       display: none;
       align-items: center;
-      gap: 4px;
-      padding: 3px 8px;
+      gap: 5px;
+      padding: 4px 9px;
       border-radius: 999px;
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 600;
       cursor: pointer;
       border: 1px solid transparent;
       white-space: nowrap;
-      transition: transform 0.12s ease;
+      transition: transform 0.12s ease, background 0.15s ease;
     }
-    .compact-alert:hover { transform: scale(1.03); }
+    .compact-alert:hover { transform: translateY(-1px); }
     .compact-alert.warn {
       display: inline-flex;
       color: #fde68a;
-      background: rgba(245, 196, 81, 0.16);
-      border-color: rgba(245, 196, 81, 0.55);
-      animation: compactPulseWarn 2.2s ease-in-out infinite;
+      background: rgba(251, 191, 36, 0.14);
+      border-color: rgba(251, 191, 36, 0.45);
+      animation: compactPulseWarn 2.4s ease-in-out infinite;
     }
     .compact-alert.crit {
       display: inline-flex;
       color: #fecdd3;
-      background: rgba(255, 92, 108, 0.2);
-      border-color: rgba(255, 92, 108, 0.7);
-      animation: compactPulseCrit 1.25s ease-in-out infinite;
+      background: rgba(251, 113, 133, 0.18);
+      border-color: rgba(251, 113, 133, 0.6);
+      animation: compactPulseCrit 1.3s ease-in-out infinite;
     }
     .compact-alert.copied {
       display: inline-flex;
-      color: #bbf7d0;
-      background: rgba(46, 230, 147, 0.18);
-      border-color: rgba(46, 230, 147, 0.6);
+      color: #a7f3d0;
+      background: rgba(52, 211, 153, 0.16);
+      border-color: rgba(52, 211, 153, 0.5);
       animation: none;
     }
     @keyframes compactPulseWarn {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 196, 81, 0.35); opacity: 1; }
-      50% { box-shadow: 0 0 0 5px rgba(245, 196, 81, 0); opacity: 0.78; }
+      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.3); }
+      50% { box-shadow: 0 0 0 5px rgba(251, 191, 36, 0); }
     }
     @keyframes compactPulseCrit {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 92, 108, 0.5); opacity: 1; }
-      50% { box-shadow: 0 0 0 6px rgba(255, 92, 108, 0); opacity: 0.7; }
+      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.45); }
+      50% { box-shadow: 0 0 0 6px rgba(251, 113, 133, 0); }
     }
     .dot {
-      width: 7px;
-      height: 7px;
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
       background: var(--green);
       display: inline-block;
+      box-shadow: 0 0 6px rgba(52, 211, 153, 0.6);
     }
+
+    /* Chat selector */
     .selector-row { margin-bottom: 10px; }
     select {
       width: 100%;
       background: var(--card);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 7px 9px;
+      border-radius: 9px;
+      padding: 8px 10px;
       font-size: 12px;
       outline: none;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
     }
-    .hero {
+    select:hover, select:focus { border-color: var(--border-strong); }
+
+    /* Cards */
+    .card, .hero {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
+      border-radius: 12px;
+      padding: 13px 14px;
       margin-bottom: 10px;
     }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .card-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .title-pill {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: none;
+      letter-spacing: 0;
+      color: var(--muted);
+      background: var(--card-2);
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Hero Summary */
     .hero-top {
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .cost-group {
+      display: flex;
       align-items: baseline;
-      margin-bottom: 8px;
+      flex-wrap: wrap;
+      gap: 7px;
     }
     .cost-val {
-      font-size: 24px;
+      font-size: 26px;
       font-weight: 700;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
     }
     .cost-sub {
       font-size: 11px;
       color: var(--muted);
-      margin-left: 4px;
+    }
+    .save-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #6ee7b7;
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.25);
+      font-variant-numeric: tabular-nums;
     }
     .kpi-badge {
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
-      padding: 4px 9px;
+      padding: 5px 10px;
       border-radius: 999px;
-      background: var(--card-2);
-      border: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
-    .kpi-good { color: var(--green); border-color: rgba(46, 230, 147, 0.35); }
-    .kpi-mid { color: var(--yellow); border-color: rgba(245, 196, 81, 0.35); }
-    .kpi-bad { color: var(--red); border-color: rgba(255, 92, 108, 0.35); }
-    .bar-wrap { margin: 8px 0 10px; }
+    .kpi-good { color: var(--green); background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.28); }
+    .kpi-mid { color: var(--yellow); background: rgba(251, 191, 36, 0.12); border: 1px solid rgba(251, 191, 36, 0.28); }
+    .kpi-bad { color: var(--red); background: rgba(251, 113, 133, 0.12); border: 1px solid rgba(251, 113, 133, 0.32); }
+
+    /* Window Progress Bar */
+    .bar-wrap { margin-bottom: 12px; }
     .bar-label {
       display: flex;
       justify-content: space-between;
-      font-size: 11px;
+      align-items: center;
+      font-size: 11.5px;
       color: var(--muted);
-      margin-bottom: 4px;
+      margin-bottom: 5px;
+      font-variant-numeric: tabular-nums;
     }
+    .bar-label strong { color: var(--text); font-weight: 600; }
     .bar-track {
-      height: 7px;
-      background: #0b0d11;
+      position: relative;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.06);
       border-radius: 999px;
       overflow: hidden;
-      border: 1px solid var(--border);
     }
     .bar-fill {
       height: 100%;
       border-radius: 999px;
       transition: width 0.3s ease;
     }
-    .pills { display: flex; flex-wrap: wrap; gap: 6px; }
-    .pill {
+    .bar-tick {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 57.1%;
+      width: 1px;
+      background: rgba(255, 255, 255, 0.22);
+      pointer-events: none;
+    }
+
+    /* 4-column KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow: hidden;
+    }
+    .kpi-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .kpi-cell {
       background: var(--card-2);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 3px 7px;
-      font-size: 11px;
-      color: var(--text);
-    }
-    .savings {
-      margin-top: 9px;
       padding: 7px 9px;
-      border-radius: 8px;
-      background: rgba(46, 230, 147, 0.08);
-      border: 1px solid rgba(46, 230, 147, 0.28);
-      color: #b8f7d9;
-      font-size: 11.5px;
+      min-width: 0;
     }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
-      margin-bottom: 10px;
-    }
-    .card-title {
-      font-size: 11.5px;
-      font-weight: 700;
+    .kpi-cell-lbl {
+      font-size: 10px;
       color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      margin-bottom: 8px;
+      margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-    th, td {
-      text-align: left;
-      padding: 5px 4px;
-      border-bottom: 1px solid rgba(42, 49, 64, 0.65);
-    }
-    th { color: var(--muted); font-weight: 600; font-size: 10.5px; }
-    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-    tr:last-child td { border-bottom: none; }
-    .metric-row {
-      display: flex;
-      justify-content: space-between;
-      padding: 4px 0;
-      font-size: 12px;
-      border-bottom: 1px solid rgba(42, 49, 64, 0.45);
-    }
-    .metric-row:last-child { border-bottom: none; }
-    .tip {
-      margin-top: 8px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: rgba(109, 168, 255, 0.09);
-      border: 1px solid rgba(109, 168, 255, 0.28);
-      font-size: 12px;
-    }
-    .clickable-row { cursor: pointer; }
-    .clickable-row:hover { background: rgba(255, 255, 255, 0.04); }
-    .hidden { display: none; }
-    .muted { color: var(--muted); }
-    .card-head {
+    .kpi-cell-val {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 8px;
+      gap: 5px;
     }
-    .card-head .card-title { margin-bottom: 0; }
-    .mode-switch {
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* Segmented switches */
+    .ctrl-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .seg {
       display: inline-flex;
       background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 1px;
+      border-radius: 7px;
+      padding: 2px;
       gap: 2px;
     }
-    .mode-btn {
+    .seg-btn {
       border: none;
       background: transparent;
       color: var(--muted);
-      padding: 2px 7px;
+      padding: 3px 8px;
       border-radius: 5px;
       cursor: pointer;
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 600;
+      transition: background 0.12s ease, color 0.12s ease;
     }
-    .mode-btn.active {
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active {
       background: var(--card-2);
       color: var(--text);
     }
+
+    /* Chart Legend (compact inline) */
     .chart-legend {
       display: flex;
       flex-wrap: wrap;
-      gap: 5px;
-      margin-bottom: 7px;
-      font-size: 10.5px;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+      font-size: 11px;
       color: var(--muted);
+    }
+    .leg-static {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
     }
     .leg-btn {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding: 2px 6px;
-      border-radius: 5px;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 6px;
       border: 1px solid var(--border);
       background: var(--card-2);
       color: var(--text);
-      font-size: 10.5px;
+      font-size: 11px;
       cursor: pointer;
       user-select: none;
       transition: opacity 0.15s ease, border-color 0.15s ease;
     }
-    .leg-btn:hover { border-color: #4b566e; }
+    .leg-btn:hover { border-color: var(--border-strong); }
     .leg-btn.off {
       opacity: 0.35;
       text-decoration: line-through;
       background: transparent;
     }
-    .leg-item { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; }
-    .leg-dot { width: 9px; height: 3px; border-radius: 2px; display: inline-block; }
-    .chart-wrap { position: relative; width: 100%; }
-    .chart-svg { width: 100%; height: 176px; display: block; overflow: visible; }
-    .chart-tip {
+    .leg-line {
+      width: 10px;
+      height: 2.5px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    /* Distortion-free Chart Layout */
+    .chart-shell {
+      display: flex;
+      align-items: stretch;
+      gap: 6px;
+      width: 100%;
+    }
+    .y-axis {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      padding: 2px 0;
+      user-select: none;
+      flex-shrink: 0;
+    }
+    .y-axis.left {
+      width: 42px;
+      text-align: right;
+    }
+    .y-axis.right {
+      width: 46px;
+      text-align: left;
+    }
+    .plot-col {
+      flex: 1;
+      min-width: 0;
+    }
+    .plot-box {
+      position: relative;
+      width: 100%;
+      height: 144px;
+      background: rgba(255, 255, 255, 0.015);
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      overflow: hidden;
+      cursor: crosshair;
+    }
+    .plot-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .event-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .event-tag {
+      position: absolute;
+      top: 4px;
+      transform: translateX(-50%);
+      font-size: 9.5px;
+      line-height: 1;
+      padding: 2px 4px;
+      border-radius: 4px;
+      background: rgba(13, 16, 22, 0.85);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .event-tag.sw { color: #c084fc; border-color: rgba(192, 132, 252, 0.35); }
+    .event-tag.cp { color: #2dd4bf; border-color: rgba(45, 212, 191, 0.4); }
+    .thresh-label {
+      position: absolute;
+      right: 5px;
+      transform: translateY(-50%);
+      font-size: 9px;
+      font-weight: 600;
+      opacity: 0.7;
+      pointer-events: none;
+      font-variant-numeric: tabular-nums;
+    }
+    .hover-cursor {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: rgba(238, 242, 248, 0.45);
+      pointer-events: none;
+      display: none;
+    }
+
+    /* HTML Model Ribbon (crisp, never stretched) */
+    .model-ribbon {
+      display: flex;
+      width: 100%;
+      gap: 2px;
       margin-top: 6px;
-      padding: 6px 8px;
-      border-radius: 6px;
+      height: 20px;
+    }
+    .ribbon-seg {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 5px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text);
+      padding: 0 6px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      min-width: 6px;
+      transition: filter 0.15s ease;
+    }
+    .ribbon-seg:hover { filter: brightness(1.18); }
+
+    /* X-axis HTML labels */
+    .x-axis {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--subtle);
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Chart Inspector Bar */
+    .chart-tip {
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 8px;
       background: var(--card-2);
       border: 1px solid var(--border);
       font-size: 11px;
       color: var(--text);
-      min-height: 36px;
+      min-height: 34px;
+      line-height: 1.45;
     }
+
+    /* Stacked Token Breakdown Card */
+    .stack-bar {
+      display: flex;
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      overflow: hidden;
+      gap: 2px;
+      background: rgba(255, 255, 255, 0.04);
+      margin-bottom: 10px;
+    }
+    .stack-seg {
+      height: 100%;
+      min-width: 3px;
+      border-radius: 2px;
+      transition: opacity 0.15s ease;
+    }
+    .stack-seg:hover { opacity: 0.82; }
+    .breakdown-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 14px;
+    }
+    .bd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+      min-width: 0;
+    }
+    .bd-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      color: var(--text);
+    }
+    .bd-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bd-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .bd-val {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .bd-pct {
+      color: var(--muted);
+      font-weight: 500;
+      margin-left: 3px;
+      font-size: 10.5px;
+    }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td {
+      text-align: left;
+      padding: 6px 4px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    th {
+      color: var(--subtle);
+      font-weight: 600;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tr:last-child td { border-bottom: none; }
+    .model-cell {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 600;
+    }
+    .model-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* KPI Breakdown Rows */
+    .pen-row {
+      display: grid;
+      grid-template-columns: 1fr 72px auto;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      font-size: 12px;
+    }
+    .pen-row:last-of-type { border-bottom: none; }
+    .pen-track {
+      height: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .pen-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+    .pen-val {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      text-align: right;
+      min-width: 96px;
+      font-size: 11.5px;
+    }
+    .pen-meta {
+      color: var(--muted);
+      font-weight: 400;
+      font-size: 10.5px;
+    }
+
+    .tip {
+      margin-top: 10px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      border-left: 3px solid var(--blue);
+      font-size: 11.5px;
+      color: var(--text);
+    }
+    .tip.warn { border-left-color: var(--yellow); background: rgba(251, 191, 36, 0.06); }
+    .tip.crit { border-left-color: var(--red); background: rgba(251, 113, 133, 0.07); }
+    .tip.good { border-left-color: var(--green); background: rgba(52, 211, 153, 0.06); }
+
+    .clickable-row { cursor: pointer; transition: background 0.12s ease; }
+    .clickable-row:hover { background: rgba(255, 255, 255, 0.04); }
+    .hidden { display: none; }
+    .muted { color: var(--muted); }
   </style>
 </head>
 <body>
@@ -347,46 +690,44 @@
     let activeTab = 'chat';
     let selectedConv = INIT_CONV || 'auto';
     let lastChatData = null;
-    let chartMode = 'cum'; // 'cum' (накопительно) | 'step' (по шагам)
+
+    // Chart view: 'overview' (Окно и $) | 'tokens' (Токены) | 'cache' (Кэш)
+    let chartView = 'overview';
+    let chartMode = 'cum'; // applies to 'tokens' & 'cache': 'cum' | 'step'
     try {
+      const savedView = localStorage.getItem('chat_cost_hud_view_v1');
+      if (savedView === 'overview' || savedView === 'tokens' || savedView === 'cache') chartView = savedView;
       const savedMode = localStorage.getItem('chat_cost_hud_mode');
       if (savedMode === 'step' || savedMode === 'cum') chartMode = savedMode;
     } catch {}
 
-    const SERIES_DEF = [
-      { key: 'win', label: 'Окно (налог)', color: '#ff5c6c', width: 1.7, axis: 'macro', area: true, defaultOn: true },
-      { key: 'cache', label: 'Кэш', color: '#38bdf8', width: 1.3, opacity: 0.85, axis: 'macro', defaultOn: true },
-      { key: 'inpCacheRebuild', label: 'Пересчет кэша', color: '#c084fc', width: 1.6, axis: 'detail', defaultOn: true },
-      { key: 'inpCode', label: 'Код проекта', color: '#22d3ee', width: 1.6, axis: 'detail', defaultOn: true },
-      { key: 'inpDocs', label: 'Инструкции', color: '#f59e0b', width: 1.6, axis: 'detail', defaultOn: true },
-      { key: 'inpTerm', label: 'Терминал/логи', color: '#fb7185', width: 1.5, axis: 'detail', defaultOn: true },
-      { key: 'inpUser', label: 'Ввод/скрины', color: '#a3e635', width: 1.5, axis: 'detail', defaultOn: true },
-      { key: 'outAnswer', label: 'Ответ/код', color: '#e879f9', width: 1.4, dash: '2,2', axis: 'detail', defaultOn: true },
-      { key: 'outThink', label: 'Рассуждения', color: '#818cf8', width: 1.6, axis: 'detail', defaultOn: true },
-      { key: 'cost', label: 'Чек ($)', color: '#2ee693', width: 1.6, dash: '4,2', axis: 'cost', defaultOn: true },
+    const TOKEN_CATS = [
+      { key: 'inpCacheRebuild', label: 'Пересчет кэша', color: '#a78bfa' },
+      { key: 'inpDocs',         label: 'Инструкции',    color: '#fbbf24' },
+      { key: 'inpCode',         label: 'Код проекта',   color: '#22d3ee' },
+      { key: 'outThink',        label: 'Рассуждения',   color: '#818cf8' },
+      { key: 'outAnswer',       label: 'Ответ / код',   color: '#e879f9' },
+      { key: 'inpTerm',         label: 'Терминал/логи', color: '#fb923c' },
+      { key: 'inpUser',         label: 'Ввод / скрины', color: '#a3e635' },
     ];
 
-    function loadVisibleSeries() {
+    function loadVisibleCats() {
       const def = {};
-      for (const s of SERIES_DEF) def[s.key] = s.defaultOn;
+      for (const c of TOKEN_CATS) def[c.key] = true;
       try {
         const raw = localStorage.getItem('chat_cost_hud_series_v3');
         if (raw) {
           const parsed = JSON.parse(raw);
-          for (const s of SERIES_DEF) {
-            if (typeof parsed[s.key] === 'boolean') def[s.key] = parsed[s.key];
+          for (const c of TOKEN_CATS) {
+            if (typeof parsed[c.key] === 'boolean') def[c.key] = parsed[c.key];
           }
         }
       } catch {}
       return def;
     }
-
-    const visibleSeries = loadVisibleSeries();
-
-    function saveVisibleSeries() {
-      try {
-        localStorage.setItem('chat_cost_hud_series_v3', JSON.stringify(visibleSeries));
-      } catch {}
+    const visibleCats = loadVisibleCats();
+    function saveVisibleCats() {
+      try { localStorage.setItem('chat_cost_hud_series_v3', JSON.stringify(visibleCats)); } catch {}
     }
 
     function apiUrl(path, extra = {}) {
@@ -429,24 +770,18 @@
       return 'var(--green)';
     }
 
-    function windowIcon(win) {
-      if (win >= 140000) return '🔴';
-      if (win >= 80000) return '🟡';
-      return '🟢';
-    }
-
-    function taxIcon(mult) {
-      if (mult >= 7.0) return '🔴';
-      if (mult >= 3.6) return '🟡';
-      return '🟢';
+    function taxColor(mult) {
+      if (mult >= 7.0) return 'var(--red)';
+      if (mult >= 3.6) return 'var(--yellow)';
+      return 'var(--green)';
     }
 
     function buildTip(s) {
-      if (s.currentWindow >= 140000) return '🔴 Красная зона (>140K)! Сохрани итог и открой новый чат или нажми /compact.';
-      if (s.currentWindow >= 80000) return '🟡 Жёлтая зона (>80K): перед следующей задачей выгодно нажать /compact.';
-      if (s.flagshipRoutineSteps >= 4) return '🔥 Флагман сделал 4+ шагов на большом окне — переключи на Carbon/Neon для рутины.';
-      if (s.truncatedToolOutputs >= 2 || s.largeSpikeSteps >= 1) return '📦 Основная просадка КПД — чтение крупных логов/файлов без фильтра.';
-      return '🟢 Чистый темп: кэш работает эффективно, смена чата не требуется.';
+      if (s.currentWindow >= 140000) return { cls: 'crit', text: 'Красная зона (>140K): сохрани итог и открой новый чат или нажми /compact.' };
+      if (s.currentWindow >= 80000) return { cls: 'warn', text: 'Жёлтая зона (>80K): перед следующей задачей выгодно нажать /compact.' };
+      if (s.flagshipRoutineSteps >= 4) return { cls: 'warn', text: 'Флагман сделал 4+ шагов на большом окне — переключи на Carbon/Neon для рутины.' };
+      if (s.truncatedToolOutputs >= 2 || s.largeSpikeSteps >= 1) return { cls: 'warn', text: 'Основная просадка КПД — чтение крупных логов/файлов без фильтра.' };
+      return { cls: 'good', text: 'Чистый темп: кэш работает эффективно, смена чата не требуется.' };
     }
 
     function fmtTime(ts) {
@@ -456,27 +791,6 @@
       } catch {
         return '';
       }
-    }
-
-    function buildPlotPoints(timeline) {
-      if (chartMode !== 'cum') return timeline;
-      const acc = { win: 0, cache: 0, inpCacheRebuild: 0, inpCode: 0, inpDocs: 0, inpTerm: 0, inpUser: 0, outAnswer: 0, outThink: 0 };
-      return timeline.map((p) => {
-        for (const k of Object.keys(acc)) acc[k] += Number(p[k] || 0);
-        return {
-          ...p,
-          win: acc.win,
-          cache: acc.cache,
-          inpCacheRebuild: acc.inpCacheRebuild,
-          inpCode: acc.inpCode,
-          inpDocs: acc.inpDocs,
-          inpTerm: acc.inpTerm,
-          inpUser: acc.inpUser,
-          outAnswer: acc.outAnswer,
-          outThink: acc.outThink,
-          _step: p,
-        };
-      });
     }
 
     function shortModelLabel(label) {
@@ -490,216 +804,268 @@
 
     function modelBandColor(shortLabel) {
       const s = shortLabel.toLowerCase();
-      if (s.includes('carbon') || s.includes('flash') || s.includes('lite')) return '#0ea5e9';
+      if (s.includes('carbon') || s.includes('flash') || s.includes('lite')) return '#38bdf8';
       if (s.includes('neon')) return '#8b5cf6';
+      if (s.includes('hydrogen')) return '#6366f1';
       if (s.includes('sonnet')) return '#ec4899';
       if (s.includes('pro') || s.includes('opus') || s.includes('ultra') || s.includes('high')) return '#f59e0b';
       return '#64748b';
     }
 
-    function buildTimelineSvg(timeline) {
+    function buildPlotPoints(timeline, cumulative) {
+      if (!cumulative) return timeline;
+      const acc = { win: 0, cache: 0, inpCacheRebuild: 0, inpCode: 0, inpDocs: 0, inpTerm: 0, inpUser: 0, outAnswer: 0, outThink: 0 };
+      return timeline.map((p) => {
+        for (const k of Object.keys(acc)) acc[k] += Number(p[k] || 0);
+        return { ...p, ...acc, _step: p };
+      });
+    }
+
+    function buildBreakdownCard(timeline) {
+      if (!Array.isArray(timeline) || timeline.length === 0) return '';
+      const totals = {};
+      for (const c of TOKEN_CATS) totals[c.key] = 0;
+      for (const p of timeline) {
+        for (const c of TOKEN_CATS) totals[c.key] += Number(p[c.key] || 0);
+      }
+      const items = TOKEN_CATS
+        .map((c) => ({ ...c, val: totals[c.key] }))
+        .filter((x) => x.val > 0)
+        .sort((a, b) => b.val - a.val);
+
+      const grand = items.reduce((a, x) => a + x.val, 0);
+      if (!grand) return '';
+
+      const barHtml = items.map((x) => {
+        const pct = Math.max(1.2, (x.val / grand) * 100);
+        return `<div class="stack-seg" style="width:${pct.toFixed(2)}%;background:${x.color}" title="${esc(x.label)}: ${fmtTokens(x.val)} (${Math.round((x.val / grand) * 100)}%)"></div>`;
+      }).join('');
+
+      const rowsHtml = items.map((x) => {
+        const pct = Math.round((x.val / grand) * 100);
+        return `
+          <div class="bd-row">
+            <span class="bd-left">
+              <span class="bd-dot" style="background:${x.color}"></span>
+              <span class="bd-name">${esc(x.label)}</span>
+            </span>
+            <span class="bd-val">${fmtTokens(x.val)}<span class="bd-pct">${pct}%</span></span>
+          </div>`;
+      }).join('');
+
+      return `
+        <div class="card">
+          <div class="card-head" style="margin-bottom:8px">
+            <div class="card-title">Куда ушли токены <span class="title-pill">${fmtTokens(grand)} без кэша</span></div>
+          </div>
+          <div class="stack-bar">${barHtml}</div>
+          <div class="breakdown-grid">${rowsHtml}</div>
+        </div>
+      `;
+    }
+
+    function buildChartBlock(timeline) {
       if (!Array.isArray(timeline) || timeline.length < 2) {
         return '<div class="muted" style="font-size:11.5px">Нужно минимум 2 шага для построения графика.</div>';
       }
-      const pts = buildPlotPoints(timeline);
-      const W = 420;
-      const H = 166;
-      const padL = 38;
-      const padR = 42;
-      const padT = 12;
-      const padB = 38;
-      const plotW = W - padL - padR;
-      const plotH = H - padT - padB;
 
-      const activeDetail = SERIES_DEF.filter((s) => s.axis === 'detail' && visibleSeries[s.key]);
-      const activeMacro = SERIES_DEF.filter((s) => s.axis === 'macro' && visibleSeries[s.key]);
+      const isCum = chartView !== 'overview' && chartMode === 'cum';
+      const pts = buildPlotPoints(timeline, isCum);
+      const n = pts.length;
+      const VW = 1000;
+      const VH = 300;
+      const padT = 18;
+      const padB = 10;
+      const plotH = VH - padT - padB;
 
-      let rawMaxDetail = 0;
-      let rawMaxMacro = 0;
-      for (const p of pts) {
-        for (const s of activeDetail) {
-          const v = Number(p[s.key] || 0);
-          if (v > rawMaxDetail) rawMaxDetail = v;
+      const xAt = (i) => (n === 1 ? VW / 2 : (i / (n - 1)) * VW);
+      const xPct = (i) => (n === 1 ? 50 : (i / (n - 1)) * 100);
+
+      let series = [];
+      let leftMax = 1000;
+      let rightMax = 0;
+      let rightType = null; // 'usd' | 'tokens' | null
+      let rightColor = '#34d399';
+      let showThresholds = false;
+
+      if (chartView === 'overview') {
+        const rawWin = Math.max(0, ...pts.map((p) => p.win || 0));
+        leftMax = Math.max(145000, Math.ceil(rawWin * 1.08));
+        rightMax = Math.max(0.02, ...pts.map((p) => p.cumCost || 0));
+        rightType = 'usd';
+        rightColor = '#34d399';
+        showThresholds = true;
+        series = [
+          { key: 'win', label: 'Окно контекста', color: '#fb7185', width: 2.2, area: 'winGrad', axis: 'left', get: (p) => p.win || 0 },
+          { key: 'cost', label: 'Чек ($)', color: '#34d399', width: 2.0, dash: '5,4', axis: 'right', get: (p) => p.cumCost || 0 },
+        ];
+      } else if (chartView === 'cache') {
+        const rawCache = Math.max(0, ...pts.map((p) => Math.max(p.cache || 0, p.inpCacheRebuild || 0)));
+        leftMax = Math.max(10000, Math.ceil(rawCache * 1.12));
+        series = [
+          { key: 'cache', label: 'Кэш (чтение)', color: '#38bdf8', width: 2.1, area: 'cacheGrad', axis: 'left', get: (p) => p.cache || 0 },
+          { key: 'inpCacheRebuild', label: 'Пересчет кэша', color: '#a78bfa', width: 2.0, axis: 'left', get: (p) => p.inpCacheRebuild || 0 },
+        ];
+      } else {
+        const activeCats = TOKEN_CATS.filter((c) => visibleCats[c.key]);
+        let rawMax = 0;
+        for (const p of pts) {
+          for (const c of activeCats) {
+            const v = Number(p[c.key] || 0);
+            if (v > rawMax) rawMax = v;
+          }
         }
-        for (const s of activeMacro) {
-          const v = Number(p[s.key] || 0);
-          if (v > rawMaxMacro) rawMaxMacro = v;
-        }
+        leftMax = Math.max(1000, Math.ceil(rawMax * 1.12));
+        series = activeCats.map((c) => ({
+          key: c.key,
+          label: c.label,
+          color: c.color,
+          width: 1.9,
+          axis: 'left',
+          get: (p) => p[c.key] || 0,
+        }));
       }
 
-      const showThresholds = chartMode === 'step' && activeMacro.length > 0;
-      const maxDetail = Math.max(1000, Math.ceil(rawMaxDetail * 1.12));
-      const maxMacro = showThresholds
-        ? Math.max(145000, rawMaxMacro)
-        : Math.max(10000, Math.ceil(rawMaxMacro * 1.1));
-      const maxCost = Math.max(0.02, ...pts.map((p) => p.cumCost || 0));
-      const n = pts.length;
-
-      const xAt = (i) => padL + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
-      const yDetail = (v) => padT + plotH - (Math.max(0, v) / maxDetail) * plotH;
-      const yMacro = (v) => padT + plotH - (Math.max(0, v) / maxMacro) * plotH;
-      const yCost = (v) => padT + plotH - (Math.max(0, v) / maxCost) * plotH;
+      const yLeft = (v) => padT + plotH - (Math.max(0, v) / leftMax) * plotH;
+      const yRight = (v) => padT + plotH - (Math.max(0, v) / (rightMax || 1)) * plotH;
 
       const makePath = (getter, yFn) =>
         pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yFn(getter(p)).toFixed(1)}`).join(' ');
 
-      const stepOpacity = n > 85 ? '0.11' : '0.18';
-      const stepLines = pts
-        .map((_, i) => {
-          const x = xAt(i).toFixed(1);
-          return `<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT + plotH}" stroke="#8b95a7" stroke-opacity="${stepOpacity}" stroke-width="1" />`;
-        })
-        .join('');
+      // Soft horizontal grid lines (25%, 50%, 75%)
+      const hGridSvg = [0.25, 0.5, 0.75].map((r) => {
+        const y = (padT + plotH * r).toFixed(1);
+        return `<line x1="0" y1="${y}" x2="${VW}" y2="${y}" stroke="rgba(255,255,255,0.06)" stroke-width="1" vector-effect="non-scaling-stroke" />`;
+      }).join('');
 
-      let thresholdsSvg = '';
-      if (showThresholds && 80000 <= maxMacro) {
-        const y80 = yMacro(80000).toFixed(1);
-        thresholdsSvg +=
-          `<line x1="${padL}" y1="${y80}" x2="${W - padR}" y2="${y80}" stroke="#f5c451" stroke-opacity="0.30" stroke-dasharray="3,3" />` +
-          `<text x="${W - padR + 4}" y="${Number(y80) + 3}" fill="#f5c451" font-size="8" text-anchor="start">80K</text>`;
-      }
-      if (showThresholds && 140000 <= maxMacro) {
-        const y140 = yMacro(140000).toFixed(1);
-        thresholdsSvg +=
-          `<line x1="${padL}" y1="${y140}" x2="${W - padR}" y2="${y140}" stroke="#ff5c6c" stroke-opacity="0.38" stroke-dasharray="3,3" />` +
-          `<text x="${W - padR + 4}" y="${Number(y140) + 3}" fill="#ff5c6c" font-size="8" text-anchor="start">140K</text>`;
+      // Thresholds (80K / 140K) in overview mode
+      let threshSvg = '';
+      let threshLabelsHtml = '';
+      if (showThresholds) {
+        for (const t of [{ val: 80000, lbl: '80K', col: '#fbbf24' }, { val: 140000, lbl: '140K', col: '#fb7185' }]) {
+          if (t.val <= leftMax) {
+            const y = yLeft(t.val);
+            const topPct = (y / VH) * 100;
+            threshSvg += `<line x1="0" y1="${y.toFixed(1)}" x2="${VW}" y2="${y.toFixed(1)}" stroke="${t.col}" stroke-opacity="0.32" stroke-width="1" stroke-dasharray="4,4" vector-effect="non-scaling-stroke" />`;
+            threshLabelsHtml += `<span class="thresh-label" style="top:${topPct.toFixed(1)}%;color:${t.col}">${t.lbl}</span>`;
+          }
+        }
       }
 
-      const eventMarkers = pts
-        .map((p, i) => {
-          const x = xAt(i).toFixed(1);
-          let out = '';
-          if (p.switched) {
-            out +=
-              `<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT + plotH}" stroke="#c084fc" stroke-width="1" stroke-dasharray="3,2" />` +
-              `<text x="${x}" y="${padT + 8}" fill="#c084fc" font-size="9" text-anchor="middle">⚡</text>`;
-          }
-          if (p.compacted) {
-            out +=
-              `<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT + plotH}" stroke="#2dd4bf" stroke-width="1.2" stroke-dasharray="3,2" />` +
-              `<text x="${x}" y="${padT + 9}" fill="#2dd4bf" font-size="9" text-anchor="middle">✂</text>`;
-          }
-          return out;
-        })
-        .join('');
+      // Event vertical lines (SVG) + crisp HTML badges (no stretching!)
+      let eventLinesSvg = '';
+      let eventTagsHtml = '';
+      pts.forEach((p, i) => {
+        if (!p.switched && !p.compacted) return;
+        const x = xAt(i).toFixed(1);
+        const pct = xPct(i).toFixed(2);
+        if (p.switched) {
+          eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#c084fc" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
+          eventTagsHtml += `<span class="event-tag sw" style="left:${pct}%">⚡</span>`;
+        }
+        if (p.compacted) {
+          eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#2dd4bf" stroke-opacity="0.6" stroke-width="1.2" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
+          eventTagsHtml += `<span class="event-tag cp" style="left:${pct}%">✂</span>`;
+        }
+      });
 
+      // Series paths
       let pathsSvg = '';
-      if (visibleSeries.win) {
-        const winPath = makePath((p) => p.win || 0, yMacro);
-        const winArea = `${winPath} L${xAt(n - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
-        pathsSvg += `<path d="${winArea}" fill="url(#winGrad)" />`;
-      }
-
-      for (const s of SERIES_DEF) {
-        if (!visibleSeries[s.key]) continue;
-        const yFn = s.axis === 'macro' ? yMacro : (s.axis === 'cost' ? yCost : yDetail);
-        const getter = s.axis === 'cost' ? (p) => p.cumCost || 0 : (p) => p[s.key] || 0;
-        const d = makePath(getter, yFn);
+      for (const s of series) {
+        const yFn = s.axis === 'right' ? yRight : yLeft;
+        const d = makePath(s.get, yFn);
+        if (s.area) {
+          const areaD = `${d} L${xAt(n - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+          pathsSvg += `<path d="${areaD}" fill="url(#${s.area})" />`;
+        }
         const dash = s.dash ? ` stroke-dasharray="${s.dash}"` : '';
-        const op = s.opacity ? ` stroke-opacity="${s.opacity}"` : '';
-        pathsSvg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width}"${op}${dash} />`;
+        pathsSvg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width}" stroke-linecap="round" stroke-linejoin="round"${dash} vector-effect="non-scaling-stroke" />`;
       }
 
-      // Model ribbon below the plot
-      const bandY = padT + plotH + 5;
-      const bandH = 14;
+      // Legend HTML
+      let legendHtml = '';
+      if (chartView === 'tokens') {
+        legendHtml = TOKEN_CATS.map((c) => {
+          const off = visibleCats[c.key] ? '' : ' off';
+          return `<button type="button" class="leg-btn${off}" data-cat="${c.key}"><span class="leg-line" style="background:${c.color}"></span>${esc(c.label)}</button>`;
+        }).join('');
+      } else {
+        legendHtml = series.map((s) =>
+          `<span class="leg-static"><span class="leg-line" style="background:${s.color}"></span>${esc(s.label)}</span>`
+        ).join('') +
+        `<span class="leg-static" style="color:#c084fc">⚡ Смена модели</span>` +
+        `<span class="leg-static" style="color:#2dd4bf">✂ /compact</span>`;
+      }
+
+      // Model ribbon (pure HTML flexbox — never stretched)
       const segments = [];
       for (let i = 0; i < n; i++) {
         const lbl = shortModelLabel(pts[i].model);
         if (segments.length > 0 && segments[segments.length - 1].label === lbl) {
+          segments[segments.length - 1].count++;
           segments[segments.length - 1].end = i;
         } else {
-          segments.push({ label: lbl, start: i, end: i });
+          segments.push({ label: lbl, start: i, end: i, count: 1 });
         }
       }
-      const stepSpan = n > 1 ? plotW / (n - 1) : plotW;
-      const modelRibbonSvg = segments
-        .map((seg, idx) => {
-          const x1 = seg.start === 0 ? padL : xAt(seg.start) - stepSpan / 2;
-          const x2 = seg.end === n - 1 ? padL + plotW : xAt(seg.end) + stepSpan / 2;
-          const w = Math.max(2, x2 - x1);
-          const col = modelBandColor(seg.label);
-          const cx = x1 + w / 2;
-          const showText = w >= 42;
-          const textHtml = showText
-            ? `<text x="${cx.toFixed(1)}" y="${(bandY + 10).toFixed(1)}" fill="#e6eaf2" font-size="8.5" font-weight="600" text-anchor="middle">${esc(seg.label)}</text>`
-            : '';
-          const sep = idx > 0
-            ? `<line x1="${x1.toFixed(1)}" y1="${bandY}" x2="${x1.toFixed(1)}" y2="${bandY + bandH}" stroke="#111318" stroke-width="1.2" />`
-            : '';
-          return (
-            `<rect x="${x1.toFixed(1)}" y="${bandY}" width="${w.toFixed(1)}" height="${bandH}" rx="2" fill="${col}" fill-opacity="0.28" stroke="${col}" stroke-opacity="0.55" stroke-width="0.7">` +
-            `<title>${esc(seg.label)} (шаги #${seg.start + 1}–#${seg.end + 1})</title></rect>` +
-            sep +
-            textHtml
-          );
-        })
-        .join('');
-
-      const hitCols = pts
-        .map((p, i) => {
-          const x = xAt(i);
-          const colW = Math.max(5, plotW / n);
-          return `<rect class="chart-hit" data-i="${i}" data-x="${x.toFixed(1)}" x="${(x - colW / 2).toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH + bandH + 6}" fill="transparent" style="cursor:crosshair" />`;
-        })
-        .join('');
+      const ribbonHtml = segments.map((seg) => {
+        const pct = (seg.count / n) * 100;
+        const col = modelBandColor(seg.label);
+        const showLabel = pct >= 14;
+        return `<div class="ribbon-seg" style="width:${pct.toFixed(2)}%;background:${col}28;border:1px solid ${col}66" title="${esc(seg.label)} (шаги #${seg.start + 1}–#${seg.end + 1})">${showLabel ? esc(seg.label) : ''}</div>`;
+      }).join('');
 
       const tStart = fmtTime(pts[0].ts) || '#1';
       const tMid = fmtTime(pts[Math.floor(n / 2)].ts) || `#${Math.floor(n / 2) + 1}`;
       const tEnd = fmtTime(pts[n - 1].ts) || `#${n}`;
 
-      const legendHtml = SERIES_DEF.map((s) => {
-        const off = visibleSeries[s.key] ? '' : ' off';
-        const sideHint = s.axis === 'macro' ? ' (правая ось)' : (s.axis === 'detail' ? ' (левая ось)' : '');
-        return `<button type="button" class="leg-btn${off}" data-series="${s.key}" title="Клик — скрыть/показать${sideHint}"><span class="leg-dot" style="background:${s.color}"></span>${esc(s.label)}</button>`;
-      }).join('');
-
-      const leftAxisSvg = activeDetail.length > 0
-        ? `<line x1="${padL}" y1="${(padT + plotH / 2).toFixed(1)}" x2="${W - padR}" y2="${(padT + plotH / 2).toFixed(1)}" stroke="#8b95a7" stroke-opacity="0.14" stroke-dasharray="2,3" />` +
-          `<text x="${padL - 4}" y="${padT + 6}" fill="#cbd5e1" font-size="8.5" text-anchor="end">${fmtTokens(maxDetail)}</text>` +
-          `<text x="${padL - 4}" y="${(padT + plotH / 2 + 3).toFixed(1)}" fill="#8b95a7" font-size="8" text-anchor="end">${fmtTokens(maxDetail / 2)}</text>` +
-          `<text x="${padL - 4}" y="${padT + plotH}" fill="#8b95a7" font-size="8" text-anchor="end">0</text>`
+      const rightAxisHtml = rightType
+        ? `<div class="y-axis right">
+             <span style="color:${rightColor};font-weight:600">${rightType === 'usd' ? fmtUsd(rightMax) : fmtTokens(rightMax)}</span>
+             <span>${rightType === 'usd' ? fmtUsd(rightMax / 2) : fmtTokens(rightMax / 2)}</span>
+             <span>0</span>
+           </div>`
         : '';
 
-      const macroColor = visibleSeries.win ? '#ff5c6c' : '#38bdf8';
-      const rightAxisSvg =
-        (activeMacro.length > 0
-          ? `<text x="${W - padR + 4}" y="${padT + 6}" fill="${macroColor}" font-size="8.5" text-anchor="start">${fmtTokens(maxMacro)}</text>` +
-            `<text x="${W - padR + 4}" y="${padT + plotH}" fill="#8b95a7" font-size="8" text-anchor="start">0</text>`
-          : '') +
-        (visibleSeries.cost
-          ? `<text x="${W - padR + 4}" y="${activeMacro.length > 0 ? padT + 17 : padT + 6}" fill="#2ee693" font-size="8.5" text-anchor="start">${fmtUsd(maxCost)}</text>`
-          : '');
-
       return `
-        <div class="chart-legend">
-          ${legendHtml}
-          <span class="leg-item" style="color:#c084fc">⚡ Модель</span>
-          <span class="leg-item" style="color:#2dd4bf">✂ /compact</span>
+        <div class="chart-legend">${legendHtml}</div>
+        <div class="chart-shell">
+          <div class="y-axis left">
+            <span>${fmtTokens(leftMax)}</span>
+            <span>${fmtTokens(leftMax / 2)}</span>
+            <span>0</span>
+          </div>
+          <div class="plot-col">
+            <div class="plot-box" id="plot-box">
+              <svg class="plot-svg" viewBox="0 0 ${VW} ${VH}" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="winGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#fb7185" stop-opacity="0.22" />
+                    <stop offset="100%" stop-color="#fb7185" stop-opacity="0.01" />
+                  </linearGradient>
+                  <linearGradient id="cacheGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.20" />
+                    <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.01" />
+                  </linearGradient>
+                </defs>
+                ${hGridSvg}
+                ${threshSvg}
+                ${eventLinesSvg}
+                ${pathsSvg}
+              </svg>
+              <div class="event-layer">${eventTagsHtml}${threshLabelsHtml}</div>
+              <div class="hover-cursor" id="hover-cursor"></div>
+            </div>
+            <div class="model-ribbon">${ribbonHtml}</div>
+            <div class="x-axis">
+              <span>${esc(tStart)}</span>
+              <span>${esc(tMid)}</span>
+              <span>${esc(tEnd)}</span>
+            </div>
+          </div>
+          ${rightAxisHtml}
         </div>
-        <div class="chart-wrap">
-          <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="winGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#ff5c6c" stop-opacity="0.18" />
-                <stop offset="100%" stop-color="#ff5c6c" stop-opacity="0.01" />
-              </linearGradient>
-            </defs>
-            ${stepLines}
-            ${leftAxisSvg}
-            ${thresholdsSvg}
-            ${rightAxisSvg}
-            ${eventMarkers}
-            ${pathsSvg}
-            <line id="chart-hover-line" x1="-10" y1="${padT}" x2="-10" y2="${padT + plotH}" stroke="#e6eaf2" stroke-opacity="0.55" stroke-width="1" />
-            ${modelRibbonSvg}
-            <text x="${padL}" y="${H - 3}" fill="#8b95a7" font-size="8.5" text-anchor="start">${esc(tStart)}</text>
-            <text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 3}" fill="#8b95a7" font-size="8.5" text-anchor="middle">${esc(tMid)}</text>
-            <text x="${W - padR}" y="${H - 3}" fill="#8b95a7" font-size="8.5" text-anchor="end">${esc(tEnd)}</text>
-            ${hitCols}
-          </svg>
-          <div class="chart-tip" id="chart-tip">Левая ось: детали • Правая ось: Окно/Кэш • Клик по легенде скрывает линии.</div>
-        </div>
+        <div class="chart-tip" id="chart-tip">Наведи курсор на график, чтобы посмотреть детали конкретного шага.</div>
       `;
     }
 
@@ -742,10 +1108,21 @@
           document.body.removeChild(ta);
         }
         compactCopiedUntil = Date.now() + 2000;
-        const win = lastChatData?.stats?.currentWindow || 0;
-        updateCompactBadge(win);
+        updateCompactBadge(lastChatData?.stats?.currentWindow || 0);
         setTimeout(() => updateCompactBadge(lastChatData?.stats?.currentWindow || 0), 2100);
       } catch {}
+    }
+
+    function renderPenaltyRow(label, pts, meta) {
+      const fillPct = Math.min(100, Math.round((pts / 30) * 100));
+      const col = pts >= 15 ? 'var(--red)' : (pts >= 6 ? 'var(--yellow)' : 'var(--green)');
+      const valText = pts > 0 ? `−${pts} б.` : '0 б.';
+      return `
+        <div class="pen-row">
+          <span>${esc(label)}</span>
+          <div class="pen-track"><div class="pen-fill" style="width:${fillPct}%;background:${col}"></div></div>
+          <span class="pen-val" style="color:${pts > 0 ? col : 'var(--muted)'}">${valText} <span class="pen-meta">(${esc(meta)})</span></span>
+        </div>`;
     }
 
     function renderChat(data) {
@@ -771,13 +1148,19 @@
       }
 
       const pct = Math.min(100, Math.round((s.currentWindow / 140000) * 100));
-      const modeText = s.isCodingMode ? `Coding (${s.editedFilesCount} файл.)` : `Q&A (${s.substantialReplies} отв.)`;
+      const modeText = s.isCodingMode ? `Coding (${s.editedFilesCount})` : `Q&A (${s.substantialReplies})`;
+
+      const saveBadge = (s.routingSavingsUsd >= 0.01 && s.byModel.length > 1)
+        ? `<span class="save-pill" title="Сэкономлено переключением моделей">⚡ −${fmtUsd(s.routingSavingsUsd)} (−${Math.round((s.routingSavingsUsd / s.counterfactualMaxCost) * 100)}%)</span>`
+        : '';
 
       let modelRows = '';
       for (const m of s.byModel) {
+        const shortName = shortModelLabel(m.label);
+        const col = modelBandColor(shortName);
         modelRows += `
           <tr>
-            <td><strong>${esc(m.label)}</strong></td>
+            <td title="${esc(m.label)}"><span class="model-cell"><span class="model-dot" style="background:${col}"></span>${esc(shortName)}</span></td>
             <td class="num">${m.steps}</td>
             <td class="num">${fmtTokens(m.inp)}</td>
             <td class="num">${fmtTokens(m.cache)}</td>
@@ -790,7 +1173,7 @@
         const subCache = s.subagents.reduce((a, x) => a + x.totalCache, 0);
         modelRows += `
           <tr>
-            <td>Сабагенты (${s.subagents.length})</td>
+            <td><span class="model-cell muted"><span class="model-dot" style="background:#64748b"></span>Сабагенты (${s.subagents.length})</span></td>
             <td class="num">${subSteps}</td>
             <td class="num">${fmtTokens(subInp)}</td>
             <td class="num">${fmtTokens(subCache)}</td>
@@ -798,54 +1181,79 @@
           </tr>`;
       }
 
-      const savingsHtml = (s.routingSavingsUsd >= 0.01 && s.byModel.length > 1)
-        ? `<div class="savings">⚡ Сэкономлено переключением моделей: <strong>−${fmtUsd(s.routingSavingsUsd)}</strong> (−${Math.round((s.routingSavingsUsd / s.counterfactualMaxCost) * 100)}%)</div>`
-        : '';
-
       const p = s.penalties || {};
+      const tipObj = buildTip(s);
+      const showModeToggle = chartView !== 'overview';
+      const tlRaw = s.timeline || [];
+
       root.className = '';
       root.innerHTML = `
         <div class="hero">
           <div class="hero-top">
-            <div>
+            <div class="cost-group">
               <span class="cost-val">${fmtUsd(s.grandCost)}</span>
               <span class="cost-sub">API-экв.</span>
+              ${saveBadge}
             </div>
-            <div class="kpi-badge ${kpiClass(s.score)}">КПД ${s.score} (${s.grade})</div>
+            <div class="kpi-badge ${kpiClass(s.score)}">КПД ${s.score} · ${s.grade}</div>
           </div>
 
           <div class="bar-wrap">
             <div class="bar-label">
-              <span>${windowIcon(s.currentWindow)} Окно: <strong>${fmtTokens(s.currentWindow)}</strong> / 140K</span>
+              <span>Окно: <strong>${fmtTokens(s.currentWindow)}</strong> / 140K</span>
               <span>${pct}%</span>
             </div>
             <div class="bar-track">
-              <div class="bar-fill" style="width:${pct}%; background:${windowColor(s.currentWindow)}"></div>
+              <div class="bar-fill" style="width:${pct}%;background:${windowColor(s.currentWindow)}"></div>
+              <div class="bar-tick" title="80K — жёлтая зона"></div>
             </div>
           </div>
 
-          <div class="pills">
-            <span class="pill">${taxIcon(s.stepMultiplier)} Налог: <strong>${s.stepMultiplier}x</strong></span>
-            <span class="pill">Кэш: <strong>${s.cacheHitRate}%</strong></span>
-            <span class="pill">${esc(modeText)}</span>
-            <span class="pill">Всего: <strong>${fmtTokens(s.grandTotalTokens)}</strong></span>
+          <div class="kpi-grid">
+            <div class="kpi-cell">
+              <div class="kpi-cell-lbl">Налог окна</div>
+              <div class="kpi-cell-val"><span class="status-dot" style="background:${taxColor(s.stepMultiplier)}"></span>${s.stepMultiplier}x</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-cell-lbl">Кэш</div>
+              <div class="kpi-cell-val">${s.cacheHitRate}%</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-cell-lbl">Режим</div>
+              <div class="kpi-cell-val">${esc(modeText)}</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-cell-lbl">Всего</div>
+              <div class="kpi-cell-val">${fmtTokens(s.grandTotalTokens)}</div>
+            </div>
           </div>
-          ${savingsHtml}
         </div>
 
         <div class="card">
           <div class="card-head">
-            <div class="card-title">История контекста и расхода (${(s.timeline || []).length} шагов)</div>
-            <div class="mode-switch">
-              <button type="button" class="mode-btn${chartMode === 'cum' ? ' active' : ''}" data-mode="cum">Накопительно</button>
-              <button type="button" class="mode-btn${chartMode === 'step' ? ' active' : ''}" data-mode="step">По шагам</button>
+            <div class="card-title">История контекста <span class="title-pill">${tlRaw.length} шагов</span></div>
+            <div class="ctrl-group">
+              <div class="seg">
+                <button type="button" class="seg-btn${chartView === 'overview' ? ' active' : ''}" data-view="overview">Окно и $</button>
+                <button type="button" class="seg-btn${chartView === 'tokens' ? ' active' : ''}" data-view="tokens">Токены</button>
+                <button type="button" class="seg-btn${chartView === 'cache' ? ' active' : ''}" data-view="cache">Кэш</button>
+              </div>
+              ${showModeToggle ? `
+                <div class="seg">
+                  <button type="button" class="seg-btn${chartMode === 'cum' ? ' active' : ''}" data-mode="cum">Накоп.</button>
+                  <button type="button" class="seg-btn${chartMode === 'step' ? ' active' : ''}" data-mode="step">Шаги</button>
+                </div>` : ''}
             </div>
           </div>
-          ${buildTimelineSvg(s.timeline)}
+          ${buildChartBlock(tlRaw)}
         </div>
 
+        ${buildBreakdownCard(tlRaw)}
+
         <div class="card">
-          <div class="card-title">Модели в беседе (${s.modelSwitches} перекл.)</div>
+          <div class="card-head" style="margin-bottom:6px">
+            <div class="card-title">Модели в беседе <span class="title-pill">${s.modelSwitches} перекл.</span></div>
+          </div>
           <table>
             <thead>
               <tr>
@@ -861,19 +1269,28 @@
         </div>
 
         <div class="card">
-          <div class="card-title">Разбор КПД (${s.score}/100)</div>
-          <div class="metric-row"><span>Сырые логи и обрезки</span><strong>−${p.pBloat || 0} б. (${s.truncatedToolOutputs} обр.)</strong></div>
-          <div class="metric-row"><span>Холостые шаги и ошибки</span><strong>−${(p.pThrash || 0) + (p.pIdle || 0)} б. (${s.errorSteps} ош.)</strong></div>
-          <div class="metric-row"><span>Налог на размер окна</span><strong>−${p.pWindow || 0} б. (${s.stepMultiplier}x)</strong></div>
-          <div class="tip">${esc(buildTip(s))}</div>
+          <div class="card-head" style="margin-bottom:4px">
+            <div class="card-title">Разбор КПД <span class="title-pill">${s.score}/100</span></div>
+          </div>
+          ${renderPenaltyRow('Сырые логи и обрезки', p.pBloat || 0, `${s.truncatedToolOutputs} обр.`)}
+          ${renderPenaltyRow('Холостые шаги и ошибки', (p.pThrash || 0) + (p.pIdle || 0), `${s.errorSteps} ош.`)}
+          ${renderPenaltyRow('Налог на размер окна', p.pWindow || 0, `${s.stepMultiplier}x`)}
+          <div class="tip ${tipObj.cls}">${esc(tipObj.text)}</div>
         </div>
       `;
 
-      const tl = buildPlotPoints(s.timeline || []);
-      const tipEl = document.getElementById('chart-tip');
-      const hoverLine = document.getElementById('chart-hover-line');
+      // Bind chart view & mode switches
+      root.querySelectorAll('[data-view]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const v = btn.getAttribute('data-view');
+          if (!v || v === chartView) return;
+          chartView = v;
+          try { localStorage.setItem('chat_cost_hud_view_v1', chartView); } catch {}
+          if (lastChatData) renderChat(lastChatData);
+        });
+      });
 
-      root.querySelectorAll('.mode-btn').forEach((btn) => {
+      root.querySelectorAll('[data-mode]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const m = btn.getAttribute('data-mode');
           if (m !== 'cum' && m !== 'step') return;
@@ -883,47 +1300,62 @@
         });
       });
 
-      root.querySelectorAll('.leg-btn').forEach((btn) => {
+      root.querySelectorAll('[data-cat]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const key = btn.getAttribute('data-series');
+          const key = btn.getAttribute('data-cat');
           if (!key) return;
-          visibleSeries[key] = !visibleSeries[key];
-          saveVisibleSeries();
+          visibleCats[key] = !visibleCats[key];
+          saveVisibleCats();
           if (lastChatData) renderChat(lastChatData);
         });
       });
 
-      if (tipEl && tl.length > 0) {
-        root.querySelectorAll('.chart-hit').forEach((el) => {
-          el.addEventListener('mouseenter', () => {
-            const p = tl[Number(el.getAttribute('data-i'))];
-            if (!p) return;
-            if (hoverLine) {
-              const x = el.getAttribute('data-x') || '-10';
-              hoverLine.setAttribute('x1', x);
-              hoverLine.setAttribute('x2', x);
-            }
-            const tStr = fmtTime(p.ts);
-            const badges = [];
-            if (p.switched) badges.push('⚡ смена модели');
-            if (p.compacted) badges.push('✂ /compact');
-            const badgeStr = badges.length ? ' • ' + badges.join(' • ') : '';
-            const modeTag = chartMode === 'cum' ? ' (накопит.)' : '';
+      // Smooth pointer hover over plot box
+      const plotBox = document.getElementById('plot-box');
+      const cursorEl = document.getElementById('hover-cursor');
+      const tipEl = document.getElementById('chart-tip');
+      const isCum = chartView !== 'overview' && chartMode === 'cum';
+      const tl = buildPlotPoints(tlRaw, isCum);
 
-            const parts = [];
-            if (p.inpCacheRebuild > 0) parts.push(`Пересчет кэша: <strong>${fmtTokens(p.inpCacheRebuild)}</strong>`);
-            if (p.inpCode > 0) parts.push(`Код: <strong>${fmtTokens(p.inpCode)}</strong>`);
-            if (p.inpDocs > 0) parts.push(`Инструкции: <strong>${fmtTokens(p.inpDocs)}</strong>`);
-            if (p.inpTerm > 0) parts.push(`Терминал: <strong>${fmtTokens(p.inpTerm)}</strong>`);
-            if (p.inpUser > 0) parts.push(`Ввод: <strong>${fmtTokens(p.inpUser)}</strong>`);
-            if (p.outAnswer > 0) parts.push(`Ответ: <strong>${fmtTokens(p.outAnswer)}</strong>`);
-            if (p.outThink > 0) parts.push(`Рассуждения: <strong>${fmtTokens(p.outThink)}</strong>`);
+      if (plotBox && tipEl && tl.length >= 2) {
+        const showStep = (idx) => {
+          const p = tl[idx];
+          if (!p) return;
+          const pctX = (idx / (tl.length - 1)) * 100;
+          if (cursorEl) {
+            cursorEl.style.display = 'block';
+            cursorEl.style.left = pctX.toFixed(2) + '%';
+          }
+          const tStr = fmtTime(p.ts);
+          const badges = [];
+          if (p.switched) badges.push('⚡ смена модели');
+          if (p.compacted) badges.push('✂ /compact');
+          const badgeStr = badges.length ? ' · ' + badges.join(' · ') : '';
+          const modeTag = isCum ? ' (накоп.)' : '';
 
-            tipEl.innerHTML =
-              `<strong>Шаг #${p.idx}</strong>${modeTag} ${tStr ? '(' + esc(tStr) + ')' : ''} • ${esc(p.model)}${badgeStr}<br/>` +
-              `Окно: <strong>${fmtTokens(p.win)}</strong> • Кэш: <strong>${fmtTokens(p.cache)}</strong> • Чек: <strong>${fmtUsd(p.cumCost)}</strong> (+${fmtUsd(p.stepCost)})` +
-              (parts.length ? `<br/><span class="muted">${parts.join(' • ')}</span>` : '');
-          });
+          const parts = [];
+          if (p.inpCacheRebuild > 0) parts.push(`Пересчет кэша: <strong>${fmtTokens(p.inpCacheRebuild)}</strong>`);
+          if (p.inpCode > 0) parts.push(`Код: <strong>${fmtTokens(p.inpCode)}</strong>`);
+          if (p.inpDocs > 0) parts.push(`Инструкции: <strong>${fmtTokens(p.inpDocs)}</strong>`);
+          if (p.inpTerm > 0) parts.push(`Терминал: <strong>${fmtTokens(p.inpTerm)}</strong>`);
+          if (p.inpUser > 0) parts.push(`Ввод: <strong>${fmtTokens(p.inpUser)}</strong>`);
+          if (p.outAnswer > 0) parts.push(`Ответ: <strong>${fmtTokens(p.outAnswer)}</strong>`);
+          if (p.outThink > 0) parts.push(`Рассуждения: <strong>${fmtTokens(p.outThink)}</strong>`);
+
+          tipEl.innerHTML =
+            `<strong>Шаг #${p.idx}</strong>${modeTag} ${tStr ? '(' + esc(tStr) + ')' : ''} · ${esc(shortModelLabel(p.model))}${badgeStr}<br/>` +
+            `Окно: <strong>${fmtTokens(p.win)}</strong> · Кэш: <strong>${fmtTokens(p.cache)}</strong> · Чек: <strong>${fmtUsd(p.cumCost)}</strong> <span class="muted">(+${fmtUsd(p.stepCost)})</span>` +
+            (parts.length ? `<br/><span class="muted">${parts.join(' · ')}</span>` : '');
+        };
+
+        plotBox.addEventListener('mousemove', (e) => {
+          const rect = plotBox.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          const idx = Math.round(ratio * (tl.length - 1));
+          showStep(idx);
+        });
+        plotBox.addEventListener('mouseleave', () => {
+          if (cursorEl) cursorEl.style.display = 'none';
         });
       }
     }
@@ -942,31 +1374,46 @@
           <tr class="clickable-row" data-conv="${esc(c.id)}">
             <td><strong>${esc(c.shortId)}</strong><div class="muted" style="font-size:10.5px">${esc(c.title)}</div></td>
             <td class="num">${fmtTokens(c.maxWindow)}</td>
-            <td class="num"><span class="${kpiClass(c.score)}">${c.score}</span></td>
+            <td class="num"><span class="${kpiClass(c.score)}" style="padding:1px 6px;border-radius:999px;font-size:11px">${c.score}</span></td>
             <td class="num"><strong>${fmtUsd(c.cost)}</strong></td>
           </tr>`;
       }
+
+      const daySave = d.totalSavings >= 0.02
+        ? `<span class="save-pill">⚡ −${fmtUsd(d.totalSavings)}</span>`
+        : '';
 
       root.className = '';
       root.innerHTML = `
         <div class="hero">
           <div class="hero-top">
-            <div>
+            <div class="cost-group">
               <span class="cost-val">${fmtUsd(d.totalCost)}</span>
               <span class="cost-sub">за ${esc(d.date)}</span>
+              ${daySave}
             </div>
             <div class="kpi-badge ${kpiClass(d.avgScore)}">Ср. КПД ${d.avgScore}</div>
           </div>
-          <div class="pills">
-            <span class="pill">Сессий: <strong>${d.count}</strong></span>
-            <span class="pill">Шагов: <strong>${d.totalSteps}</strong></span>
-            <span class="pill">Токенов: <strong>${fmtTokens(d.totalTokens)}</strong></span>
+          <div class="kpi-grid cols-3">
+            <div class="kpi-cell">
+              <div class="kpi-cell-lbl">Сессий</div>
+              <div class="kpi-cell-val">${d.count}</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-cell-lbl">Шагов</div>
+              <div class="kpi-cell-val">${d.totalSteps}</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-cell-lbl">Токенов</div>
+              <div class="kpi-cell-val">${fmtTokens(d.totalTokens)}</div>
+            </div>
           </div>
-          ${d.totalSavings >= 0.02 ? `<div class="savings">⚡ Сэкономлено переключением моделей за день: <strong>${fmtUsd(d.totalSavings)}</strong></div>` : ''}
         </div>
 
         <div class="card">
-          <div class="card-title">Топ чатов дня (клик — открыть разбор)</div>
+          <div class="card-head" style="margin-bottom:6px">
+            <div class="card-title">Топ чатов дня <span class="title-pill">клик — открыть</span></div>
+          </div>
           <table>
             <thead>
               <tr>
