@@ -2,11 +2,12 @@
  * Token HUD Sidecar UI backend.
  * Serves / and /ui.html plus JSON endpoints /api/chat, /api/today, /api/history, /api/settings, /api/export on 127.0.0.1.
  */
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_BRAIN_DIR, extractChatTitle } from '../../lib/adapters/antigravity.mjs';
+import { extractSessionTitle, listAllSessions } from '../../lib/adapters/index.mjs';
 import { analyzeConversation, analyzeSingleNoSubagents, formatChatCard } from '../../lib/analyzer.mjs';
 import { getLocalDateStr, normalizeLang } from '../../lib/i18n.mjs';
 import { loadPricing } from '../../lib/pricing.mjs';
@@ -15,15 +16,26 @@ import { loadSettings, saveSettings } from '../../lib/settings.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 
+const SAFE_CONV_ID_RE = /^[a-zA-Z0-9_-]{4,128}$/;
+
+export function isValidConvId(id) {
+  return typeof id === 'string' && SAFE_CONV_ID_RE.test(id);
+}
+
 export function createHudServer(options = {}) {
-  const brainDir = options.brainDir || DEFAULT_BRAIN_DIR;
+  const adapterOpts = {};
+  if (options.brainDir !== undefined) adapterOpts.brainDir = options.brainDir;
+  if (options.claudeDir !== undefined) adapterOpts.claudeDir = options.claudeDir;
   const settingsPath = options.settingsPath || '';
-  const uiToken = options.uiToken ?? (
+  const allowNoAuth = options.allowNoAuth === true;
+  const envToken =
     process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN ||
     process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN ||
     process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN ||
-    ''
-  );
+    '';
+  const uiToken = allowNoAuth
+    ? ''
+    : (options.uiToken || envToken || crypto.randomBytes(24).toString('hex'));
 
   // In-memory parse cache keyed by `${convId}:${mode}:${mtimeMs}:${size}:${settingsSig}`
   const analysisCache = new Map();
@@ -37,11 +49,15 @@ export function createHudServer(options = {}) {
     }
   }
 
-  function getCachedSingle(convId, tf, stat, pricing, settings) {
+  function getCachedSingle(sessionMeta, pricing, settings) {
     const sig = `${settings.yellowWindow}-${settings.redWindow}`;
-    const key = `${convId}:single:${stat.mtimeMs}:${stat.size}:${sig}`;
+    const key = `${sessionMeta.platform}:${sessionMeta.id}:single:${sessionMeta.mtimeMs}:${sessionMeta.size}:${sig}`;
     if (analysisCache.has(key)) return analysisCache.get(key);
-    const stats = analyzeSingleNoSubagents(convId, tf, pricing, { brainDir, settings });
+    const stats = analyzeSingleNoSubagents(sessionMeta.id, sessionMeta.transcriptPath, pricing, {
+      ...adapterOpts,
+      platform: sessionMeta.platform,
+      settings,
+    });
     if (stats) {
       analysisCache.set(key, stats);
       pruneCache();
@@ -50,26 +66,13 @@ export function createHudServer(options = {}) {
   }
 
   function listRecentConversations(limit = 15) {
-    if (!fs.existsSync(brainDir)) return [];
-    const items = [];
-    for (const d of fs.readdirSync(brainDir, { withFileTypes: true })) {
-      if (!d.isDirectory()) continue;
-      const tf = path.join(brainDir, d.name, '.system_generated', 'logs', 'transcript.jsonl');
-      if (!fs.existsSync(tf)) continue;
-      try {
-        const st = fs.statSync(tf);
-        if (st.size < 20) continue;
-        items.push({ id: d.name, mtimeMs: st.mtimeMs, transcriptPath: tf });
-      } catch {
-        // skip
-      }
-    }
-    items.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    const items = listAllSessions(adapterOpts);
     return items.slice(0, limit).map((it) => ({
       id: it.id,
       shortId: it.id.slice(0, 8),
+      platform: it.platform,
       mtimeMs: it.mtimeMs,
-      title: extractChatTitle(it.transcriptPath, it.id),
+      title: extractSessionTitle(it),
     }));
   }
 
@@ -89,7 +92,8 @@ export function createHudServer(options = {}) {
       dailyMap.set(ds, { date: ds, cost: 0, sessions: 0, steps: 0, tokens: 0, scoreSum: 0 });
     }
 
-    if (!fs.existsSync(brainDir)) {
+    const sessions = listAllSessions(adapterOpts);
+    if (sessions.length === 0) {
       return {
         days: safeDays,
         date: todayStr,
@@ -112,24 +116,21 @@ export function createHudServer(options = {}) {
     const projectMap = new Map();
     const cutoffMs = Date.now() - (safeDays + 1) * 86_400_000;
 
-    for (const d of fs.readdirSync(brainDir, { withFileTypes: true })) {
-      if (!d.isDirectory()) continue;
-      const tf = path.join(brainDir, d.name, '.system_generated', 'logs', 'transcript.jsonl');
-      if (!fs.existsSync(tf)) continue;
-      try {
-        const st = fs.statSync(tf);
-        if (st.mtimeMs < cutoffMs) continue;
-        const dateKey = getLocalDateStr(st.mtime);
-        if (!dateSet.has(dateKey)) continue;
+    for (const s of sessions) {
+      if (s.mtimeMs < cutoffMs) continue;
+      const dateKey = getLocalDateStr(new Date(s.mtimeMs));
+      if (!dateSet.has(dateKey)) continue;
 
-        const stats = getCachedSingle(d.name, tf, st, pricing, settings);
+      try {
+        const stats = getCachedSingle(s, pricing, settings);
         if (stats && stats.plannerSteps > 0) {
           const tokens = stats.totalInp + stats.totalCache + stats.totalOut;
           const proj = stats.projectName || 'General';
           chats.push({
-            id: d.name,
-            shortId: d.name.slice(0, 8),
-            title: extractChatTitle(tf, d.name),
+            id: s.id,
+            shortId: s.id.slice(0, 8),
+            platform: s.platform,
+            title: extractSessionTitle(s),
             project: proj,
             date: dateKey,
             steps: stats.plannerSteps,
@@ -227,10 +228,29 @@ export function createHudServer(options = {}) {
   }
 
   function isAuthorized(req, urlObj) {
-    if (!uiToken) return true;
+    if (allowNoAuth) return true;
     const h = req.headers['x-sidecar-token'];
     const q = urlObj.searchParams.get('token');
-    return h === uiToken || q === uiToken;
+    return Boolean(uiToken) && (h === uiToken || q === uiToken);
+  }
+
+  function isAllowedOrigin(origin) {
+    if (!origin) return true;
+    const addr = server.address();
+    const listenPort = addr && typeof addr === 'object' ? addr.port : null;
+    try {
+      const parsed = new URL(origin);
+      const isLocalHost = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+      if (!isLocalHost || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+        return false;
+      }
+      if (listenPort && parsed.port && Number(parsed.port) !== listenPort) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function readJsonBody(req, maxBytes = 8192) {
@@ -258,9 +278,19 @@ export function createHudServer(options = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token');
+    const origin = req.headers.origin;
+    if (origin) {
+      if (!isAllowedOrigin(origin)) {
+        sendJson(res, { error: 'forbidden origin' }, 403);
+        return;
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token');
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
@@ -273,7 +303,11 @@ export function createHudServer(options = {}) {
 
     if (pathname === '/' || pathname === '/ui.html') {
       try {
-        const html = fs.readFileSync(UI_HTML_PATH, 'utf8');
+        let html = fs.readFileSync(UI_HTML_PATH, 'utf8');
+        if (uiToken) {
+          const inject = `<script>window.__TOKEN_HUD_TOKEN__=${JSON.stringify(uiToken)};</script>`;
+          html = html.replace('</head>', `${inject}\n</head>`);
+        }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(html);
       } catch (err) {
@@ -316,10 +350,14 @@ export function createHudServer(options = {}) {
       const recent = listRecentConversations(15);
       const requestedId = (urlObj.searchParams.get('convId') || '').trim();
       const isAuto = !requestedId || requestedId === 'auto';
+      if (!isAuto && !isValidConvId(requestedId)) {
+        sendJson(res, { error: 'invalid convId' }, 400);
+        return;
+      }
       const targetId = isAuto ? (recent[0]?.id || '') : requestedId;
 
       const pricing = loadPricing();
-      const stats = targetId ? analyzeConversation(targetId, '', pricing, new Set(), { brainDir, settings }) : null;
+      const stats = targetId ? analyzeConversation(targetId, '', pricing, new Set(), { ...adapterOpts, settings }) : null;
       const meta = recent.find((r) => r.id === targetId);
 
       sendJson(res, {
@@ -338,10 +376,15 @@ export function createHudServer(options = {}) {
       const settings = loadSettings(settingsPath);
       const recent = listRecentConversations(1);
       const requestedId = (urlObj.searchParams.get('convId') || '').trim();
-      const targetId = (!requestedId || requestedId === 'auto') ? (recent[0]?.id || '') : requestedId;
+      const isAuto = !requestedId || requestedId === 'auto';
+      if (!isAuto && !isValidConvId(requestedId)) {
+        sendJson(res, { error: 'invalid convId' }, 400);
+        return;
+      }
+      const targetId = isAuto ? (recent[0]?.id || '') : requestedId;
       const lang = normalizeLang(urlObj.searchParams.get('lang') || settings.lang, 'en');
       const pricing = loadPricing();
-      const stats = targetId ? analyzeConversation(targetId, '', pricing, new Set(), { brainDir, settings }) : null;
+      const stats = targetId ? analyzeConversation(targetId, '', pricing, new Set(), { ...adapterOpts, settings }) : null;
       const markdown = formatChatCard(stats, { lang, settings, includeShareFooter: true });
       sendJson(res, { markdown, lang, convId: targetId });
       return;
@@ -362,6 +405,7 @@ export function createHudServer(options = {}) {
     res.end('Not Found');
   });
 
+  server.uiToken = uiToken;
   return server;
 }
 

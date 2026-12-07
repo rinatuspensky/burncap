@@ -333,6 +333,37 @@
       background: rgba(255, 255, 255, 0.28);
       pointer-events: none;
     }
+    .pace-marker {
+      position: absolute;
+      top: -1px;
+      bottom: -1px;
+      width: 2px;
+      background: #ffffff;
+      box-shadow: 0 0 4px rgba(0, 0, 0, 0.75);
+      pointer-events: none;
+      z-index: 2;
+    }
+    .stock-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .stock-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .stock-pill strong { color: var(--text); font-weight: 600; }
+    .stock-pill.warn { background: rgba(251, 191, 36, 0.12); border-color: rgba(251, 191, 36, 0.3); color: var(--yellow); }
+    .stock-pill.crit { background: rgba(251, 113, 133, 0.14); border-color: rgba(251, 113, 133, 0.35); color: var(--red); }
 
     /* KPI Strip */
     .kpi-grid {
@@ -719,7 +750,7 @@
 
   <script>
     const params = new URLSearchParams(window.location.search);
-    const TOKEN = params.get('token') || '';
+    const TOKEN = params.get('token') || window.__TOKEN_HUD_TOKEN__ || '';
     const INIT_CONV = params.get('conversationId') || '';
 
     const UI_I18N = {
@@ -779,6 +810,12 @@
         save: 'Save',
         cancel: 'Cancel',
         budgetLabel: 'Daily budget',
+        paceTimeTip: 'Current time of day',
+        zeroDiffLbl: 'Zero-Diff Waste',
+        baselineTaxLbl: 'Baseline / MCP Tax',
+        stockLbl: 'Context Stock',
+        stockExceeded: '200K (2x tier) reached',
+        stockSteps: (n) => `~${n} steps to 200K (2x)`,
         avgEff: 'Avg Score',
         sessions: 'Sessions',
         steps: 'Steps',
@@ -864,6 +901,12 @@
         save: 'Сохранить',
         cancel: 'Отмена',
         budgetLabel: 'Дневной бюджет',
+        paceTimeTip: 'Текущее время суток',
+        zeroDiffLbl: 'Zero-Diff Waste',
+        baselineTaxLbl: 'Базовый / MCP-налог',
+        stockLbl: 'Запас контекста',
+        stockExceeded: 'порог 200K (2x) пробит',
+        stockSteps: (n) => `~${n} шаг. до 200K (2x)`,
         avgEff: 'Ср. КПД',
         sessions: 'Сессий',
         steps: 'Шагов',
@@ -949,6 +992,12 @@
         save: 'Guardar',
         cancel: 'Cancelar',
         budgetLabel: 'Presupuesto diario',
+        paceTimeTip: 'Hora actual del día',
+        zeroDiffLbl: 'Zero-Diff Waste',
+        baselineTaxLbl: 'Impuesto Base / MCP',
+        stockLbl: 'Stock de contexto',
+        stockExceeded: 'límite 200K (2x) alcanzado',
+        stockSteps: (n) => `~${n} pasos hasta 200K (2x)`,
         avgEff: 'Score med.',
         sessions: 'Sesiones',
         steps: 'Pasos',
@@ -1521,6 +1570,23 @@
               <div class="kpi-cell-val">${fmtTokens(s.grandTotalTokens)}</div>
             </div>
           </div>
+          ${(() => {
+            const pills = [];
+            if (s.zeroDiffWasteUsd > 0) {
+              pills.push(`<span class="stock-pill crit">⚠️ ${esc(t.zeroDiffLbl)}: <strong>${fmtUsd(s.zeroDiffWasteUsd)}</strong></span>`);
+            }
+            if (s.baselineTaxUsd >= 0.01) {
+              const cls = s.baselineTaxPct >= 50 ? ' warn' : '';
+              pills.push(`<span class="stock-pill${cls}">🧱 ${esc(t.baselineTaxLbl)}: <strong>${fmtUsd(s.baselineTaxUsd)}</strong> (${s.baselineTaxPct}%)</span>`);
+            }
+            if (s.stepsTo200k === 0) {
+              pills.push(`<span class="stock-pill crit">🔴 ${esc(t.stockLbl)}: <strong>${esc(t.stockExceeded)}</strong></span>`);
+            } else if (typeof s.stepsTo200k === 'number') {
+              const cls = s.stepsTo200k <= 8 ? ' warn' : '';
+              pills.push(`<span class="stock-pill${cls}">⏳ ${esc(t.stockLbl)}: <strong>${esc(t.stockSteps(s.stepsTo200k))}</strong></span>`);
+            }
+            return pills.length ? `<div class="stock-strip">${pills.join('')}</div>` : '';
+          })()}
         </div>
 
         ${unknownHtml}
@@ -1639,18 +1705,23 @@
       const daySave = d.totalSavings >= 0.02 ? `<span class="save-pill">⚡ −${fmtUsd(d.totalSavings)}</span>` : '';
       const periodLabel = d.days === 1 ? d.date : `${d.days}d`;
 
-      // Daily budget bar (only for Today view when dailyBudgetUsd > 0)
+      // Daily budget bar with Quotty-style time-of-day pace marker (Today view when dailyBudgetUsd > 0)
       let budgetHtml = '';
       if (d.days === 1 && currentSettings.dailyBudgetUsd > 0) {
         const bPct = Math.min(100, Math.round((d.totalCost / currentSettings.dailyBudgetUsd) * 100));
-        const bCol = bPct >= 100 ? 'var(--red)' : (bPct >= 75 ? 'var(--yellow)' : 'var(--green)');
+        const now = new Date();
+        const timePct = Math.min(100, Math.max(1, Math.round(((now.getHours() * 60 + now.getMinutes()) / 1440) * 100)));
+        const bCol = bPct >= 100 ? '#f97316' : (bPct > timePct ? 'var(--yellow)' : 'var(--green)');
         budgetHtml = `
           <div class="bar-wrap" style="margin-top:8px">
             <div class="bar-label">
               <span>${esc(t.budgetLabel)}: <strong>${fmtUsd(d.totalCost)}</strong> / ${fmtUsd(currentSettings.dailyBudgetUsd)}</span>
-              <span>${bPct}%</span>
+              <span>${bPct}% · ⏱ ${timePct}%</span>
             </div>
-            <div class="bar-track"><div class="bar-fill" style="width:${bPct}%;background:${bCol}"></div></div>
+            <div class="bar-track" title="${esc(t.paceTimeTip)}: ${timePct}%">
+              <div class="bar-fill" style="width:${bPct}%;background:${bCol}"></div>
+              <div class="pace-marker" style="left:${timePct}%"></div>
+            </div>
           </div>`;
       }
 

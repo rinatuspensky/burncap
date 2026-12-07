@@ -5,3 +5,5 @@ scratch/
 *.log
 .env
 .env.*
+GTM.md
+marketing/

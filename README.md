@@ -1,7 +1,20 @@
 # Token HUD
 
-**100% local AI token cost, Context Tax, Top-3 token spikes, and efficiency dashboard for Antigravity.**  
+**100% local AI token cost, Context Tax, Zero-Diff Waste, and efficiency HUD for Antigravity & Claude Code.**  
 Zero dependencies · Zero telemetry · Multilingual (**EN / RU / ES**) · Zero-token `/cost` hook.
+
+## Quickstart (1 command, `< 60s`)
+
+```bash
+# Today's summary across Antigravity & Claude Code
+npx token-hud
+
+# Open live local HUD in your browser (binds 127.0.0.1 with random session token)
+npx token-hud --ui
+
+# 1-line status bar for Claude Code / terminal prompt
+npx token-hud --statusline
+```
 
 ---
 
@@ -33,8 +46,23 @@ Token HUD puts live telemetry right beside your agent so you can spot leaks imme
   - Daily spend bar chart, average efficiency trend, and automatic spend grouping by project.
 - **⚙️ Local Settings & Shareable Reports:**
   - Custom daily budget (`$/day`) with progress bar, customizable Yellow/Red window thresholds, and one-click **Copy Markdown** export.
-- **🔒 100% Local & Private:**
-  - Pure Node.js (`>= 18`), zero npm dependencies, zero network calls. Reads only your local transcripts and binds strictly to `127.0.0.1`.
+- **🔒 100% Local & Private ([SECURITY.md](./SECURITY.md)):**
+  - Pure Node.js (`>= 18`), zero npm dependencies, zero network calls, zero third-party OAuth token reads. Strict loopback CORS + mandatory per-session token on `127.0.0.1`.
+- **🧭 Agent FinOps Metrics (beyond raw token counters):**
+  - **Zero-Diff Waste:** flags expensive sessions (`>=4` steps, `>=$0.50`) that produced `0` edited files.
+  - **Baseline / MCP Tax:** measures how much `$` and `%` of your chat goes to re-sending static system prompt & MCP tool definitions on every turn.
+  - **Context Stock & Quota Pacing:** estimates `~N steps to 200K (2x tier)` and compares daily spend against time-of-day pace.
+
+## Comparison: Token HUD vs `ccusage` vs API Gateways
+
+| Capability | Token HUD | `ccusage` | API Gateways (LiteLLM / OpenRouter) |
+| :--- | :---: | :---: | :---: |
+| Works on subscriptions ($20–$200) & API | ✅ | ✅ | ❌ (API only) |
+| Zero code / prompt exfiltration (100% local) | ✅ | ✅ | ⚠️ (proxy sees traffic) |
+| **Efficiency Score (0–100) & Zero-Diff Waste** | ✅ | ❌ | ❌ |
+| **Top-3 Spikes, Thrashing & Baseline/MCP Tax** | ✅ | ❌ | ❌ |
+| **Context Stock (`~N steps to 200K`) & Quota Pacing** | ✅ | ❌ | ❌ |
+| Live SVG HUD + 0-token `/cost` hook | ✅ | ❌ | ⚠️ (web console only) |
 
 ---
 

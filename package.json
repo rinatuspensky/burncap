@@ -1,8 +1,32 @@
 {
   "name": "token-hud",
   "version": "1.2.0",
-  "description": "100% local AI token cost, Context Tax, Top-3 spikes, and efficiency HUD for Antigravity (EN / RU / ES).",
+  "description": "100% local AI token cost, Zero-Diff Waste, Baseline/MCP Tax, and efficiency HUD for Claude Code & Antigravity (EN / RU / ES).",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rinatuspensky/token-hud.git"
+  },
+  "homepage": "https://github.com/rinatuspensky/token-hud#readme",
+  "bugs": {
+    "url": "https://github.com/rinatuspensky/token-hud/issues"
+  },
+  "bin": {
+    "token-hud": "./bin/token-hud.mjs"
+  },
+  "files": [
+    "bin",
+    "hooks",
+    "lib",
+    "sidecars",
+    "skills",
+    "assets",
+    "hooks.json",
+    "plugin.json",
+    "README.md",
+    "SECURITY.md",
+    "LICENSE"
+  ],
   "license": "MIT",
   "engines": {
     "node": ">=18.0.0"

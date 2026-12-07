@@ -92,8 +92,61 @@ test('HUD sidecar server handles auth, chat, history, export, and settings', asy
     assert.equal(saved.lang, 'es');
     assert.equal(saved.dailyBudgetUsd, 12.5);
     assert.equal(saved.yellowWindow, 90000);
+
+    // 7. Security: foreign Origin is rejected (403)
+    const evilOrigin = await fetch(`${base}/api/chat?token=${token}`, {
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.equal(evilOrigin.status, 403);
+    assert.equal(evilOrigin.headers.get('access-control-allow-origin'), null);
+
+    // 8. Security: POST /api/settings without token is rejected (401)
+    const unauthPost = await fetch(`${base}/api/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dailyBudgetUsd: 999 }),
+    });
+    assert.equal(unauthPost.status, 401);
+
+    // 9. Security: path traversal in convId is rejected (400)
+    const traversalChat = await fetch(`${base}/api/chat?convId=../../etc&token=${token}`);
+    assert.equal(traversalChat.status, 400);
+    const traversalExport = await fetch(`${base}/api/export?convId=../secret&token=${token}`);
+    assert.equal(traversalExport.status, 400);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('HUD server generates a random per-session token when none is provided', async () => {
+  const { root, brainDir, settingsPath } = makeTempEnv();
+  const prevTokens = [
+    process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN,
+    process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN,
+    process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN,
+  ];
+  delete process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN;
+  delete process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN;
+  delete process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN;
+
+  const server = createHudServer({ brainDir, settingsPath });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    assert.ok(server.uiToken && server.uiToken.length >= 32);
+    const unauth = await fetch(`${base}/api/chat`);
+    assert.equal(unauth.status, 401);
+
+    const auth = await fetch(`${base}/api/chat?token=${server.uiToken}`);
+    assert.equal(auth.status, 200);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    if (prevTokens[0] !== undefined) process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN = prevTokens[0];
+    if (prevTokens[1] !== undefined) process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN = prevTokens[1];
+    if (prevTokens[2] !== undefined) process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN = prevTokens[2];
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

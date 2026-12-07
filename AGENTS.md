@@ -17,6 +17,7 @@
 - Sidecar dev server: `npm run dev:hud`
 
 ## Invariants
+- **Product & architecture invariants:** see `INVARIANTS.md` (mandatory check before any plan, feature, or PR).
 - Zero external npm dependencies; Node >= 18 ESM only.
 - Never hardcode user home paths or fixed timezones.
 - Never read `transcript_full.jsonl`; parse only compact `transcript.jsonl`.
