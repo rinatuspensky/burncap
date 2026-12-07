@@ -3,6 +3,8 @@
 **100% local AI token cost, Context Tax, Zero-Diff Waste, and efficiency HUD for Antigravity & Claude Code.**  
 Zero dependencies · Zero telemetry · Multilingual (**EN / RU / ES**) · Zero-token `/cost` hook.
 
+![Token HUD — Live Local Dashboard](assets/hud-preview.png)
+
 ## Quickstart (1 command, `< 60s`)
 
 ```bash
