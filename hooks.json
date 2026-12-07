@@ -1,0 +1,12 @@
+{
+  "token-hud-command": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node hooks/calc-chat-cost.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

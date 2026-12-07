@@ -1,0 +1,266 @@
+{
+  "note": "Estimated API-equivalent pricing per 1M tokens (USD) and relative subscription quota weight. Above tieredThreshold (200K), tieredMultiplier applies.",
+  "tieredThreshold": 200000,
+  "defaultModel": {
+    "label": "Default Model (Est.)",
+    "tier": "light",
+    "input": 0.50,
+    "cacheRead": 0.05,
+    "output": 3.00,
+    "tieredMultiplier": 1.5,
+    "quotaWeight": 0.5,
+    "quotaTier": "low"
+  },
+  "models": {
+    "gemini-2.5-flash-lite": {
+      "label": "Gemini 2.5 Flash Lite",
+      "tier": "flash",
+      "input": 0.10,
+      "cacheRead": 0.025,
+      "output": 0.40,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.12,
+      "quotaTier": "minimal"
+    },
+    "gemini-2.5-flash": {
+      "label": "Gemini 2.5 Flash",
+      "tier": "flash",
+      "input": 0.30,
+      "cacheRead": 0.075,
+      "output": 2.50,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.25,
+      "quotaTier": "minimal"
+    },
+    "gemini-2.5-pro": {
+      "label": "Gemini 2.5 Pro",
+      "tier": "pro",
+      "input": 1.25,
+      "cacheRead": 0.31,
+      "output": 10.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 1.2,
+      "quotaTier": "high"
+    },
+    "gemini-3-flash": {
+      "label": "Gemini 3 Flash",
+      "tier": "flash",
+      "input": 0.25,
+      "cacheRead": 0.03,
+      "output": 1.00,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.2,
+      "quotaTier": "minimal"
+    },
+    "gemini-3-pro": {
+      "label": "Gemini 3 Pro",
+      "tier": "pro",
+      "input": 2.00,
+      "cacheRead": 0.20,
+      "output": 12.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 1.6,
+      "quotaTier": "high"
+    },
+    "gemini-3.8-flash-low": {
+      "label": "Gemini 3.8 Flash (Low)",
+      "tier": "flash",
+      "input": 0.15,
+      "cacheRead": 0.02,
+      "output": 0.60,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.15,
+      "quotaTier": "minimal"
+    },
+    "gemini-3.8-flash-medium": {
+      "label": "Gemini 3.8 Flash (Med)",
+      "tier": "flash",
+      "input": 0.25,
+      "cacheRead": 0.03,
+      "output": 1.00,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.25,
+      "quotaTier": "minimal"
+    },
+    "gemini-4-carbon-low": {
+      "label": "Gemini 4 Carbon (Low)",
+      "tier": "light",
+      "input": 0.50,
+      "cacheRead": 0.05,
+      "output": 3.00,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.4,
+      "quotaTier": "low"
+    },
+    "gemini-4-neon-low": {
+      "label": "Gemini 4 Neon (Low)",
+      "tier": "mid",
+      "input": 0.80,
+      "cacheRead": 0.08,
+      "output": 4.50,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.65,
+      "quotaTier": "mid"
+    },
+    "gemini-4-neon-medium": {
+      "label": "Gemini 4 Neon (Med)",
+      "tier": "mid",
+      "input": 1.00,
+      "cacheRead": 0.10,
+      "output": 6.00,
+      "tieredMultiplier": 1.75,
+      "quotaWeight": 0.8,
+      "quotaTier": "mid"
+    },
+    "gemini-4-hydrogen-low": {
+      "label": "Gemini 4 Hydrogen (Low)",
+      "tier": "pro",
+      "input": 1.50,
+      "cacheRead": 0.15,
+      "output": 10.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 1.2,
+      "quotaTier": "high"
+    },
+    "gemini-4-hydrogen-medium": {
+      "label": "Gemini 4 Hydrogen (Med)",
+      "tier": "pro",
+      "input": 2.00,
+      "cacheRead": 0.20,
+      "output": 12.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 1.6,
+      "quotaTier": "high"
+    },
+    "gemini-4-hydrogen-tiered-high": {
+      "label": "Gemini 4 Hydrogen (High)",
+      "tier": "flagship",
+      "input": 2.50,
+      "cacheRead": 0.25,
+      "output": 15.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 2.2,
+      "quotaTier": "max"
+    },
+    "gemini-4-hydrogen-tiered-xhigh": {
+      "label": "Gemini 4 Hydrogen (XHigh)",
+      "tier": "flagship",
+      "input": 3.50,
+      "cacheRead": 0.35,
+      "output": 20.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 3.0,
+      "quotaTier": "max"
+    },
+    "claude-3-5-haiku": {
+      "label": "Claude 3.5 Haiku",
+      "tier": "flash",
+      "input": 0.80,
+      "cacheRead": 0.08,
+      "output": 4.00,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.5,
+      "quotaTier": "low"
+    },
+    "claude-3-7-sonnet": {
+      "label": "Claude 3.7 Sonnet",
+      "tier": "pro",
+      "input": 3.00,
+      "cacheRead": 0.30,
+      "output": 15.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 2.0,
+      "quotaTier": "high"
+    },
+    "claude-sonnet-4": {
+      "label": "Claude Sonnet 4",
+      "tier": "pro",
+      "input": 3.00,
+      "cacheRead": 0.30,
+      "output": 15.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 2.0,
+      "quotaTier": "high"
+    },
+    "claude-opus-4": {
+      "label": "Claude Opus 4",
+      "tier": "flagship",
+      "input": 15.00,
+      "cacheRead": 1.50,
+      "output": 75.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 4.0,
+      "quotaTier": "max"
+    },
+    "claude-sonnet-5-5-low": {
+      "label": "Claude Sonnet 5.5 (Low)",
+      "tier": "pro",
+      "input": 3.00,
+      "cacheRead": 0.30,
+      "output": 15.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 2.0,
+      "quotaTier": "high"
+    },
+    "claude-opus-5-5-low": {
+      "label": "Claude Opus 5.5 (Low)",
+      "tier": "flagship",
+      "input": 5.00,
+      "cacheRead": 0.50,
+      "output": 25.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 3.5,
+      "quotaTier": "max"
+    },
+    "gpt-4o": {
+      "label": "GPT-4o",
+      "tier": "pro",
+      "input": 2.50,
+      "cacheRead": 1.25,
+      "output": 10.00,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 1.5,
+      "quotaTier": "high"
+    },
+    "gpt-4o-mini": {
+      "label": "GPT-4o Mini",
+      "tier": "flash",
+      "input": 0.15,
+      "cacheRead": 0.075,
+      "output": 0.60,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.15,
+      "quotaTier": "minimal"
+    },
+    "o3": {
+      "label": "OpenAI o3",
+      "tier": "flagship",
+      "input": 2.00,
+      "cacheRead": 0.50,
+      "output": 8.00,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 2.0,
+      "quotaTier": "high"
+    },
+    "gpt-5": {
+      "label": "GPT-5",
+      "tier": "pro",
+      "input": 1.25,
+      "cacheRead": 0.125,
+      "output": 10.00,
+      "tieredMultiplier": 2.0,
+      "quotaWeight": 1.5,
+      "quotaTier": "high"
+    },
+    "gpt-5-mini": {
+      "label": "GPT-5 Mini",
+      "tier": "flash",
+      "input": 0.25,
+      "cacheRead": 0.025,
+      "output": 2.00,
+      "tieredMultiplier": 1.5,
+      "quotaWeight": 0.3,
+      "quotaTier": "low"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "token-hud",
+  "displayName": "Token HUD",
+  "version": "1.2.0",
+  "description": "100% local AI token cost, Context Tax, Top-3 token spikes, efficiency score (0-100), and 7/30-day project analytics HUD with zero-token /cost, /цена, and /costo commands.",
+  "logo": "assets/logo.svg",
+  "author": "Rinat",
+  "suggestedPrompts": [
+    "/cost",
+    "/cost today",
+    "/cost analyze"
+  ]
+}

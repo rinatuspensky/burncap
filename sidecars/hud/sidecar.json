@@ -1,0 +1,20 @@
+{
+  "display_name": "Token HUD",
+  "description": "Live AI token cost, context tax, Top-3 token spikes, efficiency score (0-100), and 7/30-day spend analytics (EN / RU / ES).",
+  "command": "node",
+  "args": [
+    "server.mjs"
+  ],
+  "has_web_ui": true,
+  "restart_policy": "always",
+  "ui_config": {
+    "display_name": "Token HUD",
+    "views": [
+      {
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "path": "/",
+        "title": "💰 Token HUD"
+      }
+    ]
+  }
+}

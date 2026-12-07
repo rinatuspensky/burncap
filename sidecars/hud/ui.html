@@ -1,0 +1,1855 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Token HUD</title>
+  <style>
+    :root {
+      --bg: #0d1016;
+      --card: #151a23;
+      --card-2: #1b2230;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --green: #34d399;
+      --yellow: #fbbf24;
+      --red: #fb7185;
+      --blue: #60a5fa;
+      --purple: #a78bfa;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 12px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--text);
+      background: var(--bg);
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .tabs {
+      display: inline-flex;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .tab:hover { color: var(--text); }
+    .tab.active { background: var(--card-2); color: var(--text); }
+
+    .header-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .lang-seg {
+      display: inline-flex;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 1px;
+    }
+    .lang-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 2px 5px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .lang-btn.active { background: var(--card-2); color: var(--text); }
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      border-radius: 7px;
+      padding: 3px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+    .icon-btn:hover { border-color: var(--border-strong); color: var(--text); }
+    .icon-btn.ok { color: var(--green); border-color: rgba(52, 211, 153, 0.4); }
+
+    .pulse {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
+    }
+    .compact-alert {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      border: 1px solid transparent;
+      cursor: pointer;
+      background: transparent;
+      font-family: inherit;
+    }
+    .compact-alert.warn {
+      display: inline-flex;
+      color: #fde68a;
+      background: rgba(251, 191, 36, 0.14);
+      border-color: rgba(251, 191, 36, 0.4);
+    }
+    .compact-alert.crit {
+      display: inline-flex;
+      color: #fecdd3;
+      background: rgba(251, 113, 133, 0.18);
+      border-color: rgba(251, 113, 133, 0.5);
+    }
+    .compact-alert.copied {
+      display: inline-flex;
+      color: #a7f3d0;
+      background: rgba(52, 211, 153, 0.18);
+      border-color: rgba(52, 211, 153, 0.5);
+    }
+
+    /* Selector & Settings Drawer */
+    .selector-row { display: flex; gap: 6px; margin-bottom: 10px; }
+    select, input[type="number"] {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 12px;
+      outline: none;
+      font-family: inherit;
+    }
+    select { width: 100%; cursor: pointer; }
+    select:focus, input[type="number"]:focus { border-color: var(--border-strong); }
+
+    .settings-panel {
+      background: var(--card);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .field label {
+      display: block;
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    .field input { width: 100%; }
+    .settings-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 6px;
+      margin-top: 9px;
+    }
+    .btn-primary {
+      border: none;
+      background: var(--accent);
+      color: #0b1220;
+      border-radius: 7px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 12px;
+      margin-bottom: 10px;
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    .card-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.35px;
+      text-transform: uppercase;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .title-pill {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: none;
+      letter-spacing: 0;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 1px 7px;
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(180deg, #181f2c 0%, var(--card) 100%);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .cost-group { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+    .cost-val {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.6px;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .cost-sub { font-size: 11px; color: var(--muted); font-weight: 500; }
+    .save-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.3);
+      color: var(--green);
+      border-radius: 999px;
+      padding: 2px 7px;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+    .kpi-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 12px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-good { background: rgba(52, 211, 153, 0.14); color: var(--green); border: 1px solid rgba(52, 211, 153, 0.35); }
+    .kpi-mid  { background: rgba(251, 191, 36, 0.14); color: var(--yellow); border: 1px solid rgba(251, 191, 36, 0.35); }
+    .kpi-bad  { background: rgba(251, 113, 133, 0.14); color: var(--red); border: 1px solid rgba(251, 113, 133, 0.35); }
+
+    .help-q {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      border: 1px solid var(--border-strong);
+      font-size: 9px;
+      color: var(--muted);
+      cursor: help;
+      margin-left: 3px;
+      vertical-align: middle;
+    }
+
+    /* Progress bar */
+    .bar-wrap { margin-bottom: 10px; }
+    .bar-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .bar-label strong { color: var(--text); font-weight: 600; }
+    .bar-track {
+      position: relative;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+    .bar-tick {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: rgba(255, 255, 255, 0.28);
+      pointer-events: none;
+    }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow: hidden;
+    }
+    .kpi-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .kpi-cell { background: var(--card-2); padding: 7px 8px; min-width: 0; }
+    .kpi-cell-lbl {
+      font-size: 10px;
+      color: var(--muted);
+      margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .kpi-cell-val {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .status-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+
+    /* Segmented switches */
+    .ctrl-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .seg {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active { background: var(--card-2); color: var(--text); }
+
+    /* Chart */
+    .chart-legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .leg-static { display: inline-flex; align-items: center; gap: 5px; }
+    .leg-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      color: var(--text);
+      font-size: 11px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .leg-btn.off { opacity: 0.35; text-decoration: line-through; background: transparent; }
+    .leg-line { width: 10px; height: 2.5px; border-radius: 2px; display: inline-block; }
+
+    .chart-shell { display: flex; align-items: stretch; gap: 6px; width: 100%; }
+    .y-axis {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      padding: 2px 0;
+      user-select: none;
+      flex-shrink: 0;
+    }
+    .y-axis.left { width: 42px; text-align: right; }
+    .y-axis.right { width: 46px; text-align: left; }
+    .plot-col { flex: 1; min-width: 0; }
+    .plot-box {
+      position: relative;
+      width: 100%;
+      height: 140px;
+      background: rgba(255, 255, 255, 0.015);
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      overflow: hidden;
+      cursor: crosshair;
+    }
+    .plot-svg { width: 100%; height: 100%; display: block; }
+    .event-layer { position: absolute; inset: 0; pointer-events: none; }
+    .event-tag {
+      position: absolute;
+      top: 4px;
+      transform: translateX(-50%);
+      font-size: 9.5px;
+      line-height: 1;
+      padding: 2px 4px;
+      border-radius: 4px;
+      background: rgba(13, 16, 22, 0.85);
+      border: 1px solid var(--border);
+    }
+    .event-tag.sw { color: #c084fc; border-color: rgba(192, 132, 252, 0.35); }
+    .event-tag.cp { color: #2dd4bf; border-color: rgba(45, 212, 191, 0.4); }
+    .thresh-label {
+      position: absolute;
+      right: 5px;
+      transform: translateY(-100%);
+      font-size: 9px;
+      font-weight: 700;
+      opacity: 0.78;
+      padding: 0 3px;
+    }
+    .hover-cursor {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: rgba(255, 255, 255, 0.45);
+      pointer-events: none;
+      display: none;
+    }
+    .model-ribbon {
+      display: flex;
+      gap: 2px;
+      height: 15px;
+      margin-top: 5px;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .ribbon-seg {
+      height: 100%;
+      border-radius: 3px;
+      font-size: 9px;
+      font-weight: 600;
+      color: #e6edf3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      white-space: nowrap;
+      padding: 0 3px;
+    }
+    .x-axis {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .chart-tip {
+      margin-top: 8px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--text);
+      min-height: 32px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Breakdown & Spikes */
+    .stack-bar {
+      display: flex;
+      height: 9px;
+      border-radius: 999px;
+      overflow: hidden;
+      gap: 1px;
+      margin-bottom: 9px;
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .stack-seg { height: 100%; }
+    .breakdown-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px 12px;
+    }
+    .bd-row { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; }
+    .bd-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .bd-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .bd-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bd-val { font-variant-numeric: tabular-nums; font-weight: 600; }
+    .bd-pct { color: var(--muted); font-weight: 500; margin-left: 4px; font-size: 10.5px; }
+
+    .spike-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      margin-bottom: 5px;
+      font-size: 11.5px;
+    }
+    .spike-row:last-child { margin-bottom: 0; }
+    .spike-left { min-width: 0; flex: 1; }
+    .spike-step { font-weight: 700; color: var(--red); margin-right: 5px; }
+    .spike-tools {
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: block;
+      font-size: 11px;
+      margin-top: 1px;
+    }
+    .spike-right { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+    /* Tables & Penalties */
+    table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--border); }
+    th { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    .num { text-align: right; }
+    .model-cell { display: inline-flex; align-items: center; gap: 6px; }
+    .model-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+
+    .pen-row {
+      display: grid;
+      grid-template-columns: 1fr 64px 96px;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 0;
+      font-size: 11.5px;
+    }
+    .pen-track { height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+    .pen-fill { height: 100%; border-radius: 999px; }
+    .pen-val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 11px; }
+    .pen-meta { color: var(--muted); font-weight: 400; font-size: 10.5px; }
+
+    /* Daily bar chart */
+    .daily-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 76px;
+      padding: 6px 2px 2px;
+      border-bottom: 1px solid var(--border);
+    }
+    .daily-bar-col {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      min-width: 0;
+    }
+    .daily-bar {
+      width: 100%;
+      max-width: 24px;
+      border-radius: 4px 4px 0 0;
+      background: linear-gradient(180deg, #38bdf8 0%, #6366f1 100%);
+      min-height: 2px;
+      transition: height 0.2s ease;
+    }
+    .daily-axis {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* Tips & Warnings */
+    .tip {
+      margin-top: 8px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border-left: 3px solid var(--blue);
+      background: rgba(96, 165, 250, 0.08);
+      font-size: 11.5px;
+    }
+    .tip.warn { border-left-color: var(--yellow); background: rgba(251, 191, 36, 0.07); }
+    .tip.crit { border-left-color: var(--red); background: rgba(251, 113, 133, 0.08); }
+    .tip.good { border-left-color: var(--green); background: rgba(52, 211, 153, 0.07); }
+
+    .footer {
+      text-align: center;
+      font-size: 10.5px;
+      color: var(--muted);
+      padding: 4px 0 2px;
+      opacity: 0.78;
+    }
+    .footer a { color: var(--accent); text-decoration: none; }
+
+    .clickable-row { cursor: pointer; transition: background 0.12s ease; }
+    .clickable-row:hover { background: rgba(255, 255, 255, 0.04); }
+    .hidden { display: none; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="tabs">
+      <button class="tab active" id="tab-chat">Session</button>
+      <button class="tab" id="tab-summary">Summary</button>
+    </div>
+    <div class="header-right">
+      <button type="button" id="compact-alert" class="compact-alert"></button>
+      <button type="button" id="copy-md-btn" class="icon-btn" title="Copy Markdown">📋 MD</button>
+      <button type="button" id="settings-btn" class="icon-btn" title="Settings">⚙</button>
+      <div class="lang-seg">
+        <button type="button" class="lang-btn" data-lang="en">EN</button>
+        <button type="button" class="lang-btn" data-lang="ru">RU</button>
+        <button type="button" class="lang-btn" data-lang="es">ES</button>
+      </div>
+      <div class="pulse">
+        <span class="dot"></span><span id="sync-time">Live</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="settings-panel" class="settings-panel hidden">
+    <div class="card-title" id="settings-title">Settings</div>
+    <div class="settings-grid">
+      <div class="field">
+        <label for="set-budget" id="lbl-budget">Daily budget ($)</label>
+        <input id="set-budget" type="number" min="0" max="10000" step="0.5" value="0" />
+      </div>
+      <div class="field">
+        <label for="set-yellow" id="lbl-yellow">Yellow win (K)</label>
+        <input id="set-yellow" type="number" min="20" max="500" step="10" value="80" />
+      </div>
+      <div class="field">
+        <label for="set-red" id="lbl-red">Red win (K)</label>
+        <input id="set-red" type="number" min="40" max="1000" step="10" value="140" />
+      </div>
+    </div>
+    <div class="settings-actions">
+      <button type="button" id="settings-cancel" class="icon-btn">Cancel</button>
+      <button type="button" id="settings-save" class="btn-primary">Save</button>
+    </div>
+  </div>
+
+  <div id="view-chat">
+    <div class="selector-row">
+      <select id="conv-select">
+        <option value="auto">⚡ Auto: latest active session</option>
+      </select>
+    </div>
+    <div id="chat-body" class="card muted">Loading metrics…</div>
+  </div>
+
+  <div id="view-summary" class="hidden">
+    <div class="card-head" style="margin-bottom:8px">
+      <div class="seg">
+        <button type="button" class="seg-btn active" data-days="1" id="btn-d1">Today</button>
+        <button type="button" class="seg-btn" data-days="7" id="btn-d7">7d</button>
+        <button type="button" class="seg-btn" data-days="30" id="btn-d30">30d</button>
+      </div>
+    </div>
+    <div id="summary-body" class="card muted">Loading summary…</div>
+  </div>
+
+  <div class="footer">
+    Token HUD v1.2 · 100% local · MIT
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const TOKEN = params.get('token') || '';
+    const INIT_CONV = params.get('conversationId') || '';
+
+    const UI_I18N = {
+      en: {
+        locale: 'en-US',
+        tabChat: 'Session',
+        tabSummary: 'Summary',
+        today: 'Today', d7: '7d', d30: '30d',
+        autoOpt: '⚡ Auto: latest active session',
+        emptyChat: 'No completed LLM steps in this session yet ($0.00).',
+        emptySummary: 'No active sessions in this period yet.',
+        apiEquiv: 'API-equiv.',
+        apiHelp: 'Estimated pay-as-you-go API equivalent. Not a direct charge if you use a subscription.',
+        effLabel: 'Efficiency',
+        effHelp: '0–100 score: penalizes unfiltered dumps, errors, repeated edits, and oversized context.',
+        window: 'Window',
+        taxLbl: 'Context Tax',
+        taxHelp: 'Current context window divided by starting window. 4x = each turn costs 4x a fresh chat.',
+        cacheLbl: 'Cache',
+        quotaLbl: 'Quota idx',
+        quotaHelp: 'Relative subscription quota consumption across models.',
+        totalLbl: 'Tokens',
+        historyTitle: 'Context Timeline',
+        stepsSuffix: 'steps',
+        viewOverview: 'Win & $',
+        viewTokens: 'Tokens',
+        viewCache: 'Cache',
+        modeCum: 'Cumul.',
+        modeStep: 'Step',
+        whereTitle: 'Token Breakdown',
+        noCachePill: 'fresh + out',
+        spikesTitle: 'Top Token Spikes',
+        modelsTitle: 'Models Used',
+        switchesSuffix: 'switches',
+        thModel: 'Model', thSteps: 'Steps', thIn: 'Fresh', thCache: 'Cache',
+        effTitle: 'Efficiency Breakdown',
+        penBloat: 'Raw logs & truncations',
+        penThrash: 'Idle steps & errors',
+        penWindow: 'Context window tax',
+        truncShort: 'trunc.',
+        errShort: 'err.',
+        ptsShort: 'pts',
+        subagents: 'Subagents',
+        unknownWarn: 'Estimated pricing: unknown model(s)',
+        hoverHint: 'Hover over the chart to inspect any step.',
+        stepLbl: 'Step',
+        cumTag: ' (cumul.)',
+        modelSwitch: '⚡ model switch',
+        compactCopy: '✓ /compact copied',
+        compactCrit: '🔴 /compact now',
+        compactWarn: '✂ /compact soon',
+        mdCopied: '✓ Copied',
+        settingsTitle: 'Settings (saved locally)',
+        lblBudget: 'Daily budget ($)',
+        lblYellow: 'Yellow win (K)',
+        lblRed: 'Red win (K)',
+        save: 'Save',
+        cancel: 'Cancel',
+        budgetLabel: 'Daily budget',
+        avgEff: 'Avg Score',
+        sessions: 'Sessions',
+        steps: 'Steps',
+        dailySpend: 'Daily Spend',
+        projectsTitle: 'By Project',
+        thProject: 'Project',
+        topSessions: 'Top Sessions',
+        clickOpen: 'click to open',
+        thSession: 'Session',
+        thPeak: 'Peak Win',
+        thScore: 'Score',
+        cats: {
+          inpCacheRebuild: 'Cache rebuild',
+          inpDocs: 'Instructions',
+          inpCode: 'Project code',
+          outThink: 'Reasoning',
+          outAnswer: 'Answer / code',
+          inpTerm: 'Terminal / logs',
+          inpUser: 'Input / images',
+        },
+        tips: {
+          red: (k) => `Red zone (>${k}K): save your summary and start a new chat or run /compact.`,
+          yellow: (k) => `Yellow zone (>${k}K): run /compact before the next subtask.`,
+          flagship: 'Flagship model ran 4+ steps on a large window — switch to a lighter model for routine edits.',
+          bloat: 'Main efficiency drop: reading large unfiltered logs/files (>14K fresh tokens).',
+          good: 'Clean pace: cache is working well, no reset needed.',
+        },
+        errSync: 'Error',
+      },
+      ru: {
+        locale: 'ru-RU',
+        tabChat: 'Текущий чат',
+        tabSummary: 'Сводка',
+        today: 'Сегодня', d7: '7 дн.', d30: '30 дн.',
+        autoOpt: '⚡ Авто: последний активный чат',
+        emptyChat: 'В этом чате ещё нет шагов модели ($0.00).',
+        emptySummary: 'За выбранный период активных чатов нет.',
+        apiEquiv: 'API-экв.',
+        apiHelp: 'Расчётный API-эквивалент в $. При подписке это не прямое списание с карты.',
+        effLabel: 'КПД',
+        effHelp: 'Оценка 0–100: штрафы за сырые дампы/обрезки, ошибки, повторы правок и раздутое окно.',
+        window: 'Окно',
+        taxLbl: 'Налог окна',
+        taxHelp: 'Отношение текущего окна к стартовому. 4x = каждый шаг в 4 раза дороже нового чата.',
+        cacheLbl: 'Кэш',
+        quotaLbl: 'Квота',
+        quotaHelp: 'Условный индекс расхода лимита подписки по весам моделей.',
+        totalLbl: 'Токены',
+        historyTitle: 'История контекста',
+        stepsSuffix: 'шагов',
+        viewOverview: 'Окно и $',
+        viewTokens: 'Токены',
+        viewCache: 'Кэш',
+        modeCum: 'Накоп.',
+        modeStep: 'Шаги',
+        whereTitle: 'Куда ушли токены',
+        noCachePill: 'без кэша',
+        spikesTitle: 'Топ-3 скачков токенов',
+        modelsTitle: 'Модели в беседе',
+        switchesSuffix: 'перекл.',
+        thModel: 'Модель', thSteps: 'Шаги', thIn: 'Вход', thCache: 'Кэш',
+        effTitle: 'Разбор КПД',
+        penBloat: 'Сырые логи и обрезки',
+        penThrash: 'Холостые шаги и ошибки',
+        penWindow: 'Налог на размер окна',
+        truncShort: 'обр.',
+        errShort: 'ош.',
+        ptsShort: 'б.',
+        subagents: 'Сабагенты',
+        unknownWarn: 'Оценочный тариф: неизвестные модели',
+        hoverHint: 'Наведи курсор на график, чтобы посмотреть детали шага.',
+        stepLbl: 'Шаг',
+        cumTag: ' (накоп.)',
+        modelSwitch: '⚡ смена модели',
+        compactCopy: '✓ /compact скопирован',
+        compactCrit: '🔴 Срочно /compact',
+        compactWarn: '✂ Пора /compact',
+        mdCopied: '✓ Скопировано',
+        settingsTitle: 'Настройки (сохраняются локально)',
+        lblBudget: 'Бюджет/день ($)',
+        lblYellow: 'Жёлтый (K)',
+        lblRed: 'Красный (K)',
+        save: 'Сохранить',
+        cancel: 'Отмена',
+        budgetLabel: 'Дневной бюджет',
+        avgEff: 'Ср. КПД',
+        sessions: 'Сессий',
+        steps: 'Шагов',
+        dailySpend: 'Расход по дням',
+        projectsTitle: 'По проектам',
+        thProject: 'Проект',
+        topSessions: 'Топ чатов',
+        clickOpen: 'клик — открыть',
+        thSession: 'Чат',
+        thPeak: 'Пик окна',
+        thScore: 'КПД',
+        cats: {
+          inpCacheRebuild: 'Пересчет кэша',
+          inpDocs: 'Инструкции',
+          inpCode: 'Код проекта',
+          outThink: 'Рассуждения',
+          outAnswer: 'Ответ / код',
+          inpTerm: 'Терминал/логи',
+          inpUser: 'Ввод / скрины',
+        },
+        tips: {
+          red: (k) => `Красная зона (>${k}K): сохрани итог и открой новый чат или нажми /compact.`,
+          yellow: (k) => `Жёлтая зона (>${k}K): перед следующей задачей выгодно нажать /compact.`,
+          flagship: 'Флагман сделал 4+ шагов на большом окне — переключи на более лёгкую модель для рутины.',
+          bloat: 'Основная просадка КПД — чтение крупных логов/файлов без фильтра (>14K токенов).',
+          good: 'Чистый темп: кэш работает эффективно, смена чата не требуется.',
+        },
+        errSync: 'Ошибка',
+      },
+      es: {
+        locale: 'es-ES',
+        tabChat: 'Sesión',
+        tabSummary: 'Resumen',
+        today: 'Hoy', d7: '7d', d30: '30d',
+        autoOpt: '⚡ Auto: última sesión activa',
+        emptyChat: 'Aún no hay pasos del modelo en este chat ($0.00).',
+        emptySummary: 'No hay sesiones activas en este período.',
+        apiEquiv: 'equiv. API',
+        apiHelp: 'Equivalente estimado de API. No es un cobro directo si usas suscripción.',
+        effLabel: 'Eficiencia',
+        effHelp: 'Puntuación 0–100: penaliza volcados sin filtro, errores, ediciones repetidas y ventana inflada.',
+        window: 'Ventana',
+        taxLbl: 'Imp. contexto',
+        taxHelp: 'Ventana actual dividida por la inicial. 4x = cada turno cuesta 4x un chat nuevo.',
+        cacheLbl: 'Caché',
+        quotaLbl: 'Cuota',
+        quotaHelp: 'Índice relativo de consumo de cuota de suscripción por modelo.',
+        totalLbl: 'Tokens',
+        historyTitle: 'Historial de contexto',
+        stepsSuffix: 'pasos',
+        viewOverview: 'Vent. y $',
+        viewTokens: 'Tokens',
+        viewCache: 'Caché',
+        modeCum: 'Acum.',
+        modeStep: 'Paso',
+        whereTitle: 'Desglose de tokens',
+        noCachePill: 'sin caché',
+        spikesTitle: 'Top-3 picos de tokens',
+        modelsTitle: 'Modelos usados',
+        switchesSuffix: 'cambios',
+        thModel: 'Modelo', thSteps: 'Pasos', thIn: 'Nuevo', thCache: 'Caché',
+        effTitle: 'Desglose de eficiencia',
+        penBloat: 'Logs crudos y cortes',
+        penThrash: 'Pasos vacíos y errores',
+        penWindow: 'Impuesto de ventana',
+        truncShort: 'cort.',
+        errShort: 'err.',
+        ptsShort: 'pts',
+        subagents: 'Subagentes',
+        unknownWarn: 'Tarifa estimada: modelo(s) desconocido(s)',
+        hoverHint: 'Pasa el cursor sobre el gráfico para ver el detalle del paso.',
+        stepLbl: 'Paso',
+        cumTag: ' (acum.)',
+        modelSwitch: '⚡ cambio de modelo',
+        compactCopy: '✓ /compact copiado',
+        compactCrit: '🔴 /compact ya',
+        compactWarn: '✂ /compact pronto',
+        mdCopied: '✓ Copiado',
+        settingsTitle: 'Ajustes (guardados localmente)',
+        lblBudget: 'Presup./día ($)',
+        lblYellow: 'Amarillo (K)',
+        lblRed: 'Rojo (K)',
+        save: 'Guardar',
+        cancel: 'Cancelar',
+        budgetLabel: 'Presupuesto diario',
+        avgEff: 'Score med.',
+        sessions: 'Sesiones',
+        steps: 'Pasos',
+        dailySpend: 'Gasto diario',
+        projectsTitle: 'Por proyecto',
+        thProject: 'Proyecto',
+        topSessions: 'Top sesiones',
+        clickOpen: 'clic para abrir',
+        thSession: 'Sesión',
+        thPeak: 'Ventana máx.',
+        thScore: 'Score',
+        cats: {
+          inpCacheRebuild: 'Recálculo caché',
+          inpDocs: 'Instrucciones',
+          inpCode: 'Código proyecto',
+          outThink: 'Razonamiento',
+          outAnswer: 'Respuesta / código',
+          inpTerm: 'Terminal / logs',
+          inpUser: 'Entrada / imgs',
+        },
+        tips: {
+          red: (k) => `¡Zona roja (>${k}K)! Guarda el resumen y abre un chat nuevo o ejecuta /compact.`,
+          yellow: (k) => `Zona amarilla (>${k}K): conviene ejecutar /compact antes de la siguiente subtarea.`,
+          flagship: 'El modelo insignia hizo 4+ pasos en ventana grande — cambia a uno más ligero para rutina.',
+          bloat: 'Principal caída: leer archivos/logs grandes sin filtrar (>14K tokens nuevos).',
+          good: 'Buen ritmo: la caché funciona bien, no hace falta reiniciar.',
+        },
+        errSync: 'Error',
+      },
+    };
+
+    function detectInitialLang() {
+      try {
+        const saved = localStorage.getItem('token_hud_lang_v1');
+        if (saved && UI_I18N[saved]) return saved;
+      } catch {}
+      const nav = (navigator.language || 'en').toLowerCase();
+      if (nav.startsWith('ru')) return 'ru';
+      if (nav.startsWith('es')) return 'es';
+      return 'en';
+    }
+
+    let currentLang = detectInitialLang();
+    let activeTab = 'chat';
+    let summaryDays = 1;
+    let selectedConv = INIT_CONV || 'auto';
+    let lastChatData = null;
+    let lastSummaryData = null;
+    let currentSettings = { lang: 'auto', dailyBudgetUsd: 0, yellowWindow: 80000, redWindow: 140000 };
+
+    let chartView = 'overview';
+    let chartMode = 'cum';
+    try {
+      const sv = localStorage.getItem('token_hud_view_v1');
+      if (sv === 'overview' || sv === 'tokens' || sv === 'cache') chartView = sv;
+      const sm = localStorage.getItem('token_hud_mode_v1');
+      if (sm === 'step' || sm === 'cum') chartMode = sm;
+    } catch {}
+
+    const TOKEN_CAT_KEYS = [
+      { key: 'inpCacheRebuild', color: '#a78bfa' },
+      { key: 'inpDocs',         color: '#fbbf24' },
+      { key: 'inpCode',         color: '#22d3ee' },
+      { key: 'outThink',        color: '#818cf8' },
+      { key: 'outAnswer',       color: '#e879f9' },
+      { key: 'inpTerm',         color: '#fb923c' },
+      { key: 'inpUser',         color: '#a3e635' },
+    ];
+
+    const visibleCats = {};
+    for (const c of TOKEN_CAT_KEYS) visibleCats[c.key] = true;
+    try {
+      const raw = localStorage.getItem('token_hud_series_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        for (const c of TOKEN_CAT_KEYS) {
+          if (typeof parsed[c.key] === 'boolean') visibleCats[c.key] = parsed[c.key];
+        }
+      }
+    } catch {}
+
+    function T() { return UI_I18N[currentLang] || UI_I18N.en; }
+
+    function apiUrl(p, extra = {}) {
+      const u = new URL(p, window.location.origin);
+      if (TOKEN) u.searchParams.set('token', TOKEN);
+      for (const [k, v] of Object.entries(extra)) {
+        if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, String(v));
+      }
+      return u.toString();
+    }
+
+    function fmtTokens(n) {
+      if (!n) return '0';
+      if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+      if (n >= 1e4) return (n / 1e3).toFixed(1) + 'K';
+      if (n >= 1e3) return (n / 1e3).toFixed(2) + 'K';
+      return String(Math.round(n));
+    }
+
+    function fmtUsd(n) {
+      if (!n) return '$0.00';
+      if (n < 0.01) return '$' + n.toFixed(4);
+      if (n < 0.1) return '$' + n.toFixed(3);
+      return '$' + n.toFixed(2);
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function kpiClass(score) {
+      if (score >= 78) return 'kpi-good';
+      if (score >= 58) return 'kpi-mid';
+      return 'kpi-bad';
+    }
+
+    function windowColor(win) {
+      if (win >= currentSettings.redWindow) return 'var(--red)';
+      if (win >= currentSettings.yellowWindow) return 'var(--yellow)';
+      return 'var(--green)';
+    }
+
+    function taxColor(mult) {
+      if (mult >= 7.0) return 'var(--red)';
+      if (mult >= 3.6) return 'var(--yellow)';
+      return 'var(--green)';
+    }
+
+    function fmtTime(ts) {
+      if (!ts) return '';
+      try {
+        return new Date(ts).toLocaleTimeString(T().locale, { hour: '2-digit', minute: '2-digit' });
+      } catch { return ''; }
+    }
+
+    function shortModelLabel(label) {
+      return String(label || 'Model')
+        .replace(/^Gemini\s+\d+(?:\.\d+)?\s+/i, '')
+        .replace(/^Claude\s+/i, '')
+        .replace(/^OpenAI\s+/i, '')
+        .replace(/[()]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function modelBandColor(shortLabel) {
+      const s = shortLabel.toLowerCase();
+      if (s.includes('carbon') || s.includes('flash') || s.includes('mini') || s.includes('haiku')) return '#38bdf8';
+      if (s.includes('neon')) return '#8b5cf6';
+      if (s.includes('hydrogen') || s.includes('gpt-5')) return '#6366f1';
+      if (s.includes('sonnet') || s.includes('4o')) return '#ec4899';
+      if (s.includes('pro') || s.includes('opus') || s.includes('high') || s.includes('o3')) return '#f59e0b';
+      return '#64748b';
+    }
+
+    function applyStaticTranslations() {
+      const t = T();
+      document.getElementById('tab-chat').textContent = t.tabChat;
+      document.getElementById('tab-summary').textContent = t.tabSummary;
+      document.getElementById('btn-d1').textContent = t.today;
+      document.getElementById('btn-d7').textContent = t.d7;
+      document.getElementById('btn-d30').textContent = t.d30;
+      document.getElementById('settings-title').textContent = t.settingsTitle;
+      document.getElementById('lbl-budget').textContent = t.lblBudget;
+      document.getElementById('lbl-yellow').textContent = t.lblYellow;
+      document.getElementById('lbl-red').textContent = t.lblRed;
+      document.getElementById('settings-save').textContent = t.save;
+      document.getElementById('settings-cancel').textContent = t.cancel;
+      document.querySelectorAll('.lang-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-lang') === currentLang);
+      });
+    }
+
+    function buildTip(s) {
+      const t = T().tips;
+      const yK = Math.round(currentSettings.yellowWindow / 1000);
+      const rK = Math.round(currentSettings.redWindow / 1000);
+      if (s.currentWindow >= currentSettings.redWindow) return { cls: 'crit', text: t.red(rK) };
+      if (s.currentWindow >= currentSettings.yellowWindow) return { cls: 'warn', text: t.yellow(yK) };
+      if (s.flagshipRoutineSteps >= 4) return { cls: 'warn', text: t.flagship };
+      if (s.truncatedToolOutputs >= 2 || s.largeSpikeSteps >= 1) return { cls: 'warn', text: t.bloat };
+      return { cls: 'good', text: t.good };
+    }
+
+    function buildPlotPoints(timeline, cumulative) {
+      if (!cumulative) return timeline;
+      const acc = { win: 0, cache: 0, inpCacheRebuild: 0, inpCode: 0, inpDocs: 0, inpTerm: 0, inpUser: 0, outAnswer: 0, outThink: 0 };
+      return timeline.map((p) => {
+        for (const k of Object.keys(acc)) acc[k] += Number(p[k] || 0);
+        return { ...p, ...acc, _step: p };
+      });
+    }
+
+    function buildBreakdownCard(timeline) {
+      if (!Array.isArray(timeline) || timeline.length === 0) return '';
+      const t = T();
+      const totals = {};
+      for (const c of TOKEN_CAT_KEYS) totals[c.key] = 0;
+      for (const p of timeline) {
+        for (const c of TOKEN_CAT_KEYS) totals[c.key] += Number(p[c.key] || 0);
+      }
+      const items = TOKEN_CAT_KEYS
+        .map((c) => ({ ...c, label: t.cats[c.key], val: totals[c.key] }))
+        .filter((x) => x.val > 0)
+        .sort((a, b) => b.val - a.val);
+
+      const grand = items.reduce((a, x) => a + x.val, 0);
+      if (!grand) return '';
+
+      const barHtml = items.map((x) => {
+        const pct = Math.max(1.2, (x.val / grand) * 100);
+        return `<div class="stack-seg" style="width:${pct.toFixed(2)}%;background:${x.color}" title="${esc(x.label)}: ${fmtTokens(x.val)} (${Math.round((x.val / grand) * 100)}%)"></div>`;
+      }).join('');
+
+      const rowsHtml = items.map((x) => {
+        const pct = Math.round((x.val / grand) * 100);
+        return `
+          <div class="bd-row">
+            <span class="bd-left"><span class="bd-dot" style="background:${x.color}"></span><span class="bd-name">${esc(x.label)}</span></span>
+            <span class="bd-val">${fmtTokens(x.val)}<span class="bd-pct">${pct}%</span></span>
+          </div>`;
+      }).join('');
+
+      return `
+        <div class="card">
+          <div class="card-head" style="margin-bottom:8px">
+            <div class="card-title">${esc(t.whereTitle)} <span class="title-pill">${fmtTokens(grand)} ${esc(t.noCachePill)}</span></div>
+          </div>
+          <div class="stack-bar">${barHtml}</div>
+          <div class="breakdown-grid">${rowsHtml}</div>
+        </div>`;
+    }
+
+    function buildSpikesCard(spikes) {
+      if (!Array.isArray(spikes) || spikes.length === 0) return '';
+      const t = T();
+      const rows = spikes.map((sp) => `
+        <div class="spike-row">
+          <div class="spike-left">
+            <div><span class="spike-step">#${sp.idx}</span><span class="muted">${esc(shortModelLabel(sp.model))}</span></div>
+            <span class="spike-tools" title="${esc(sp.tools)}">${esc(sp.tools)}</span>
+          </div>
+          <div class="spike-right">
+            <div><strong>+${fmtTokens(sp.freshTokens)}</strong></div>
+            <div class="muted" style="font-size:10.5px">${fmtUsd(sp.stepCost)}</div>
+          </div>
+        </div>`).join('');
+
+      return `
+        <div class="card">
+          <div class="card-head" style="margin-bottom:6px">
+            <div class="card-title">🔥 ${esc(t.spikesTitle)}</div>
+          </div>
+          ${rows}
+        </div>`;
+    }
+
+    function buildChartBlock(timeline) {
+      const t = T();
+      if (!Array.isArray(timeline) || timeline.length < 2) {
+        return `<div class="muted" style="font-size:11.5px">${esc(t.hoverHint)}</div>`;
+      }
+
+      const isCum = chartView !== 'overview' && chartMode === 'cum';
+      const pts = buildPlotPoints(timeline, isCum);
+      const n = pts.length;
+      const VW = 1000, VH = 300, padT = 18, padB = 10, plotH = VH - padT - padB;
+      const xAt = (i) => (n === 1 ? VW / 2 : (i / (n - 1)) * VW);
+      const xPct = (i) => (n === 1 ? 50 : (i / (n - 1)) * 100);
+
+      let series = [];
+      let leftMax = 1000, rightMax = 0, rightType = null, rightColor = '#34d399', showThresholds = false;
+
+      if (chartView === 'overview') {
+        const rawWin = Math.max(0, ...pts.map((p) => p.win || 0));
+        leftMax = Math.max(currentSettings.redWindow + 5000, Math.ceil(rawWin * 1.08));
+        rightMax = Math.max(0.02, ...pts.map((p) => p.cumCost || 0));
+        rightType = 'usd';
+        showThresholds = true;
+        series = [
+          { key: 'win', label: t.window, color: '#fb7185', width: 2.2, area: 'winGrad', axis: 'left', get: (p) => p.win || 0 },
+          { key: 'cost', label: '$', color: '#34d399', width: 2.0, dash: '5,4', axis: 'right', get: (p) => p.cumCost || 0 },
+        ];
+      } else if (chartView === 'cache') {
+        const rawCache = Math.max(0, ...pts.map((p) => Math.max(p.cache || 0, p.inpCacheRebuild || 0)));
+        leftMax = Math.max(10000, Math.ceil(rawCache * 1.12));
+        series = [
+          { key: 'cache', label: t.cacheLbl, color: '#38bdf8', width: 2.1, area: 'cacheGrad', axis: 'left', get: (p) => p.cache || 0 },
+          { key: 'inpCacheRebuild', label: t.cats.inpCacheRebuild, color: '#a78bfa', width: 2.0, axis: 'left', get: (p) => p.inpCacheRebuild || 0 },
+        ];
+      } else {
+        const activeCats = TOKEN_CAT_KEYS.filter((c) => visibleCats[c.key]);
+        let rawMax = 0;
+        for (const p of pts) {
+          for (const c of activeCats) {
+            const v = Number(p[c.key] || 0);
+            if (v > rawMax) rawMax = v;
+          }
+        }
+        leftMax = Math.max(1000, Math.ceil(rawMax * 1.12));
+        series = activeCats.map((c) => ({
+          key: c.key, label: t.cats[c.key], color: c.color, width: 1.9, axis: 'left', get: (p) => p[c.key] || 0,
+        }));
+      }
+
+      const yLeft = (v) => padT + plotH - (Math.max(0, v) / leftMax) * plotH;
+      const yRight = (v) => padT + plotH - (Math.max(0, v) / (rightMax || 1)) * plotH;
+      const makePath = (getter, yFn) =>
+        pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yFn(getter(p)).toFixed(1)}`).join(' ');
+
+      const hGridSvg = [0.25, 0.5, 0.75].map((r) => {
+        const y = (padT + plotH * r).toFixed(1);
+        return `<line x1="0" y1="${y}" x2="${VW}" y2="${y}" stroke="rgba(255,255,255,0.06)" stroke-width="1" vector-effect="non-scaling-stroke" />`;
+      }).join('');
+
+      let threshSvg = '', threshLabelsHtml = '';
+      if (showThresholds) {
+        const ths = [
+          { val: currentSettings.yellowWindow, lbl: `${Math.round(currentSettings.yellowWindow / 1000)}K`, col: '#fbbf24' },
+          { val: currentSettings.redWindow, lbl: `${Math.round(currentSettings.redWindow / 1000)}K`, col: '#fb7185' },
+        ];
+        for (const th of ths) {
+          if (th.val <= leftMax) {
+            const y = yLeft(th.val);
+            threshSvg += `<line x1="0" y1="${y.toFixed(1)}" x2="${VW}" y2="${y.toFixed(1)}" stroke="${th.col}" stroke-opacity="0.32" stroke-width="1" stroke-dasharray="4,4" vector-effect="non-scaling-stroke" />`;
+            threshLabelsHtml += `<span class="thresh-label" style="top:${((y / VH) * 100).toFixed(1)}%;color:${th.col}">${th.lbl}</span>`;
+          }
+        }
+      }
+
+      let eventLinesSvg = '', eventTagsHtml = '';
+      pts.forEach((p, i) => {
+        if (!p.switched && !p.compacted) return;
+        const x = xAt(i).toFixed(1), pct = xPct(i).toFixed(2);
+        if (p.switched) {
+          eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#c084fc" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
+          eventTagsHtml += `<span class="event-tag sw" style="left:${pct}%">⚡</span>`;
+        }
+        if (p.compacted) {
+          eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#2dd4bf" stroke-opacity="0.6" stroke-width="1.2" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
+          eventTagsHtml += `<span class="event-tag cp" style="left:${pct}%">✂</span>`;
+        }
+      });
+
+      let pathsSvg = '';
+      for (const s of series) {
+        const yFn = s.axis === 'right' ? yRight : yLeft;
+        const d = makePath(s.get, yFn);
+        if (s.area) {
+          const areaD = `${d} L${xAt(n - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+          pathsSvg += `<path d="${areaD}" fill="url(#${s.area})" />`;
+        }
+        const dash = s.dash ? ` stroke-dasharray="${s.dash}"` : '';
+        pathsSvg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width}" stroke-linecap="round" stroke-linejoin="round"${dash} vector-effect="non-scaling-stroke" />`;
+      }
+
+      const legendHtml = chartView === 'tokens'
+        ? TOKEN_CAT_KEYS.map((c) => `<button type="button" class="leg-btn${visibleCats[c.key] ? '' : ' off'}" data-cat="${c.key}"><span class="leg-line" style="background:${c.color}"></span>${esc(t.cats[c.key])}</button>`).join('')
+        : series.map((s) => `<span class="leg-static"><span class="leg-line" style="background:${s.color}"></span>${esc(s.label)}</span>`).join('') +
+          `<span class="leg-static" style="color:#c084fc">${esc(t.modelSwitch)}</span>` +
+          `<span class="leg-static" style="color:#2dd4bf">✂ /compact</span>`;
+
+      const segments = [];
+      for (let i = 0; i < n; i++) {
+        const lbl = shortModelLabel(pts[i].model);
+        if (segments.length > 0 && segments[segments.length - 1].label === lbl) {
+          segments[segments.length - 1].count++;
+          segments[segments.length - 1].end = i;
+        } else {
+          segments.push({ label: lbl, start: i, end: i, count: 1 });
+        }
+      }
+      const ribbonHtml = segments.map((seg) => {
+        const pct = (seg.count / n) * 100;
+        const col = modelBandColor(seg.label);
+        return `<div class="ribbon-seg" style="width:${pct.toFixed(2)}%;background:${col}28;border:1px solid ${col}66" title="${esc(seg.label)} (#${seg.start + 1}–#${seg.end + 1})">${pct >= 14 ? esc(seg.label) : ''}</div>`;
+      }).join('');
+
+      const tStart = fmtTime(pts[0].ts) || '#1';
+      const tMid = fmtTime(pts[Math.floor(n / 2)].ts) || `#${Math.floor(n / 2) + 1}`;
+      const tEnd = fmtTime(pts[n - 1].ts) || `#${n}`;
+      const rightAxisHtml = rightType
+        ? `<div class="y-axis right"><span style="color:${rightColor};font-weight:600">${fmtUsd(rightMax)}</span><span>${fmtUsd(rightMax / 2)}</span><span>0</span></div>`
+        : '';
+
+      return `
+        <div class="chart-legend">${legendHtml}</div>
+        <div class="chart-shell">
+          <div class="y-axis left"><span>${fmtTokens(leftMax)}</span><span>${fmtTokens(leftMax / 2)}</span><span>0</span></div>
+          <div class="plot-col">
+            <div class="plot-box" id="plot-box">
+              <svg class="plot-svg" viewBox="0 0 ${VW} ${VH}" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="winGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fb7185" stop-opacity="0.22" /><stop offset="100%" stop-color="#fb7185" stop-opacity="0.01" /></linearGradient>
+                  <linearGradient id="cacheGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.20" /><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.01" /></linearGradient>
+                </defs>
+                ${hGridSvg}${threshSvg}${eventLinesSvg}${pathsSvg}
+              </svg>
+              <div class="event-layer">${eventTagsHtml}${threshLabelsHtml}</div>
+              <div class="hover-cursor" id="hover-cursor"></div>
+            </div>
+            <div class="model-ribbon">${ribbonHtml}</div>
+            <div class="x-axis"><span>${esc(tStart)}</span><span>${esc(tMid)}</span><span>${esc(tEnd)}</span></div>
+          </div>
+          ${rightAxisHtml}
+        </div>
+        <div class="chart-tip" id="chart-tip">${esc(t.hoverHint)}</div>`;
+    }
+
+    let compactCopiedUntil = 0;
+    function updateCompactBadge(win) {
+      const btn = document.getElementById('compact-alert');
+      const t = T();
+      if (!btn) return;
+      if (Date.now() < compactCopiedUntil) {
+        btn.className = 'compact-alert copied';
+        btn.textContent = t.compactCopy;
+        return;
+      }
+      if (!win || win < currentSettings.yellowWindow) {
+        btn.className = 'compact-alert';
+        btn.textContent = '';
+        return;
+      }
+      if (win >= currentSettings.redWindow) {
+        btn.className = 'compact-alert crit';
+        btn.textContent = t.compactCrit;
+      } else {
+        btn.className = 'compact-alert warn';
+        btn.textContent = t.compactWarn;
+      }
+    }
+
+    async function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+
+    function renderPenaltyRow(label, pts, meta) {
+      const fillPct = Math.min(100, Math.round((pts / 30) * 100));
+      const col = pts >= 15 ? 'var(--red)' : (pts >= 6 ? 'var(--yellow)' : 'var(--green)');
+      const valText = pts > 0 ? `−${pts} ${T().ptsShort}` : `0 ${T().ptsShort}`;
+      return `
+        <div class="pen-row">
+          <span>${esc(label)}</span>
+          <div class="pen-track"><div class="pen-fill" style="width:${fillPct}%;background:${col}"></div></div>
+          <span class="pen-val" style="color:${pts > 0 ? col : 'var(--muted)'}">${valText} <span class="pen-meta">(${esc(meta)})</span></span>
+        </div>`;
+    }
+
+    function renderChat(data) {
+      lastChatData = data;
+      if (data.settings) currentSettings = data.settings;
+      const t = T();
+      updateCompactBadge(data?.stats?.currentWindow || 0);
+
+      const sel = document.getElementById('conv-select');
+      const prevVal = selectedConv;
+      sel.innerHTML = `<option value="auto">${esc(t.autoOpt)}</option>`;
+      for (const r of (data.recent || [])) {
+        const opt = document.createElement('option');
+        opt.value = r.id;
+        opt.textContent = `[${r.shortId}] ${r.title}`;
+        sel.appendChild(opt);
+      }
+      sel.value = prevVal;
+
+      const root = document.getElementById('chat-body');
+      const s = data.stats;
+      if (!s || !s.plannerSteps) {
+        root.className = 'card muted';
+        root.innerHTML = esc(t.emptyChat);
+        return;
+      }
+
+      const redW = currentSettings.redWindow || 140000;
+      const yelW = currentSettings.yellowWindow || 80000;
+      const pct = Math.min(100, Math.round((s.currentWindow / redW) * 100));
+      const tickPct = Math.min(95, Math.round((yelW / redW) * 100));
+
+      const saveBadge = (s.routingSavingsUsd >= 0.01 && s.byModel.length > 1)
+        ? `<span class="save-pill">⚡ −${fmtUsd(s.routingSavingsUsd)} (−${Math.round((s.routingSavingsUsd / s.counterfactualMaxCost) * 100)}%)</span>`
+        : '';
+
+      const unknownHtml = (s.unknownModels && s.unknownModels.length > 0)
+        ? `<div class="tip warn" style="margin-top:0;margin-bottom:10px">⚠️ ${esc(t.unknownWarn)}: <strong>${esc(s.unknownModels.join(', '))}</strong></div>`
+        : '';
+
+      let modelRows = '';
+      for (const m of s.byModel) {
+        const shortName = shortModelLabel(m.label);
+        const col = modelBandColor(shortName);
+        modelRows += `
+          <tr>
+            <td title="${esc(m.label)}"><span class="model-cell"><span class="model-dot" style="background:${col}"></span>${esc(shortName)}</span></td>
+            <td class="num">${m.steps}</td>
+            <td class="num">${fmtTokens(m.inp)}</td>
+            <td class="num">${fmtTokens(m.cache)}</td>
+            <td class="num"><strong>${fmtUsd(m.cost)}</strong></td>
+          </tr>`;
+      }
+      if (s.subagents && s.subagents.length > 0) {
+        const subSteps = s.subagents.reduce((a, x) => a + x.plannerSteps, 0);
+        const subInp = s.subagents.reduce((a, x) => a + x.totalInp, 0);
+        const subCache = s.subagents.reduce((a, x) => a + x.totalCache, 0);
+        modelRows += `
+          <tr>
+            <td><span class="model-cell muted"><span class="model-dot" style="background:#64748b"></span>${esc(t.subagents)} (${s.subagents.length})</span></td>
+            <td class="num">${subSteps}</td>
+            <td class="num">${fmtTokens(subInp)}</td>
+            <td class="num">${fmtTokens(subCache)}</td>
+            <td class="num"><strong>${fmtUsd(s.subCost)}</strong></td>
+          </tr>`;
+      }
+
+      const p = s.penalties || {};
+      const tipObj = buildTip(s);
+      const showModeToggle = chartView !== 'overview';
+      const tlRaw = s.timeline || [];
+
+      root.className = '';
+      root.innerHTML = `
+        <div class="hero">
+          <div class="hero-top">
+            <div class="cost-group">
+              <span class="cost-val">${fmtUsd(s.grandCost)}</span>
+              <span class="cost-sub">${esc(t.apiEquiv)}<span class="help-q" title="${esc(t.apiHelp)}">?</span></span>
+              ${saveBadge}
+            </div>
+            <div class="kpi-badge ${kpiClass(s.score)}" title="${esc(t.effHelp)}">${esc(t.effLabel)} ${s.score} · ${s.grade}</div>
+          </div>
+
+          <div class="bar-wrap">
+            <div class="bar-label">
+              <span>${esc(t.window)}: <strong>${fmtTokens(s.currentWindow)}</strong> / ${Math.round(redW / 1000)}K</span>
+              <span>${pct}%</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width:${pct}%;background:${windowColor(s.currentWindow)}"></div>
+              <div class="bar-tick" style="left:${tickPct}%"></div>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-cell" title="${esc(t.taxHelp)}">
+              <div class="kpi-cell-lbl">${esc(t.taxLbl)}<span class="help-q">?</span></div>
+              <div class="kpi-cell-val"><span class="status-dot" style="background:${taxColor(s.stepMultiplier)}"></span>${s.stepMultiplier}x</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-cell-lbl">${esc(t.cacheLbl)}</div>
+              <div class="kpi-cell-val">${s.cacheHitRate}%</div>
+            </div>
+            <div class="kpi-cell" title="${esc(t.quotaHelp)}">
+              <div class="kpi-cell-lbl">${esc(t.quotaLbl)}<span class="help-q">?</span></div>
+              <div class="kpi-cell-val">${s.quotaUnits ?? 0}</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-cell-lbl">${esc(t.totalLbl)}</div>
+              <div class="kpi-cell-val">${fmtTokens(s.grandTotalTokens)}</div>
+            </div>
+          </div>
+        </div>
+
+        ${unknownHtml}
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">${esc(t.historyTitle)} <span class="title-pill">${tlRaw.length} ${esc(t.stepsSuffix)}</span></div>
+            <div class="ctrl-group">
+              <div class="seg">
+                <button type="button" class="seg-btn${chartView === 'overview' ? ' active' : ''}" data-view="overview">${esc(t.viewOverview)}</button>
+                <button type="button" class="seg-btn${chartView === 'tokens' ? ' active' : ''}" data-view="tokens">${esc(t.viewTokens)}</button>
+                <button type="button" class="seg-btn${chartView === 'cache' ? ' active' : ''}" data-view="cache">${esc(t.viewCache)}</button>
+              </div>
+              ${showModeToggle ? `
+                <div class="seg">
+                  <button type="button" class="seg-btn${chartMode === 'cum' ? ' active' : ''}" data-mode="cum">${esc(t.modeCum)}</button>
+                  <button type="button" class="seg-btn${chartMode === 'step' ? ' active' : ''}" data-mode="step">${esc(t.modeStep)}</button>
+                </div>` : ''}
+            </div>
+          </div>
+          ${buildChartBlock(tlRaw)}
+        </div>
+
+        ${buildSpikesCard(s.topSpikes)}
+        ${buildBreakdownCard(tlRaw)}
+
+        <div class="card">
+          <div class="card-head" style="margin-bottom:6px">
+            <div class="card-title">${esc(t.modelsTitle)} <span class="title-pill">${s.modelSwitches} ${esc(t.switchesSuffix)}</span></div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>${esc(t.thModel)}</th><th class="num">${esc(t.thSteps)}</th><th class="num">${esc(t.thIn)}</th><th class="num">${esc(t.thCache)}</th><th class="num">$</th></tr>
+            </thead>
+            <tbody>${modelRows}</tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="card-head" style="margin-bottom:4px">
+            <div class="card-title">${esc(t.effTitle)} <span class="title-pill">${s.score}/100</span></div>
+          </div>
+          ${renderPenaltyRow(t.penBloat, p.pBloat || 0, `${s.truncatedToolOutputs} ${t.truncShort}`)}
+          ${renderPenaltyRow(t.penThrash, (p.pThrash || 0) + (p.pIdle || 0), `${s.errorSteps} ${t.errShort}`)}
+          ${renderPenaltyRow(t.penWindow, p.pWindow || 0, `${s.stepMultiplier}x`)}
+          <div class="tip ${tipObj.cls}">${esc(tipObj.text)}</div>
+        </div>
+      `;
+
+      root.querySelectorAll('[data-view]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          chartView = btn.getAttribute('data-view');
+          try { localStorage.setItem('token_hud_view_v1', chartView); } catch {}
+          if (lastChatData) renderChat(lastChatData);
+        });
+      });
+      root.querySelectorAll('[data-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          chartMode = btn.getAttribute('data-mode');
+          try { localStorage.setItem('token_hud_mode_v1', chartMode); } catch {}
+          if (lastChatData) renderChat(lastChatData);
+        });
+      });
+      root.querySelectorAll('[data-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const k = btn.getAttribute('data-cat');
+          visibleCats[k] = !visibleCats[k];
+          try { localStorage.setItem('token_hud_series_v1', JSON.stringify(visibleCats)); } catch {}
+          if (lastChatData) renderChat(lastChatData);
+        });
+      });
+
+      const plotBox = document.getElementById('plot-box');
+      const cursorEl = document.getElementById('hover-cursor');
+      const tipEl = document.getElementById('chart-tip');
+      const isCum = chartView !== 'overview' && chartMode === 'cum';
+      const tl = buildPlotPoints(tlRaw, isCum);
+
+      if (plotBox && tipEl && tl.length >= 2) {
+        plotBox.addEventListener('mousemove', (e) => {
+          const rect = plotBox.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          const idx = Math.round(ratio * (tl.length - 1));
+          const pt = tl[idx];
+          if (!pt) return;
+          if (cursorEl) {
+            cursorEl.style.display = 'block';
+            cursorEl.style.left = ((idx / (tl.length - 1)) * 100).toFixed(2) + '%';
+          }
+          const tStr = fmtTime(pt.ts);
+          const badges = [];
+          if (pt.switched) badges.push(t.modelSwitch);
+          if (pt.compacted) badges.push('✂ /compact');
+          const toolLine = pt.toolsSummary ? `<br/><span style="color:#38bdf8">🔧 ${esc(pt.toolsSummary)}</span>` : '';
+          tipEl.innerHTML =
+            `<strong>${esc(t.stepLbl)} #${pt.idx}</strong>${isCum ? esc(t.cumTag) : ''} ${tStr ? '(' + esc(tStr) + ')' : ''} · ${esc(shortModelLabel(pt.model))}${badges.length ? ' · ' + esc(badges.join(' · ')) : ''}<br/>` +
+            `${esc(t.window)}: <strong>${fmtTokens(pt.win)}</strong> · ${esc(t.cacheLbl)}: <strong>${fmtTokens(pt.cache)}</strong> · <strong>${fmtUsd(pt.cumCost)}</strong> <span class="muted">(+${fmtUsd(pt.stepCost)})</span>` +
+            toolLine;
+        });
+        plotBox.addEventListener('mouseleave', () => { if (cursorEl) cursorEl.style.display = 'none'; });
+      }
+    }
+
+    function renderSummary(d) {
+      lastSummaryData = d;
+      if (d.settings) currentSettings = d.settings;
+      const t = T();
+      const root = document.getElementById('summary-body');
+
+      if (!d || !d.count) {
+        root.className = 'card muted';
+        root.innerHTML = esc(t.emptySummary);
+        return;
+      }
+
+      const daySave = d.totalSavings >= 0.02 ? `<span class="save-pill">⚡ −${fmtUsd(d.totalSavings)}</span>` : '';
+      const periodLabel = d.days === 1 ? d.date : `${d.days}d`;
+
+      // Daily budget bar (only for Today view when dailyBudgetUsd > 0)
+      let budgetHtml = '';
+      if (d.days === 1 && currentSettings.dailyBudgetUsd > 0) {
+        const bPct = Math.min(100, Math.round((d.totalCost / currentSettings.dailyBudgetUsd) * 100));
+        const bCol = bPct >= 100 ? 'var(--red)' : (bPct >= 75 ? 'var(--yellow)' : 'var(--green)');
+        budgetHtml = `
+          <div class="bar-wrap" style="margin-top:8px">
+            <div class="bar-label">
+              <span>${esc(t.budgetLabel)}: <strong>${fmtUsd(d.totalCost)}</strong> / ${fmtUsd(currentSettings.dailyBudgetUsd)}</span>
+              <span>${bPct}%</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill" style="width:${bPct}%;background:${bCol}"></div></div>
+          </div>`;
+      }
+
+      // Daily bar chart for 7d / 30d
+      let dailyChartHtml = '';
+      if (d.days > 1 && Array.isArray(d.daily) && d.daily.length > 1) {
+        const maxDayCost = Math.max(0.01, ...d.daily.map((x) => x.cost));
+        const bars = d.daily.map((x) => {
+          const h = Math.max(3, Math.round((x.cost / maxDayCost) * 100));
+          return `<div class="daily-bar-col" title="${esc(x.date)}: ${fmtUsd(x.cost)} (${x.sessions} sess.)"><div class="daily-bar" style="height:${h}%"></div></div>`;
+        }).join('');
+        dailyChartHtml = `
+          <div class="card">
+            <div class="card-head" style="margin-bottom:4px">
+              <div class="card-title">${esc(t.dailySpend)} <span class="title-pill">max ${fmtUsd(maxDayCost)}</span></div>
+            </div>
+            <div class="daily-bars">${bars}</div>
+            <div class="daily-axis"><span>${esc(d.daily[0].date.slice(5))}</span><span>${esc(d.daily[d.daily.length - 1].date.slice(5))}</span></div>
+          </div>`;
+      }
+
+      // Projects breakdown
+      let projHtml = '';
+      if (Array.isArray(d.projects) && d.projects.length > 0) {
+        const pRows = d.projects.map((p) => `
+          <tr>
+            <td><strong>${esc(p.name)}</strong></td>
+            <td class="num">${p.sessions}</td>
+            <td class="num"><span class="${kpiClass(p.avgScore)}" style="padding:1px 6px;border-radius:999px;font-size:10.5px">${p.avgScore}</span></td>
+            <td class="num"><strong>${fmtUsd(p.cost)}</strong></td>
+          </tr>`).join('');
+        projHtml = `
+          <div class="card">
+            <div class="card-head" style="margin-bottom:6px">
+              <div class="card-title">${esc(t.projectsTitle)}</div>
+            </div>
+            <table>
+              <thead><tr><th>${esc(t.thProject)}</th><th class="num">${esc(t.sessions)}</th><th class="num">${esc(t.thScore)}</th><th class="num">$</th></tr></thead>
+              <tbody>${pRows}</tbody>
+            </table>
+          </div>`;
+      }
+
+      const chatRows = (d.topChats || []).map((c) => `
+        <tr class="clickable-row" data-conv="${esc(c.id)}">
+          <td><strong>${esc(c.shortId)}</strong> <span class="title-pill">${esc(c.project || 'General')}</span><div class="muted" style="font-size:10.5px">${esc(c.title)}</div></td>
+          <td class="num">${fmtTokens(c.maxWindow)}</td>
+          <td class="num"><span class="${kpiClass(c.score)}" style="padding:1px 6px;border-radius:999px;font-size:11px">${c.score}</span></td>
+          <td class="num"><strong>${fmtUsd(c.cost)}</strong></td>
+        </tr>`).join('');
+
+      root.className = '';
+      root.innerHTML = `
+        <div class="hero">
+          <div class="hero-top">
+            <div class="cost-group">
+              <span class="cost-val">${fmtUsd(d.totalCost)}</span>
+              <span class="cost-sub">${esc(periodLabel)}</span>
+              ${daySave}
+            </div>
+            <div class="kpi-badge ${kpiClass(d.avgScore)}">${esc(t.avgEff)} ${d.avgScore}</div>
+          </div>
+          ${budgetHtml}
+          <div class="kpi-grid cols-3">
+            <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(t.sessions)}</div><div class="kpi-cell-val">${d.count}</div></div>
+            <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(t.steps)}</div><div class="kpi-cell-val">${d.totalSteps}</div></div>
+            <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(t.totalLbl)}</div><div class="kpi-cell-val">${fmtTokens(d.totalTokens)}</div></div>
+          </div>
+        </div>
+
+        ${dailyChartHtml}
+        ${projHtml}
+
+        <div class="card">
+          <div class="card-head" style="margin-bottom:6px">
+            <div class="card-title">${esc(t.topSessions)} <span class="title-pill">${esc(t.clickOpen)}</span></div>
+          </div>
+          <table>
+            <thead><tr><th>${esc(t.thSession)}</th><th class="num">${esc(t.thPeak)}</th><th class="num">${esc(t.thScore)}</th><th class="num">$</th></tr></thead>
+            <tbody>${chatRows}</tbody>
+          </table>
+        </div>`;
+
+      root.querySelectorAll('tr[data-conv]').forEach((tr) => {
+        tr.addEventListener('click', () => {
+          selectedConv = tr.getAttribute('data-conv');
+          switchTab('chat');
+          refresh();
+        });
+      });
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.getElementById('tab-chat').classList.toggle('active', tab === 'chat');
+      document.getElementById('tab-summary').classList.toggle('active', tab === 'summary');
+      document.getElementById('view-chat').classList.toggle('hidden', tab !== 'chat');
+      document.getElementById('view-summary').classList.toggle('hidden', tab !== 'summary');
+    }
+
+    // Event bindings
+    document.getElementById('tab-chat').addEventListener('click', () => { switchTab('chat'); refresh(); });
+    document.getElementById('tab-summary').addEventListener('click', () => { switchTab('summary'); refresh(); });
+    document.getElementById('conv-select').addEventListener('change', (e) => { selectedConv = e.target.value; refresh(); });
+
+    document.querySelectorAll('[data-days]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        summaryDays = parseInt(btn.getAttribute('data-days'), 10) || 1;
+        document.querySelectorAll('[data-days]').forEach((b) => b.classList.toggle('active', b === btn));
+        refresh();
+      });
+    });
+
+    document.querySelectorAll('.lang-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const lang = btn.getAttribute('data-lang');
+        if (!UI_I18N[lang]) return;
+        currentLang = lang;
+        try { localStorage.setItem('token_hud_lang_v1', lang); } catch {}
+        applyStaticTranslations();
+        if (lastChatData) renderChat(lastChatData);
+        if (lastSummaryData) renderSummary(lastSummaryData);
+        try {
+          await fetch(apiUrl('/api/settings'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lang }),
+          });
+        } catch {}
+      });
+    });
+
+    document.getElementById('compact-alert').addEventListener('click', async () => {
+      try {
+        await copyText('/compact');
+        compactCopiedUntil = Date.now() + 2000;
+        updateCompactBadge(lastChatData?.stats?.currentWindow || 0);
+        setTimeout(() => updateCompactBadge(lastChatData?.stats?.currentWindow || 0), 2100);
+      } catch {}
+    });
+
+    document.getElementById('copy-md-btn').addEventListener('click', async () => {
+      const btn = document.getElementById('copy-md-btn');
+      try {
+        const res = await fetch(apiUrl('/api/export', { convId: selectedConv, lang: currentLang }));
+        const data = await res.json();
+        await copyText(data.markdown || '');
+        btn.classList.add('ok');
+        btn.textContent = T().mdCopied;
+        setTimeout(() => { btn.classList.remove('ok'); btn.textContent = '📋 MD'; }, 1800);
+      } catch {}
+    });
+
+    const settingsPanel = document.getElementById('settings-panel');
+    document.getElementById('settings-btn').addEventListener('click', () => {
+      const isHidden = settingsPanel.classList.toggle('hidden');
+      if (!isHidden) {
+        document.getElementById('set-budget').value = currentSettings.dailyBudgetUsd || 0;
+        document.getElementById('set-yellow').value = Math.round((currentSettings.yellowWindow || 80000) / 1000);
+        document.getElementById('set-red').value = Math.round((currentSettings.redWindow || 140000) / 1000);
+      }
+    });
+    document.getElementById('settings-cancel').addEventListener('click', () => settingsPanel.classList.add('hidden'));
+    document.getElementById('settings-save').addEventListener('click', async () => {
+      const dailyBudgetUsd = parseFloat(document.getElementById('set-budget').value) || 0;
+      const yellowWindow = (parseInt(document.getElementById('set-yellow').value, 10) || 80) * 1000;
+      const redWindow = (parseInt(document.getElementById('set-red').value, 10) || 140) * 1000;
+      try {
+        const res = await fetch(apiUrl('/api/settings'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dailyBudgetUsd, yellowWindow, redWindow }),
+        });
+        currentSettings = await res.json();
+        settingsPanel.classList.add('hidden');
+        refresh();
+      } catch {}
+    });
+
+    async function refresh() {
+      try {
+        if (activeTab === 'chat') {
+          const res = await fetch(apiUrl('/api/chat', { convId: selectedConv }));
+          renderChat(await res.json());
+        } else {
+          const endpoint = summaryDays === 1 ? '/api/today' : '/api/history';
+          const res = await fetch(apiUrl(endpoint, summaryDays > 1 ? { days: summaryDays } : {}));
+          renderSummary(await res.json());
+        }
+        document.getElementById('sync-time').textContent =
+          new Date().toLocaleTimeString(T().locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      } catch {
+        document.getElementById('sync-time').textContent = T().errSync;
+      }
+    }
+
+    applyStaticTranslations();
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>
