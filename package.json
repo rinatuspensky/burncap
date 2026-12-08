@@ -1,17 +1,30 @@
 {
-  "name": "token-hud",
-  "version": "1.2.0",
-  "description": "100% local AI token cost, Zero-Diff Waste, Baseline/MCP Tax, and efficiency HUD for Claude Code & Antigravity (EN / RU / ES).",
+  "name": "burncap",
+  "version": "0.1.0",
+  "description": "The token burn brake for AI coding agents — 100% local cost, Zero-Diff Waste, Baseline/MCP Tax, and efficiency HUD for Claude Code, GitHub Copilot, OpenAI Codex, Cursor & Antigravity (EN / RU / ES).",
+  "keywords": [
+    "claude-code",
+    "ai",
+    "tokens",
+    "finops",
+    "cost",
+    "cli",
+    "hud",
+    "antigravity",
+    "mcp",
+    "cursor"
+  ],
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rinatuspensky/token-hud.git"
+    "url": "git+https://github.com/rinatuspensky/burncap.git"
   },
-  "homepage": "https://github.com/rinatuspensky/token-hud#readme",
+  "homepage": "https://github.com/rinatuspensky/burncap#readme",
   "bugs": {
-    "url": "https://github.com/rinatuspensky/token-hud/issues"
+    "url": "https://github.com/rinatuspensky/burncap/issues"
   },
   "bin": {
+    "burncap": "./bin/token-hud.mjs",
     "token-hud": "./bin/token-hud.mjs"
   },
   "files": [
@@ -29,7 +42,7 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.5.0"
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
