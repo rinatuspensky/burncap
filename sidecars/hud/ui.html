@@ -11,9 +11,13 @@
       --card-2: #1b202c;
       --border: rgba(255, 255, 255, 0.08);
       --border-strong: rgba(255, 255, 255, 0.14);
+      --surface-tint: rgba(255, 255, 255, 0.03);
+      --track-bg: rgba(255, 255, 255, 0.07);
       --text: #eef2f8;
       --muted: #828da3;
       --subtle: #5c667a;
+      --accent: #6da8ff;
+      --accent-soft: rgba(109, 168, 255, 0.16);
       --green: #34d399;
       --yellow: #fbbf24;
       --red: #fb7185;
@@ -62,9 +66,9 @@
     }
     .tab:hover { color: var(--text); }
     .tab.active {
-      background: var(--card-2);
+      background: var(--accent-soft);
       color: var(--text);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
     }
     .pulse {
       font-size: 11px;
@@ -245,7 +249,7 @@
     .bar-track {
       position: relative;
       height: 6px;
-      background: rgba(255, 255, 255, 0.06);
+      background: var(--track-bg);
       border-radius: 999px;
       overflow: hidden;
     }
@@ -335,8 +339,9 @@
     }
     .seg-btn:hover { color: var(--text); }
     .seg-btn.active {
-      background: var(--card-2);
+      background: var(--accent-soft);
       color: var(--text);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
     }
 
     /* Chart Legend (compact inline) */
@@ -347,6 +352,85 @@
       gap: 10px;
       margin-bottom: 8px;
       font-size: 11px;
+      color: var(--muted);
+    }
+    .chart-legend.grouped {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+    .legend-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    .legend-row-lbl {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      min-width: 92px;
+      font-variant-numeric: tabular-nums;
+    }
+    .bd-section { margin-bottom: 11px; }
+    .bd-section:last-child { margin-bottom: 0; }
+    .bd-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .bd-section-head strong { color: var(--text); }
+    .limit-cfg {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .limit-cfg label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .limit-input {
+      width: 64px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 3px 6px;
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      outline: none;
+    }
+    .cfg-btn {
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      color: var(--muted);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .cfg-btn:hover { color: var(--text); border-color: var(--border-strong); }
+    .sub-num {
+      display: block;
+      font-size: 10px;
+      font-weight: 400;
       color: var(--muted);
     }
     .leg-static {
@@ -415,9 +499,9 @@
       position: relative;
       width: 100%;
       height: 144px;
-      background: rgba(255, 255, 255, 0.015);
+      background: var(--surface-tint);
       border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
       overflow: hidden;
       cursor: crosshair;
     }
@@ -489,6 +573,57 @@
       transition: filter 0.15s ease;
     }
     .ribbon-seg:hover { filter: brightness(1.18); }
+    .bg-ribbon {
+      position: relative;
+      width: 100%;
+      height: 16px;
+      margin-top: 3px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px dashed rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .bg-ribbon-lbl {
+      position: absolute;
+      left: 5px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--subtle);
+      pointer-events: none;
+      z-index: 2;
+    }
+    .bg-seg {
+      position: absolute;
+      top: 1px;
+      bottom: 1px;
+      min-width: 6px;
+      border-radius: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      font-weight: 600;
+      color: var(--text);
+      overflow: hidden;
+      white-space: nowrap;
+      padding: 0 3px;
+      opacity: 0.9;
+    }
+    .bg-pill {
+      display: inline-block;
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--cyan);
+      background: rgba(34, 211, 238, 0.12);
+      border: 1px solid rgba(34, 211, 238, 0.28);
+      margin-left: 4px;
+    }
 
     /* X-axis HTML labels */
     .x-axis {
@@ -617,7 +752,7 @@
     .pen-row:last-of-type { border-bottom: none; }
     .pen-track {
       height: 5px;
-      background: rgba(255, 255, 255, 0.06);
+      background: var(--track-bg);
       border-radius: 999px;
       overflow: hidden;
     }
@@ -661,7 +796,7 @@
   <div class="header">
     <div class="tabs">
       <button class="tab active" id="tab-chat">Текущий чат</button>
-      <button class="tab" id="tab-today">За сегодня</button>
+      <button class="tab" id="tab-today">За период</button>
     </div>
     <div class="pulse">
       <button type="button" id="compact-alert" class="compact-alert" title="Клик — скопировать /compact в буфер обмена"></button>
@@ -690,6 +825,86 @@
     let activeTab = 'chat';
     let selectedConv = INIT_CONV || 'auto';
     let lastChatData = null;
+    let lastHostTheme = null;
+    let lastThemeSig = '';
+
+    function parseHexRgb(hex) {
+      let h = String(hex || '').replace('#', '').trim();
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      if (h.length !== 6) return null;
+      const num = parseInt(h, 16);
+      if (Number.isNaN(num)) return null;
+      return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+    }
+
+    function mixRgb(a, b, t) {
+      const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+      return [
+        clamp(a[0] + (b[0] - a[0]) * t),
+        clamp(a[1] + (b[1] - a[1]) * t),
+        clamp(a[2] + (b[2] - a[2]) * t),
+      ];
+    }
+
+    function toHex(rgb) {
+      return '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+    }
+
+    function toRgba(rgb, alpha) {
+      return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+    }
+
+    function relLum(rgb) {
+      return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+    }
+
+    function applyHostTheme(theme) {
+      if (theme) lastHostTheme = theme;
+      const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+      const seed = prefersLight ? lastHostTheme?.light : lastHostTheme?.dark;
+
+      const fallbackBg = prefersLight ? '#f4f6f9' : '#0d1016';
+      const fallbackFg = prefersLight ? '#181c24' : '#eef2f8';
+      const fallbackAccent = prefersLight ? '#4f46e5' : '#6da8ff';
+
+      const bgHex = seed?.bg || fallbackBg;
+      const fgHex = seed?.fg || fallbackFg;
+      const accHex = seed?.accent || fallbackAccent;
+
+      const sig = `${prefersLight ? 'L' : 'D'}|${bgHex}|${fgHex}|${accHex}`;
+      if (sig === lastThemeSig) return;
+      lastThemeSig = sig;
+
+      const bgRgb = parseHexRgb(bgHex) || [13, 16, 22];
+      const fgRgb = parseHexRgb(fgHex) || [238, 242, 248];
+      const accRgb = parseHexRgb(accHex) || [109, 168, 255];
+      const isLight = relLum(bgRgb) > 0.55;
+
+      // Derive layered surfaces from Antigravity's exact background & foreground
+      const bodyBg = isLight ? toHex(mixRgb(bgRgb, [0, 0, 0], 0.03)) : toHex(mixRgb(bgRgb, [0, 0, 0], 0.14));
+      const cardBg = isLight ? toHex(mixRgb(bgRgb, [255, 255, 255], 0.7)) : bgHex;
+      const card2Bg = isLight ? toHex(mixRgb(bgRgb, [0, 0, 0], 0.04)) : toHex(mixRgb(bgRgb, fgRgb, 0.065));
+      const muted = toHex(mixRgb(fgRgb, bgRgb, 0.42));
+      const subtle = toHex(mixRgb(fgRgb, bgRgb, 0.58));
+
+      const r = document.documentElement.style;
+      r.setProperty('--bg', bodyBg);
+      r.setProperty('--card', cardBg);
+      r.setProperty('--card-2', card2Bg);
+      r.setProperty('--text', fgHex);
+      r.setProperty('--muted', muted);
+      r.setProperty('--subtle', subtle);
+      r.setProperty('--accent', accHex);
+      r.setProperty('--accent-soft', toRgba(accRgb, isLight ? 0.14 : 0.2));
+      r.setProperty('--border', toRgba(fgRgb, isLight ? 0.12 : 0.10));
+      r.setProperty('--border-strong', toRgba(fgRgb, isLight ? 0.22 : 0.18));
+      r.setProperty('--surface-tint', toRgba(fgRgb, isLight ? 0.03 : 0.025));
+      r.setProperty('--track-bg', toRgba(fgRgb, isLight ? 0.10 : 0.08));
+    }
+
+    if (window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => applyHostTheme(lastHostTheme));
+    }
 
     // Chart view: 'overview' (Окно и $) | 'tokens' (Токены) | 'cache' (Кэш)
     let chartView = 'overview';
@@ -702,14 +917,51 @@
     } catch {}
 
     const TOKEN_CATS = [
-      { key: 'inpCacheRebuild', label: 'Пересчет кэша', color: '#a78bfa' },
-      { key: 'inpDocs',         label: 'Инструкции',    color: '#fbbf24' },
-      { key: 'inpCode',         label: 'Код проекта',   color: '#22d3ee' },
-      { key: 'outThink',        label: 'Рассуждения',   color: '#818cf8' },
-      { key: 'outAnswer',       label: 'Ответ / код',   color: '#e879f9' },
-      { key: 'inpTerm',         label: 'Терминал/логи', color: '#fb923c' },
-      { key: 'inpUser',         label: 'Ввод / скрины', color: '#a3e635' },
+      { key: 'inpDocs',         dir: 'in',  label: 'Контекст / инстр.', color: '#fbbf24' },
+      { key: 'inpCode',         dir: 'in',  label: 'Код проекта',       color: '#22d3ee' },
+      { key: 'inpTerm',         dir: 'in',  label: 'Терминал / логи',   color: '#fb923c' },
+      { key: 'inpCacheRebuild', dir: 'in',  label: 'Пересчёт кэша',     color: '#a78bfa' },
+      { key: 'inpUser',         dir: 'in',  label: 'Ввод / скрины',     color: '#a3e635' },
+      { key: 'outText',         dir: 'out', label: 'Текст ответа',      color: '#e879f9' },
+      { key: 'outTools',        dir: 'out', label: 'Команды / правки',  color: '#34d399' },
+      { key: 'outThink',        dir: 'out', label: 'Рассуждения',       color: '#818cf8' },
     ];
+
+    let showLimitCfg = false;
+    let lastTodayData = null;
+
+    function getQuotaLimits(defaults) {
+      const def5 = Number(defaults?.window5h || 150);
+      const def7 = Number(defaults?.window7d || 1000);
+      try {
+        const raw = localStorage.getItem('chat_cost_hud_quota_limits_v1');
+        if (raw) {
+          const p = JSON.parse(raw);
+          return {
+            window5h: Number(p.window5h) > 0 ? Number(p.window5h) : def5,
+            window7d: Number(p.window7d) > 0 ? Number(p.window7d) : def7,
+          };
+        }
+      } catch {}
+      return { window5h: def5, window7d: def7 };
+    }
+
+    function saveQuotaLimits(lim) {
+      try { localStorage.setItem('chat_cost_hud_quota_limits_v1', JSON.stringify(lim)); } catch {}
+    }
+
+    function fmtQuota(n) {
+      if (!n) return '0';
+      if (n < 0.1) return n.toFixed(2);
+      if (n < 10) return n.toFixed(1);
+      return String(Math.round(n));
+    }
+
+    function limitBarColor(pct) {
+      if (pct >= 85) return 'var(--red)';
+      if (pct >= 60) return 'var(--yellow)';
+      return 'var(--green)';
+    }
 
     function loadVisibleCats() {
       const def = {};
@@ -814,7 +1066,7 @@
 
     function buildPlotPoints(timeline, cumulative) {
       if (!cumulative) return timeline;
-      const acc = { win: 0, cache: 0, inpCacheRebuild: 0, inpCode: 0, inpDocs: 0, inpTerm: 0, inpUser: 0, outAnswer: 0, outThink: 0 };
+      const acc = { win: 0, cache: 0, inpCacheRebuild: 0, inpCode: 0, inpDocs: 0, inpTerm: 0, inpUser: 0, outAnswer: 0, outText: 0, outTools: 0, outThink: 0 };
       return timeline.map((p) => {
         for (const k of Object.keys(acc)) acc[k] += Number(p[k] || 0);
         return { ...p, ...acc, _step: p };
@@ -828,43 +1080,62 @@
       for (const p of timeline) {
         for (const c of TOKEN_CATS) totals[c.key] += Number(p[c.key] || 0);
       }
-      const items = TOKEN_CATS
+
+      const inCats = TOKEN_CATS.filter((c) => c.dir === 'in')
+        .map((c) => ({ ...c, val: totals[c.key] }))
+        .filter((x) => x.val > 0)
+        .sort((a, b) => b.val - a.val);
+      const outCats = TOKEN_CATS.filter((c) => c.dir === 'out')
         .map((c) => ({ ...c, val: totals[c.key] }))
         .filter((x) => x.val > 0)
         .sort((a, b) => b.val - a.val);
 
-      const grand = items.reduce((a, x) => a + x.val, 0);
+      const inTotal = inCats.reduce((a, x) => a + x.val, 0);
+      const outTotal = outCats.reduce((a, x) => a + x.val, 0);
+      const grand = inTotal + outTotal;
       if (!grand) return '';
 
-      const barHtml = items.map((x) => {
-        const pct = Math.max(1.2, (x.val / grand) * 100);
-        return `<div class="stack-seg" style="width:${pct.toFixed(2)}%;background:${x.color}" title="${esc(x.label)}: ${fmtTokens(x.val)} (${Math.round((x.val / grand) * 100)}%)"></div>`;
-      }).join('');
-
-      const rowsHtml = items.map((x) => {
-        const pct = Math.round((x.val / grand) * 100);
+      function renderGroup(title, items, sum) {
+        if (!sum) return '';
+        const shareOfGrand = Math.round((sum / grand) * 100);
+        const barHtml = items.map((x) => {
+          const pct = Math.max(1.2, (x.val / sum) * 100);
+          return `<div class="stack-seg" style="width:${pct.toFixed(2)}%;background:${x.color}" title="${esc(x.label)}: ${fmtTokens(x.val)} (${Math.round((x.val / sum) * 100)}%)"></div>`;
+        }).join('');
+        const rowsHtml = items.map((x) => {
+          const pct = Math.round((x.val / sum) * 100);
+          return `
+            <div class="bd-row">
+              <span class="bd-left">
+                <span class="bd-dot" style="background:${x.color}"></span>
+                <span class="bd-name">${esc(x.label)}</span>
+              </span>
+              <span class="bd-val">${fmtTokens(x.val)}<span class="bd-pct">${pct}%</span></span>
+            </div>`;
+        }).join('');
         return `
-          <div class="bd-row">
-            <span class="bd-left">
-              <span class="bd-dot" style="background:${x.color}"></span>
-              <span class="bd-name">${esc(x.label)}</span>
-            </span>
-            <span class="bd-val">${fmtTokens(x.val)}<span class="bd-pct">${pct}%</span></span>
+          <div class="bd-section">
+            <div class="bd-section-head">
+              <span>${esc(title)}</span>
+              <span><strong>${fmtTokens(sum)}</strong> <span class="muted">(${shareOfGrand}%)</span></span>
+            </div>
+            <div class="stack-bar">${barHtml}</div>
+            <div class="breakdown-grid">${rowsHtml}</div>
           </div>`;
-      }).join('');
+      }
 
       return `
         <div class="card">
           <div class="card-head" style="margin-bottom:8px">
-            <div class="card-title">Куда ушли токены <span class="title-pill">${fmtTokens(grand)} без кэша</span></div>
+            <div class="card-title">Входящие и исходящие токены <span class="title-pill">${fmtTokens(grand)} без кэша</span></div>
           </div>
-          <div class="stack-bar">${barHtml}</div>
-          <div class="breakdown-grid">${rowsHtml}</div>
+          ${renderGroup('Входящие (свежие)', inCats, inTotal)}
+          ${renderGroup('Исходящие', outCats, outTotal)}
         </div>
       `;
     }
 
-    function buildChartBlock(timeline) {
+    function buildChartBlock(timeline, bgTimeline = []) {
       if (!Array.isArray(timeline) || timeline.length < 2) {
         return '<div class="muted" style="font-size:11.5px">Нужно минимум 2 шага для построения графика.</div>';
       }
@@ -984,11 +1255,22 @@
 
       // Legend HTML
       let legendHtml = '';
+      let legendClass = 'chart-legend';
       if (chartView === 'tokens') {
-        legendHtml = TOKEN_CATS.map((c) => {
+        legendClass = 'chart-legend grouped';
+        const inSum = timeline.reduce((s, p) => s + Number(p.inp || 0), 0);
+        const outSum = timeline.reduce((s, p) => s + Number(p.out || 0), 0);
+        const inBtns = TOKEN_CATS.filter((c) => c.dir === 'in').map((c) => {
           const off = visibleCats[c.key] ? '' : ' off';
           return `<button type="button" class="leg-btn${off}" data-cat="${c.key}"><span class="leg-line" style="background:${c.color}"></span>${esc(c.label)}</button>`;
         }).join('');
+        const outBtns = TOKEN_CATS.filter((c) => c.dir === 'out').map((c) => {
+          const off = visibleCats[c.key] ? '' : ' off';
+          return `<button type="button" class="leg-btn${off}" data-cat="${c.key}"><span class="leg-line" style="background:${c.color}"></span>${esc(c.label)}</button>`;
+        }).join('');
+        legendHtml =
+          `<div class="legend-row"><span class="legend-row-lbl">Вход · ${fmtTokens(inSum)}</span>${inBtns}</div>` +
+          `<div class="legend-row"><span class="legend-row-lbl">Выход · ${fmtTokens(outSum)}</span>${outBtns}</div>`;
       } else {
         legendHtml = series.map((s) =>
           `<span class="leg-static"><span class="leg-line" style="background:${s.color}"></span>${esc(s.label)}</span>`
@@ -1015,6 +1297,40 @@
         return `<div class="ribbon-seg" style="width:${pct.toFixed(2)}%;background:${col}28;border:1px solid ${col}66" title="${esc(seg.label)} (шаги #${seg.start + 1}–#${seg.end + 1})">${showLabel ? esc(seg.label) : ''}</div>`;
       }).join('');
 
+      // Background (subagent) models ribbon aligned by timestamp
+      let bgRibbonHtml = '';
+      if (Array.isArray(bgTimeline) && bgTimeline.length > 0) {
+        const tTimes = pts.map((p) => (p.ts ? Date.parse(p.ts) : NaN)).filter(Number.isFinite);
+        const tMin = tTimes.length ? Math.min(...tTimes) : 0;
+        const tMax = tTimes.length ? Math.max(...tTimes) : 1;
+        const span = Math.max(1000, tMax - tMin);
+
+        // Group consecutive background steps of same model within 15s into spans
+        const bgSpans = [];
+        for (const b of bgTimeline) {
+          const ms = b.ts ? Date.parse(b.ts) : tMax;
+          const lbl = shortModelLabel(b.model);
+          const last = bgSpans[bgSpans.length - 1];
+          if (last && last.label === lbl && Math.abs(ms - last.endMs) <= 20000) {
+            last.endMs = Math.max(last.endMs, ms);
+            last.steps += 1;
+            last.cost += b.stepCost || 0;
+          } else {
+            bgSpans.push({ label: lbl, startMs: ms, endMs: ms, steps: 1, cost: b.stepCost || 0 });
+          }
+        }
+
+        const segsHtml = bgSpans.map((sp) => {
+          const leftPct = Math.max(0, Math.min(96, ((sp.startMs - tMin) / span) * 100));
+          const widthPct = Math.max(2.5, Math.min(100 - leftPct, ((sp.endMs - sp.startMs) / span) * 100 + 2.5));
+          const col = modelBandColor(sp.label);
+          const showLbl = widthPct >= 14;
+          return `<div class="bg-seg" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${col}38;border:1px solid ${col}88" title="Фон: ${esc(sp.label)} (${sp.steps} шаг., ${fmtUsd(sp.cost)})">${showLbl ? esc(sp.label) : ''}</div>`;
+        }).join('');
+
+        bgRibbonHtml = `<div class="bg-ribbon" title="Фоновые модели (сабагенты)"><span class="bg-ribbon-lbl">фон</span>${segsHtml}</div>`;
+      }
+
       const tStart = fmtTime(pts[0].ts) || '#1';
       const tMid = fmtTime(pts[Math.floor(n / 2)].ts) || `#${Math.floor(n / 2) + 1}`;
       const tEnd = fmtTime(pts[n - 1].ts) || `#${n}`;
@@ -1028,7 +1344,7 @@
         : '';
 
       return `
-        <div class="chart-legend">${legendHtml}</div>
+        <div class="${legendClass}">${legendHtml}</div>
         <div class="chart-shell">
           <div class="y-axis left">
             <span>${fmtTokens(leftMax)}</span>
@@ -1057,6 +1373,7 @@
               <div class="hover-cursor" id="hover-cursor"></div>
             </div>
             <div class="model-ribbon">${ribbonHtml}</div>
+            ${bgRibbonHtml}
             <div class="x-axis">
               <span>${esc(tStart)}</span>
               <span>${esc(tMid)}</span>
@@ -1134,7 +1451,7 @@
       for (const r of (data.recent || [])) {
         const opt = document.createElement('option');
         opt.value = r.id;
-        opt.textContent = `[${r.shortId}] ${r.title}`;
+        opt.textContent = `[${r.shortId}] ${r.hasSubagents ? '🤖 ' : ''}${r.title}`;
         sel.appendChild(opt);
       }
       sel.value = prevVal;
@@ -1167,7 +1484,20 @@
             <td class="num"><strong>${fmtUsd(m.cost)}</strong></td>
           </tr>`;
       }
-      if (s.subagents && s.subagents.length > 0) {
+      if (Array.isArray(s.subByModel) && s.subByModel.length > 0) {
+        for (const m of s.subByModel) {
+          const shortName = shortModelLabel(m.label);
+          const col = modelBandColor(shortName);
+          modelRows += `
+            <tr>
+              <td title="${esc(m.label)} (фоновый сабагент)"><span class="model-cell"><span class="model-dot" style="background:${col}"></span>${esc(shortName)}<span class="bg-pill">фон</span></span></td>
+              <td class="num">${m.steps}</td>
+              <td class="num">${fmtTokens(m.inp)}</td>
+              <td class="num">${fmtTokens(m.cache)}</td>
+              <td class="num"><strong>${fmtUsd(m.cost)}</strong></td>
+            </tr>`;
+        }
+      } else if (s.subagents && s.subagents.length > 0) {
         const subSteps = s.subagents.reduce((a, x) => a + x.plannerSteps, 0);
         const subInp = s.subagents.reduce((a, x) => a + x.totalInp, 0);
         const subCache = s.subagents.reduce((a, x) => a + x.totalCache, 0);
@@ -1185,6 +1515,7 @@
       const tipObj = buildTip(s);
       const showModeToggle = chartView !== 'overview';
       const tlRaw = s.timeline || [];
+      const bgRaw = s.bgTimeline || [];
 
       root.className = '';
       root.innerHTML = `
@@ -1245,7 +1576,7 @@
                 </div>` : ''}
             </div>
           </div>
-          ${buildChartBlock(tlRaw)}
+          ${buildChartBlock(tlRaw, bgRaw)}
         </div>
 
         ${buildBreakdownCard(tlRaw)}
@@ -1333,19 +1664,26 @@
           const badgeStr = badges.length ? ' · ' + badges.join(' · ') : '';
           const modeTag = isCum ? ' (накоп.)' : '';
 
-          const parts = [];
-          if (p.inpCacheRebuild > 0) parts.push(`Пересчет кэша: <strong>${fmtTokens(p.inpCacheRebuild)}</strong>`);
-          if (p.inpCode > 0) parts.push(`Код: <strong>${fmtTokens(p.inpCode)}</strong>`);
-          if (p.inpDocs > 0) parts.push(`Инструкции: <strong>${fmtTokens(p.inpDocs)}</strong>`);
-          if (p.inpTerm > 0) parts.push(`Терминал: <strong>${fmtTokens(p.inpTerm)}</strong>`);
-          if (p.inpUser > 0) parts.push(`Ввод: <strong>${fmtTokens(p.inpUser)}</strong>`);
-          if (p.outAnswer > 0) parts.push(`Ответ: <strong>${fmtTokens(p.outAnswer)}</strong>`);
-          if (p.outThink > 0) parts.push(`Рассуждения: <strong>${fmtTokens(p.outThink)}</strong>`);
+          const inParts = [];
+          if (p.inpDocs > 0) inParts.push(`Контекст: <strong>${fmtTokens(p.inpDocs)}</strong>`);
+          if (p.inpCode > 0) inParts.push(`Код: <strong>${fmtTokens(p.inpCode)}</strong>`);
+          if (p.inpTerm > 0) inParts.push(`Логи: <strong>${fmtTokens(p.inpTerm)}</strong>`);
+          if (p.inpCacheRebuild > 0) inParts.push(`Пересчёт кэша: <strong>${fmtTokens(p.inpCacheRebuild)}</strong>`);
+          if (p.inpUser > 0) inParts.push(`Ввод: <strong>${fmtTokens(p.inpUser)}</strong>`);
+
+          const outParts = [];
+          if (p.outText > 0) outParts.push(`Текст: <strong>${fmtTokens(p.outText)}</strong>`);
+          if (p.outTools > 0) outParts.push(`Команды: <strong>${fmtTokens(p.outTools)}</strong>`);
+          if (p.outThink > 0) outParts.push(`Рассуждения: <strong>${fmtTokens(p.outThink)}</strong>`);
+
+          const inStepTotal = (p.inpDocs || 0) + (p.inpCode || 0) + (p.inpTerm || 0) + (p.inpCacheRebuild || 0) + (p.inpUser || 0);
+          const outStepTotal = (p.outText || 0) + (p.outTools || 0) + (p.outThink || 0);
 
           tipEl.innerHTML =
             `<strong>Шаг #${p.idx}</strong>${modeTag} ${tStr ? '(' + esc(tStr) + ')' : ''} · ${esc(shortModelLabel(p.model))}${badgeStr}<br/>` +
             `Окно: <strong>${fmtTokens(p.win)}</strong> · Кэш: <strong>${fmtTokens(p.cache)}</strong> · Чек: <strong>${fmtUsd(p.cumCost)}</strong> <span class="muted">(+${fmtUsd(p.stepCost)})</span>` +
-            (parts.length ? `<br/><span class="muted">${parts.join(' · ')}</span>` : '');
+            (inParts.length ? `<br/><span class="muted">Вход (${fmtTokens(inStepTotal)}): ${inParts.join(' · ')}</span>` : '') +
+            (outParts.length ? `<br/><span class="muted">Выход (${fmtTokens(outStepTotal)}): ${outParts.join(' · ')}</span>` : '');
         };
 
         plotBox.addEventListener('mousemove', (e) => {
@@ -1360,11 +1698,100 @@
       }
     }
 
+    function buildLimitsCard(d) {
+      const lim = getQuotaLimits(d?.quotaLimits);
+      const w5 = d?.limits?.window5h || { totalQuota: 0, byModel: [] };
+      const w7 = d?.limits?.window7d || { totalQuota: 0, byModel: [] };
+
+      const pct5 = lim.window5h > 0 ? Math.round((w5.totalQuota / lim.window5h) * 1000) / 10 : 0;
+      const pct7 = lim.window7d > 0 ? Math.round((w7.totalQuota / lim.window7d) * 1000) / 10 : 0;
+
+      // Merge base models across 5h and 7d (without effort levels)
+      const byModel = new Map();
+      for (const m of (w7.byModel || [])) {
+        byModel.set(m.model, { model: m.model, q5: 0, q7: m.quotaUnits || 0, cost7: m.cost || 0 });
+      }
+      for (const m of (w5.byModel || [])) {
+        const prev = byModel.get(m.model) || { model: m.model, q5: 0, q7: 0, cost7: 0 };
+        prev.q5 = m.quotaUnits || 0;
+        byModel.set(m.model, prev);
+      }
+      const rowsList = [...byModel.values()].sort((a, b) => (b.q5 + b.q7) - (a.q5 + a.q7));
+
+      const modelRowsHtml = rowsList.length > 0
+        ? rowsList.map((r) => {
+            const p5 = lim.window5h > 0 ? ((r.q5 / lim.window5h) * 100).toFixed(1) : '0.0';
+            const p7 = lim.window7d > 0 ? ((r.q7 / lim.window7d) * 100).toFixed(1) : '0.0';
+            const shortName = shortModelLabel(r.model);
+            const col = modelBandColor(shortName);
+            return `
+              <tr>
+                <td title="${esc(r.model)}"><span class="model-cell"><span class="model-dot" style="background:${col}"></span>${esc(r.model)}</span></td>
+                <td class="num"><strong>${p5}%</strong><span class="sub-num">${fmtQuota(r.q5)} у.е.</span></td>
+                <td class="num"><strong>${p7}%</strong><span class="sub-num">${fmtQuota(r.q7)} у.е.</span></td>
+                <td class="num">${fmtUsd(r.cost7)}</td>
+              </tr>`;
+          }).join('') + `
+            <tr>
+              <td><strong>Итого</strong></td>
+              <td class="num"><strong>${pct5.toFixed(1)}%</strong><span class="sub-num">${fmtQuota(w5.totalQuota)} / ${lim.window5h}</span></td>
+              <td class="num"><strong>${pct7.toFixed(1)}%</strong><span class="sub-num">${fmtQuota(w7.totalQuota)} / ${lim.window7d}</span></td>
+              <td class="num"><strong>${fmtUsd(w7.totalCost || 0)}</strong></td>
+            </tr>`
+        : `<tr><td colspan="4" class="muted">За последние 7 дней нет активности моделей.</td></tr>`;
+
+      const cfgHtml = showLimitCfg ? `
+        <div class="limit-cfg">
+          <label>Лимит 5ч (у.е.): <input id="inp-lim-5h" class="limit-input" type="number" min="1" step="1" value="${lim.window5h}" /></label>
+          <label>Лимит 7д (у.е.): <input id="inp-lim-7d" class="limit-input" type="number" min="1" step="5" value="${lim.window7d}" /></label>
+        </div>` : '';
+
+      return `
+        <div class="card">
+          <div class="card-head" style="margin-bottom:8px">
+            <div class="card-title">Лимиты квоты по моделям <span class="title-pill">5ч / 7д</span></div>
+            <button type="button" class="cfg-btn" id="btn-limit-cfg">⚙ Пороги</button>
+          </div>
+          ${cfgHtml}
+          <div class="bar-wrap" style="margin-bottom:8px">
+            <div class="bar-label">
+              <span>5 часов: <strong>${fmtQuota(w5.totalQuota)}</strong> / ${lim.window5h} у.е.</span>
+              <strong>${pct5.toFixed(1)}%</strong>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width:${Math.min(100, pct5)}%;background:${limitBarColor(pct5)}"></div>
+            </div>
+          </div>
+          <div class="bar-wrap" style="margin-bottom:10px">
+            <div class="bar-label">
+              <span>Неделя (7д): <strong>${fmtQuota(w7.totalQuota)}</strong> / ${lim.window7d} у.е.</span>
+              <strong>${pct7.toFixed(1)}%</strong>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width:${Math.min(100, pct7)}%;background:${limitBarColor(pct7)}"></div>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Модель</th>
+                <th class="num">5ч</th>
+                <th class="num">7д</th>
+                <th class="num">$ (7д)</th>
+              </tr>
+            </thead>
+            <tbody>${modelRowsHtml}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
     function renderToday(d) {
+      lastTodayData = d;
       const root = document.getElementById('today-body');
-      if (!d || !d.count) {
+      if (!d) {
         root.className = 'card muted';
-        root.innerHTML = `За сегодня (${esc(d?.date || '')}) пока нет активных чатов.`;
+        root.innerHTML = 'Нет данных за период.';
         return;
       }
 
@@ -1383,8 +1810,28 @@
         ? `<span class="save-pill">⚡ −${fmtUsd(d.totalSavings)}</span>`
         : '';
 
+      const todayChatsCard = d.count > 0 ? `
+        <div class="card">
+          <div class="card-head" style="margin-bottom:6px">
+            <div class="card-title">Топ чатов дня <span class="title-pill">клик — открыть</span></div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Чат</th>
+                <th class="num">Пик окна</th>
+                <th class="num">КПД</th>
+                <th class="num">$</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>` : '';
+
       root.className = '';
       root.innerHTML = `
+        ${buildLimitsCard(d)}
+
         <div class="hero">
           <div class="hero-top">
             <div class="cost-group">
@@ -1410,23 +1857,29 @@
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-head" style="margin-bottom:6px">
-            <div class="card-title">Топ чатов дня <span class="title-pill">клик — открыть</span></div>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Чат</th>
-                <th class="num">Пик окна</th>
-                <th class="num">КПД</th>
-                <th class="num">$</th>
-              </tr>
-            </thead>
-            <tbody>${rows}</tbody>
-          </table>
-        </div>
+        ${todayChatsCard}
       `;
+
+      const cfgBtn = document.getElementById('btn-limit-cfg');
+      if (cfgBtn) {
+        cfgBtn.addEventListener('click', () => {
+          showLimitCfg = !showLimitCfg;
+          if (lastTodayData) renderToday(lastTodayData);
+        });
+      }
+      const inp5 = document.getElementById('inp-lim-5h');
+      const inp7 = document.getElementById('inp-lim-7d');
+      const onLimChange = () => {
+        const cur = getQuotaLimits(d?.quotaLimits);
+        const v5 = Number(inp5?.value || cur.window5h);
+        const v7 = Number(inp7?.value || cur.window7d);
+        if (v5 > 0 && v7 > 0) {
+          saveQuotaLimits({ window5h: v5, window7d: v7 });
+          if (lastTodayData) renderToday(lastTodayData);
+        }
+      };
+      if (inp5) inp5.addEventListener('change', onLimChange);
+      if (inp7) inp7.addEventListener('change', onLimChange);
 
       root.querySelectorAll('tr[data-conv]').forEach((tr) => {
         tr.addEventListener('click', () => {
@@ -1458,10 +1911,12 @@
         if (activeTab === 'chat') {
           const res = await fetch(apiUrl('/api/chat', { convId: selectedConv }));
           const data = await res.json();
+          if (data?.theme) applyHostTheme(data.theme);
           renderChat(data);
         } else {
           const res = await fetch(apiUrl('/api/today'));
           const data = await res.json();
+          if (data?.theme) applyHostTheme(data.theme);
           renderToday(data);
         }
         const now = new Date();
@@ -1472,6 +1927,7 @@
       }
     }
 
+    applyHostTheme(null);
     refresh();
     setInterval(refresh, 3000);
   </script>

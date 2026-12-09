@@ -11,9 +11,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOOKS_DIR = path.resolve(__dirname, '..', '..', 'hooks');
 const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
+const CONFIG_JSON_PATH = path.join(os.homedir(), '.gemini', 'config', 'config.json');
+const APP_STORAGE_PATH = path.join(
+  process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
+  'Antigravity',
+  'app_storage.json',
+);
 const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 
-const { analyzeConversation } = await import(
+const { analyzeConversation, getBaseModelName } = await import(
   pathToFileURL(path.join(HOOKS_DIR, 'calc-chat-cost.mjs')).href
 );
 
@@ -44,6 +50,59 @@ function loadPricingSafe() {
   }
 }
 
+let themeCache = { cfgMtime: 0, appMtime: 0, value: null };
+
+function normalizeHex(val) {
+  const s = String(val || '').trim();
+  return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s) ? s : '';
+}
+
+function readAntigravityTheme() {
+  try {
+    const cfgMtime = fs.existsSync(CONFIG_JSON_PATH) ? fs.statSync(CONFIG_JSON_PATH).mtimeMs : 0;
+    const appMtime = fs.existsSync(APP_STORAGE_PATH) ? fs.statSync(APP_STORAGE_PATH).mtimeMs : 0;
+    if (themeCache.value && themeCache.cfgMtime === cfgMtime && themeCache.appMtime === appMtime) {
+      return themeCache.value;
+    }
+
+    let dark = null;
+    let light = null;
+    let presetDark = '';
+    let presetLight = '';
+
+    if (cfgMtime > 0) {
+      const cfg = JSON.parse(fs.readFileSync(CONFIG_JSON_PATH, 'utf8'));
+      const us = cfg?.userSettings || {};
+      const d = us.customThemeSeedsDark;
+      if (d && typeof d === 'object') {
+        const bg = normalizeHex(d.background);
+        const fg = normalizeHex(d.foregroundOverride || d.foreground);
+        const accent = normalizeHex(d.primary || d.accent);
+        if (bg || fg || accent) dark = { bg, fg, accent };
+      }
+      const l = us.customThemeSeedsLight;
+      if (l && typeof l === 'object') {
+        const bg = normalizeHex(l.background);
+        const fg = normalizeHex(l.foregroundOverride || l.foreground);
+        const accent = normalizeHex(l.primary || l.accent);
+        if (bg || fg || accent) light = { bg, fg, accent };
+      }
+    }
+
+    if (appMtime > 0) {
+      const app = JSON.parse(fs.readFileSync(APP_STORAGE_PATH, 'utf8'));
+      presetDark = String(app?.['theme-preset-dark'] || '');
+      presetLight = String(app?.['theme-preset-light'] || '');
+    }
+
+    const value = { dark, light, presetDark, presetLight };
+    themeCache = { cfgMtime, appMtime, value };
+    return value;
+  } catch {
+    return { dark: null, light: null, presetDark: '', presetLight: '' };
+  }
+}
+
 function extractChatTitle(transcriptPath, fallbackId) {
   try {
     const fd = fs.openSync(transcriptPath, 'r');
@@ -64,19 +123,67 @@ function extractChatTitle(transcriptPath, fallbackId) {
   }
 }
 
+const RECENT_WINDOW_MS = 14 * 24 * 3600 * 1000;
+const subagentCache = new Map(); // path -> { mtimeMs, size, hasSubagents }
+
+function hasSubagentCalls(transcriptPath, stat = null) {
+  try {
+    const st = stat || fs.statSync(transcriptPath);
+    const cached = subagentCache.get(transcriptPath);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+      return cached.hasSubagents;
+    }
+
+    const CHUNK = 32768;
+    const OVERLAP = 32;
+    const buf = Buffer.alloc(CHUNK);
+    const fd = fs.openSync(transcriptPath, 'r');
+    let found = false;
+    let tail = '';
+    try {
+      let pos = 0;
+      while (pos < st.size) {
+        const bytes = fs.readSync(fd, buf, 0, CHUNK, pos);
+        if (bytes <= 0) break;
+        const text = tail + buf.toString('utf8', 0, bytes);
+        if (
+          text.includes('"invoke_subagent"') ||
+          text.includes('"swarm"') ||
+          text.includes('"run_workflow"')
+        ) {
+          found = true;
+          break;
+        }
+        tail = text.length > OVERLAP ? text.slice(-OVERLAP) : text;
+        pos += bytes;
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+
+    if (subagentCache.size > 200) subagentCache.clear();
+    subagentCache.set(transcriptPath, { mtimeMs: st.mtimeMs, size: st.size, hasSubagents: found });
+    return found;
+  } catch {
+    return false;
+  }
+}
+
 function listRecentConversations(limit = 15) {
   if (!fs.existsSync(BRAIN_DIR)) return [];
+  const cutoffMs = Date.now() - RECENT_WINDOW_MS;
   const items = [];
   for (const d of fs.readdirSync(BRAIN_DIR, { withFileTypes: true })) {
     if (!d.isDirectory()) continue;
-    const tf = path.join(BRAIN_DIR, d.name, '.system_generated', 'logs', 'transcript.jsonl');
-    if (!fs.existsSync(tf)) continue;
+    const dirPath = path.join(BRAIN_DIR, d.name);
+    const tf = path.join(dirPath, '.system_generated', 'logs', 'transcript.jsonl');
     try {
+      // Stat transcript.jsonl directly (1 syscall) — NTFS does not update parent dir mtime on nested appends
       const st = fs.statSync(tf);
-      if (st.size < 20) continue;
-      items.push({ id: d.name, mtimeMs: st.mtimeMs, transcriptPath: tf });
+      if (st.size < 20 || st.mtimeMs < cutoffMs) continue;
+      items.push({ id: d.name, mtimeMs: st.mtimeMs, size: st.size, stat: st, transcriptPath: tf });
     } catch {
-      // skip
+      // skip missing transcript
     }
   }
   items.sort((a, b) => b.mtimeMs - a.mtimeMs);
@@ -85,28 +192,76 @@ function listRecentConversations(limit = 15) {
     shortId: it.id.slice(0, 8),
     mtimeMs: it.mtimeMs,
     title: extractChatTitle(it.transcriptPath, it.id),
+    hasSubagents: hasSubagentCalls(it.transcriptPath, it.stat),
   }));
 }
 
 function getTodayData() {
-  if (!fs.existsSync(BRAIN_DIR)) {
-    return { date: getMoscowDateStr(), count: 0, topChats: [], totalCost: 0, totalSteps: 0, totalTokens: 0, totalSavings: 0, avgScore: 0 };
-  }
   const pricing = loadPricingSafe();
+  const quotaLimits = {
+    window5h: Number(pricing?.quotaLimits?.window5h || 150),
+    window7d: Number(pricing?.quotaLimits?.window7d || 1000),
+  };
+
+  if (!fs.existsSync(BRAIN_DIR)) {
+    return {
+      date: getMoscowDateStr(),
+      count: 0,
+      topChats: [],
+      totalCost: 0,
+      totalSteps: 0,
+      totalTokens: 0,
+      totalSavings: 0,
+      avgScore: 0,
+      quotaLimits,
+      limits: {
+        window5h: { totalQuota: 0, totalCost: 0, totalSteps: 0, totalTokens: 0, byModel: [] },
+        window7d: { totalQuota: 0, totalCost: 0, totalSteps: 0, totalTokens: 0, byModel: [] },
+      },
+    };
+  }
+
+  const nowMs = Date.now();
+  const cutoff5h = nowMs - 5 * 3600 * 1000;
+  const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
   const todayStr = getMoscowDateStr();
   const chats = [];
 
+  const map5h = new Map();
+  const map7d = new Map();
+
+  function addModelQuota(map, baseModel, step) {
+    const prev = map.get(baseModel) || {
+      model: baseModel,
+      quotaUnits: 0,
+      cost: 0,
+      steps: 0,
+      tokens: 0,
+    };
+    prev.quotaUnits += Number(step.stepQuota || 0);
+    prev.cost += Number(step.stepCost || 0);
+    prev.steps += 1;
+    prev.tokens += Number(step.inp || 0) + Number(step.cache || 0) + Number(step.out || 0);
+    map.set(baseModel, prev);
+  }
+
   for (const d of fs.readdirSync(BRAIN_DIR, { withFileTypes: true })) {
     if (!d.isDirectory()) continue;
-    const tf = path.join(BRAIN_DIR, d.name, '.system_generated', 'logs', 'transcript.jsonl');
-    if (!fs.existsSync(tf)) continue;
+    const dirPath = path.join(BRAIN_DIR, d.name);
+    const tf = path.join(dirPath, '.system_generated', 'logs', 'transcript.jsonl');
     try {
+      // Stat transcript.jsonl directly so resumed conversations in older brain/ dirs are never skipped
       const st = fs.statSync(tf);
-      if (getMoscowDateStr(st.mtime) !== todayStr) continue;
+      const isToday = getMoscowDateStr(st.mtime) === todayStr;
+      const isWithin7d = st.mtimeMs >= cutoff7d;
+      if (!isToday && !isWithin7d) continue;
+
       const noRecurse = new Set();
       for (let i = 0; i < 16; i += 1) noRecurse.add(`skip-${i}`);
       const stats = analyzeConversation(d.name, tf, pricing, noRecurse);
-      if (stats && stats.plannerSteps > 0) {
+      if (!stats || stats.plannerSteps === 0) continue;
+
+      if (isToday) {
         chats.push({
           id: d.name,
           shortId: d.name.slice(0, 8),
@@ -121,9 +276,33 @@ function getTodayData() {
           tokens: stats.totalInp + stats.totalCache + stats.totalOut,
         });
       }
+
+      if (isWithin7d && Array.isArray(stats.timeline)) {
+        for (const p of stats.timeline) {
+          const stepMs = p.ts ? Date.parse(p.ts) : NaN;
+          const effMs = Number.isFinite(stepMs) ? stepMs : st.mtimeMs;
+          if (effMs < cutoff7d) continue;
+          const baseModel = p.baseModel || getBaseModelName(p.model);
+          addModelQuota(map7d, baseModel, p);
+          if (effMs >= cutoff5h) {
+            addModelQuota(map5h, baseModel, p);
+          }
+        }
+      }
     } catch {
       // skip
     }
+  }
+
+  function finalizeWindow(map) {
+    const byModel = [...map.values()].sort((a, b) => b.quotaUnits - a.quotaUnits);
+    return {
+      totalQuota: byModel.reduce((s, m) => s + m.quotaUnits, 0),
+      totalCost: byModel.reduce((s, m) => s + m.cost, 0),
+      totalSteps: byModel.reduce((s, m) => s + m.steps, 0),
+      totalTokens: byModel.reduce((s, m) => s + m.tokens, 0),
+      byModel,
+    };
   }
 
   chats.sort((a, b) => b.cost - a.cost);
@@ -142,6 +321,11 @@ function getTodayData() {
     totalSavings,
     avgScore,
     topChats: chats.slice(0, 8),
+    quotaLimits,
+    limits: {
+      window5h: finalizeWindow(map5h),
+      window7d: finalizeWindow(map7d),
+    },
   };
 }
 
@@ -212,13 +396,19 @@ const server = http.createServer((req, res) => {
       activeTitle: meta?.title || (targetId ? targetId.slice(0, 8) : 'Нет активных чатов'),
       recent,
       stats,
+      theme: readAntigravityTheme(),
       updatedAt: new Date().toISOString(),
     });
     return;
   }
 
   if (pathname === '/api/today') {
-    sendJson(res, getTodayData());
+    sendJson(res, { ...getTodayData(), theme: readAntigravityTheme() });
+    return;
+  }
+
+  if (pathname === '/api/theme') {
+    sendJson(res, readAntigravityTheme());
     return;
   }
 
