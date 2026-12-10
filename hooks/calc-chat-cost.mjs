@@ -14,9 +14,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PRICING_FILE = path.join(__dirname, 'model-pricing.json');
 const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
 
-const YELLOW_WINDOW = 80_000;
-const RED_WINDOW = 140_000;
+const YELLOW_WINDOW = 70_000;
+const RED_WINDOW = 110_000;
 const START_BASELINE_WINDOW = 22_000;
+
+const VERIFY_CMD_RE = /\b(npm\s+(test|run\s+(test|lint|typecheck|check|build|smoke))|npx\s+(vitest|jest|tsc|eslint)|node\s+--test|node\s+--check|vitest|jest|pytest|tsc\b)/i;
+const COMMIT_CMD_RE = /\bgit\s+commit\b/i;
 
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
@@ -43,20 +46,49 @@ function loadPricing() {
 
 function getModelSpec(pricing, modelId) {
   if (modelId && pricing.models?.[modelId]) {
-    return pricing.models[modelId];
+    return { ...pricing.models[modelId], isFallback: false, rawModelId: modelId };
   }
   const id = String(modelId || '').toLowerCase();
-  if (id.includes('opus')) return pricing.models['claude-opus-5-5-low'] || pricing.defaultModel;
-  if (id.includes('sonnet')) return pricing.models['claude-sonnet-5-5-low'] || pricing.defaultModel;
-  if (id.includes('xhigh')) return pricing.models['gemini-4-hydrogen-tiered-xhigh'] || pricing.defaultModel;
-  if (id.includes('high')) return pricing.models['gemini-4-hydrogen-tiered-high'] || pricing.defaultModel;
-  if (id.includes('hydrogen')) return pricing.models['gemini-4-hydrogen-medium'] || pricing.defaultModel;
-  if (id.includes('neon')) return pricing.models['gemini-4-neon-medium'] || pricing.defaultModel;
-  if (id.includes('flash')) return pricing.models['gemini-3.8-flash-medium'] || pricing.defaultModel;
+  const level = id.includes('xhigh')
+    ? 'xhigh'
+    : id.includes('high')
+      ? 'high'
+      : id.includes('low')
+        ? 'low'
+        : 'medium';
+
+  let matched = null;
+  if (id.includes('opus')) matched = pricing.models['claude-opus-5-5-low'];
+  else if (id.includes('sonnet')) matched = pricing.models['claude-sonnet-5-5-low'];
+  else if (id.includes('carbon')) matched = pricing.models[`gemini-4-carbon-${level}`] || pricing.models['gemini-4-carbon-medium'];
+  else if (id.includes('argon')) matched = pricing.models[`gemini-4-argon-${level}`] || pricing.models['gemini-4-argon-medium'];
+  else if (id.includes('neon')) matched = pricing.models[`gemini-4-neon-${level}`] || pricing.models['gemini-4-neon-medium'];
+  else if (id.includes('hydrogen')) {
+    matched =
+      pricing.models[`gemini-4-hydrogen-${level}`] ||
+      pricing.models[`gemini-4-hydrogen-tiered-${level}`] ||
+      pricing.models['gemini-4-hydrogen-medium'];
+  } else if (id.includes('flash')) {
+    matched = pricing.models['gemini-3.8-flash-medium'];
+  }
+
+  if (matched) {
+    return { ...matched, isFallback: true, fallbackKind: 'heuristic', rawModelId: modelId };
+  }
   return {
     ...pricing.defaultModel,
     label: modelId || pricing.defaultModel.label,
+    isFallback: true,
+    fallbackKind: 'default',
+    rawModelId: modelId,
   };
+}
+
+export function getBaseModelName(label) {
+  return String(label || 'Unknown')
+    .replace(/\s*\((?:low|med|medium|high|xhigh|minimal|max)\)\s*/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function calcStepCost(spec, tieredThreshold, inp, cache, out) {
@@ -82,17 +114,29 @@ function fmtUsd(n) {
   return `$${n.toFixed(2)}`;
 }
 
+function countTextLines(str) {
+  if (!str || typeof str !== 'string') return 0;
+  return str.split(/\r?\n/).length;
+}
+
 function resolveTranscript(convId, explicitPath = '') {
   if (explicitPath && fs.existsSync(explicitPath)) return explicitPath;
   if (!convId || convId === 'unknown') return '';
-  const candidate = path.join(BRAIN_DIR, convId, '.system_generated', 'logs', 'transcript.jsonl');
+  const logsDir = path.join(BRAIN_DIR, convId, '.system_generated', 'logs');
+  const fullCandidate = path.join(logsDir, 'transcript_full.jsonl');
+  if (fs.existsSync(fullCandidate)) {
+    try {
+      if (fs.statSync(fullCandidate).size < 25 * 1024 * 1024) return fullCandidate;
+    } catch { /* fallback to compact */ }
+  }
+  const candidate = path.join(logsDir, 'transcript.jsonl');
   return fs.existsSync(candidate) ? candidate : '';
 }
 
 /**
  * Analyzes a conversation transcript (+ discovered child subagent transcripts up to depth 1).
  */
-export function analyzeConversation(convId, explicitTranscriptPath = '', pricing = loadPricing(), visited = new Set()) {
+export function analyzeConversation(convId, explicitTranscriptPath = '', pricing = loadPricing(), visited = new Set(), depth = 0) {
   if (visited.has(convId)) return null;
   visited.add(convId);
 
@@ -108,11 +152,15 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   const editedFiles = new Set();
   const fileEditCounts = new Map();
   const subagentIds = new Set();
+  const subagentMeta = new Map();
+  const pendingSubagentCalls = [];
+  const unpricedModels = new Set();
 
   let plannerSteps = 0;
   let userTurns = 0;
   let modelSwitches = 0;
   let prevModel = '';
+  let grossLinesAdded = 0;
 
   let totalInp = 0;
   let totalCache = 0;
@@ -129,9 +177,13 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   let commandsRun = 0;
   let substantialReplies = 0;
   let subagentCallsPending = 0;
+  let firstEditStep = 0;
+  let greenChecks = 0;
+  let gitCommits = 0;
 
   let prevWin = 0;
   let pendingToolKinds = [];
+  let pendingCmdKinds = [];
   let pendingWeights = { code: 0, docs: 0, terminal: 0, user: 0 };
 
   function classifyToolCall(tc) {
@@ -204,17 +256,19 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       const out = rawOut + explicitThink;
       const win = inp + cache;
 
-      // Separate visible answer/tool_calls from reasoning (thinking) tokens
+      // Separate visible answer (text vs tool_calls) from reasoning (thinking) tokens
       let outThink = 0;
       let outAnswer = out;
+      const textChars = typeof obj.content === 'string' ? obj.content.length : 0;
+      const toolsChars =
+        Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0 ? JSON.stringify(obj.tool_calls).length : 0;
+
       if (explicitThink > 0) {
         outThink = explicitThink;
         outAnswer = rawOut;
       } else if (out > 0) {
         const thinkChars = typeof obj.thinking === 'string' ? obj.thinking.length : 0;
-        const ansChars =
-          (typeof obj.content === 'string' ? obj.content.length : 0) +
-          (Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0 ? JSON.stringify(obj.tool_calls).length : 0);
+        const ansChars = textChars + toolsChars;
         const estAns = Math.round(ansChars / 3.2);
         const estThink = Math.round(thinkChars / 3.2);
         const residual = Math.max(0, out - estAns);
@@ -228,6 +282,13 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
           outThink = Math.min(out, residual);
         }
         outAnswer = Math.max(0, out - outThink);
+      }
+
+      let outText = outAnswer;
+      let outTools = 0;
+      if (outAnswer > 0 && textChars + toolsChars > 0) {
+        outTools = Math.round(outAnswer * (toolsChars / (textChars + toolsChars)));
+        outText = Math.max(0, outAnswer - outTools);
       }
 
       if (plannerSteps === 1 && win > 0) startWindow = win;
@@ -280,6 +341,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       if (win > 0) prevWin = win;
       pendingWeights = { code: 0, docs: 0, terminal: 0, user: 0 };
       pendingToolKinds = [];
+      pendingCmdKinds = [];
 
       totalInp += inp;
       totalCache += cache;
@@ -287,12 +349,18 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       stepTokens.push({ modelId, inp, cache, out, win });
 
       const spec = getModelSpec(pricing, modelId);
+      if (spec.isFallback && modelId && modelId !== 'unknown') {
+        unpricedModels.add(modelId);
+      }
       const stepCost = calcStepCost(spec, pricing.tieredThreshold || 200_000, inp, cache, out);
+      const stepQuota = stepCost * (spec.quotaWeight || 1.0);
+      const baseModel = getBaseModelName(spec.label);
       const prevCumCost = timeline.length > 0 ? timeline[timeline.length - 1].cumCost : 0;
       timeline.push({
         idx: plannerSteps,
         ts: obj.created_at || '',
         model: spec.label,
+        baseModel,
         win,
         inp,
         inpCacheRebuild,
@@ -303,8 +371,11 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
         cache,
         out,
         outAnswer,
+        outText,
+        outTools,
         outThink,
         stepCost,
+        stepQuota,
         cumCost: prevCumCost + stepCost,
         switched: switchedHere,
         compacted: compactedHere,
@@ -312,6 +383,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       const prevAgg = byModel.get(modelId) || {
         modelId,
         label: spec.label,
+        baseModel,
         quotaLabel: spec.quotaLabel,
         quotaWeight: spec.quotaWeight,
         steps: 0,
@@ -319,12 +391,14 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
         cache: 0,
         out: 0,
         cost: 0,
+        quotaUnits: 0,
       };
       prevAgg.steps += 1;
       prevAgg.inp += inp;
       prevAgg.cache += cache;
       prevAgg.out += out;
       prevAgg.cost += stepCost;
+      prevAgg.quotaUnits += stepQuota;
       byModel.set(modelId, prevAgg);
 
       if (typeof obj.content === 'string' && obj.content.trim().length >= 220) {
@@ -338,18 +412,60 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
           const args = tc?.args || {};
           if (name === 'edit_file' || name === 'write_file') {
             const p = String(args.Path || '').replace(/^"+|"+$/g, '');
-            if (p && !p.includes('\\scratch\\inspect-')) {
+            const isArtifact = Boolean(args.ArtifactMetadata) || p.includes('\\brain\\') || p.includes('/brain/');
+            if (p && !p.includes('\\scratch\\inspect-') && !isArtifact) {
+              if (!firstEditStep) firstEditStep = plannerSteps;
               editedFiles.add(p);
               fileEditCounts.set(p, (fileEditCounts.get(p) || 0) + 1);
+              if (name === 'write_file') {
+                grossLinesAdded += countTextLines(args.Content || args.content);
+              } else if (Array.isArray(args.Edits)) {
+                for (const ed of args.Edits) grossLinesAdded += countTextLines(ed?.Replacement);
+              } else {
+                grossLinesAdded += countTextLines(args.Replacement);
+              }
             }
+            pendingCmdKinds.push(null);
+          } else if (name === 'call_mcp_tool') {
+            const srv = String(args.ServerName || '').toLowerCase();
+            const mt = String(args.ToolName || '').toLowerCase();
+            if (srv === 'serena' && /^(replace_|insert_|rename_symbol)/i.test(mt)) {
+              const rel = String(args.Arguments?.relative_path || '').trim();
+              if (rel) {
+                if (!firstEditStep) firstEditStep = plannerSteps;
+                editedFiles.add(rel);
+                fileEditCounts.set(rel, (fileEditCounts.get(rel) || 0) + 1);
+                grossLinesAdded += countTextLines(args.Arguments?.body || args.Arguments?.repl || args.Arguments?.replacement);
+              }
+            }
+            pendingCmdKinds.push(null);
           } else if (name === 'run_command') {
             commandsRun += 1;
-          } else if (name === 'invoke_subagent') {
+            const cmdLine = String(args.CommandLine || args.commandLine || '');
+            if (COMMIT_CMD_RE.test(cmdLine)) {
+              pendingCmdKinds.push('commit');
+            } else if (VERIFY_CMD_RE.test(cmdLine)) {
+              pendingCmdKinds.push('verify');
+            } else {
+              pendingCmdKinds.push('other');
+            }
+          } else if (name === 'invoke_subagent' || name === 'swarm' || name === 'run_workflow') {
             subagentCallsPending += 1;
+            if (name === 'invoke_subagent') {
+              pendingSubagentCalls.push({
+                role: String(args.Role || args.TypeName || 'subagent'),
+                requestedModel: String(args.Model || 'inherit'),
+                typeName: String(args.TypeName || ''),
+              });
+            }
+            pendingCmdKinds.push(null);
           } else if (name === 'send_message' && args.Recipient) {
             const rec = String(args.Recipient).replace(/^"+|"+$/g, '');
             if (UUID_RE.test(rec) && rec !== convId) subagentIds.add(rec);
             UUID_RE.lastIndex = 0;
+            pendingCmdKinds.push(null);
+          } else {
+            pendingCmdKinds.push(null);
           }
         }
       }
@@ -361,24 +477,42 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       const errText = String(obj.error || '');
 
       const kind = pendingToolKinds.length > 0 ? pendingToolKinds.shift() : 'docs';
+      const cmdKind = pendingCmdKinds.length > 0 ? pendingCmdKinds.shift() : null;
       const weight = Math.max(80, content.length + errText.length);
       pendingWeights[kind] = (pendingWeights[kind] || 0) + weight;
 
       if (subagentCallsPending > 0) {
         const matches = content.match(UUID_RE) || [];
+        const meta = pendingSubagentCalls.length > 0 ? pendingSubagentCalls.shift() : null;
         for (const m of matches) {
           if (m !== convId && fs.existsSync(path.join(BRAIN_DIR, m))) {
             subagentIds.add(m);
+            if (meta && !subagentMeta.has(m)) subagentMeta.set(m, meta);
           }
         }
         subagentCallsPending = Math.max(0, subagentCallsPending - 1);
       }
 
-      if (obj.status === 'ERROR' || obj.type === 'ERROR_MESSAGE') {
-        errorSteps += 1;
-        if (errText.includes('hook') || content.includes('anti-bloat-guard') || content.includes('thrashing-watchdog')) {
+      const isError = obj.status === 'ERROR' || obj.type === 'ERROR_MESSAGE';
+      if (isError) {
+        const isHookBlock =
+          errText.includes('hook') ||
+          content.includes('anti-bloat-guard') ||
+          content.includes('thrashing-watchdog') ||
+          content.includes('prod-safety-gate') ||
+          content.includes('sql-schema-guard') ||
+          content.includes('test-runner-guard');
+        if (isHookBlock) {
           hookBlocks += 1;
+        } else {
+          errorSteps += 1;
         }
+      } else if (cmdKind === 'verify') {
+        const failedCmd = /exited with code [1-9]\d*\b/i.test(content);
+        if (!failedCmd) greenChecks += 1;
+      } else if (cmdKind === 'commit') {
+        const failedCmd = /exited with code [1-9]\d*\b/i.test(content);
+        if (!failedCmd) gitCommits += 1;
       }
 
       const isRealToolTruncation =
@@ -391,21 +525,87 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     }
   }
 
-  // Analyze child subagents (depth 1)
+  // Analyze child subagents (up to depth 3)
   const subagents = [];
-  for (const subId of subagentIds) {
-    if (visited.size > 15) break;
-    const subStats = analyzeConversation(subId, '', pricing, visited);
-    if (subStats && subStats.plannerSteps > 0) {
-      subagents.push(subStats);
+  const routingMap = [];
+  if (depth < 3) {
+    for (const subId of subagentIds) {
+      if (visited.size > 30) break;
+      const subStats = analyzeConversation(subId, '', pricing, visited, depth + 1);
+      if (subStats && subStats.plannerSteps > 0) {
+        const meta = subagentMeta.get(subId);
+        if (meta) {
+          subStats.requestedModel = meta.requestedModel;
+          subStats.role = meta.role;
+          subStats.typeName = meta.typeName;
+        }
+        for (const u of (subStats.unpricedModels || [])) unpricedModels.add(u);
+        for (const bm of (subStats.byModel || [])) {
+          routingMap.push({
+            convId: subId,
+            role: meta?.role || 'subagent',
+            requestedModel: meta?.requestedModel || 'unknown',
+            actualModelId: bm.modelId,
+            actualLabel: bm.label,
+          });
+        }
+        for (const rm of (subStats.routingMap || [])) routingMap.push(rm);
+        subagents.push(subStats);
+      }
     }
   }
 
-  const subCost = subagents.reduce((s, a) => s + a.ownCost, 0);
-  const subInp = subagents.reduce((s, a) => s + a.totalInp, 0);
-  const subCache = subagents.reduce((s, a) => s + a.totalCache, 0);
-  const subOut = subagents.reduce((s, a) => s + a.totalOut, 0);
-  const subSteps = subagents.reduce((s, a) => s + a.plannerSteps, 0);
+  const subCost = subagents.reduce((s, a) => s + a.grandCost, 0);
+  const subInp = subagents.reduce((s, a) => s + a.grandInp, 0);
+  const subCache = subagents.reduce((s, a) => s + a.grandCache, 0);
+  const subOut = subagents.reduce((s, a) => s + a.grandOut, 0);
+  const subSteps = subagents.reduce((s, a) => s + a.grandSteps, 0);
+
+  // Aggregate background models across all subagents (recursively)
+  const subByModelMap = new Map();
+  const bgTimeline = [];
+  function mergeSubModel(m) {
+    const key = m.modelId || m.label;
+    const prev = subByModelMap.get(key) || {
+      modelId: m.modelId,
+      label: m.label,
+      baseModel: m.baseModel || getBaseModelName(m.label),
+      quotaLabel: m.quotaLabel,
+      quotaWeight: m.quotaWeight,
+      steps: 0,
+      inp: 0,
+      cache: 0,
+      out: 0,
+      cost: 0,
+      quotaUnits: 0,
+    };
+    prev.steps += m.steps || 0;
+    prev.inp += m.inp || 0;
+    prev.cache += m.cache || 0;
+    prev.out += m.out || 0;
+    prev.cost += m.cost || 0;
+    prev.quotaUnits += m.quotaUnits || 0;
+    subByModelMap.set(key, prev);
+  }
+  for (const a of subagents) {
+    for (const m of (a.byModel || [])) mergeSubModel(m);
+    for (const m of (a.subByModel || [])) mergeSubModel(m);
+    for (const p of (a.timeline || [])) {
+      bgTimeline.push({
+        ts: p.ts || '',
+        model: p.model,
+        baseModel: p.baseModel,
+        convId: a.convId,
+        stepCost: p.stepCost || 0,
+        inp: p.inp || 0,
+        cache: p.cache || 0,
+        out: p.out || 0,
+      });
+    }
+    for (const p of (a.bgTimeline || [])) bgTimeline.push(p);
+  }
+  bgTimeline.sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0));
+  const subByModel = [...subByModelMap.values()].sort((a, b) => b.cost - a.cost);
 
   const ownCost = [...byModel.values()].reduce((s, m) => s + m.cost, 0);
   const grandCost = ownCost + subCost;
@@ -434,7 +634,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   let flagshipRoutineSteps = 0;
   for (const st of stepTokens) {
     const sp = getModelSpec(pricing, st.modelId);
-    if (sp.tier === 'flagship' && st.win >= 80_000) {
+    if (sp.tier === 'flagship' && st.win >= YELLOW_WINDOW) {
       flagshipRoutineSteps += 1;
     }
   }
@@ -449,29 +649,44 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   // 1. Bloat Penalty (0..35): truncated tool outputs + huge uncached token spikes (>14K fresh tokens in 1 step)
   const pBloat = Math.min(35, truncatedToolOutputs * 4 + largeSpikeSteps * 5);
 
-  // 2. Thrash Penalty (0..25): tool errors, hook blocks, repeated edits on the same file
-  const pThrash = Math.min(25, errorSteps * 4 + repeatedFileEdits * 3);
+  // 2. Thrash Penalty (0..25): real tool errors (4 pts), hook blocks separately (1 pt), repeated edits (3 pts)
+  const pThrash = Math.min(25, errorSteps * 4 + hookBlocks * 1 + repeatedFileEdits * 3);
 
-  // 3. Window Tax Penalty (0..20): average context window bloat
+  // 3. Window Tax Penalty (0..20): average context window bloat (aligned with 70K/110K thresholds)
   const avgWindow = plannerSteps > 0 ? windowSum / plannerSteps : 0;
   const pWindow = avgWindow <= 35_000
     ? 0
-    : Math.min(20, Math.round(((avgWindow - 35_000) / 105_000) * 20));
+    : Math.min(20, Math.round(((avgWindow - 35_000) / (RED_WINDOW - 35_000)) * 20));
 
   // 4. Output / Idle Ratio Penalty (0..20)
+  // Do not penalize deep research before the first edit in surgical chats (1-2 edited files)
   const isCodingMode = editedFiles.size > 0;
+  const preEditSteps = firstEditStep > 1 ? firstEditStep - 1 : 0;
+  const surgicalResearchCredit =
+    isCodingMode && editedFiles.size <= 2 && preEditSteps > 0 ? Math.min(preEditSteps, 10) : 0;
+  const effectiveSteps = Math.max(1, plannerSteps - surgicalResearchCredit);
   const usefulUnits = isCodingMode
     ? editedFiles.size + substantialReplies * 0.4
     : Math.max(1, substantialReplies + userTurns * 0.5);
-  const stepsPerUnit = plannerSteps / Math.max(1, usefulUnits);
+  const stepsPerUnit = effectiveSteps / Math.max(1, usefulUnits);
   const pIdle = stepsPerUnit <= 4.5
     ? 0
     : Math.min(20, Math.round((stepsPerUnit - 4.5) * 2.5));
 
+  // 5. Quality Counter-Metric (-4..+5): rewards verified coding (green checks / commit), penalizes unverified multi-file edits
+  let qualityBonus = 0;
+  if (isCodingMode) {
+    if (greenChecks > 0 || gitCommits > 0) {
+      qualityBonus = Math.min(5, (greenChecks > 0 ? 3 : 0) + (gitCommits > 0 ? 2 : 0));
+    } else if (editedFiles.size >= 2 && plannerSteps >= 5) {
+      qualityBonus = -4;
+    }
+  }
+
   // Bonus (+0..5) for smart model routing savings
   const routingBonus = routingSavingsUsd >= 0.05 ? Math.min(5, Math.round((routingSavingsUsd / Math.max(0.01, counterfactualMaxCost)) * 8)) : 0;
 
-  const score = Math.max(0, Math.min(100, Math.round(100 - pBloat - pThrash - pWindow - pIdle + routingBonus)));
+  const score = Math.max(0, Math.min(100, Math.round(100 - pBloat - pThrash - pWindow - pIdle + routingBonus + qualityBonus)));
 
   const grade =
     score >= 92 ? 'S' :
@@ -495,6 +710,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     userTurns,
     modelSwitches,
     byModel: [...byModel.values()].sort((a, b) => b.cost - a.cost),
+    subByModel,
     subagents,
     totalInp,
     totalCache,
@@ -514,6 +730,13 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     cacheHitRate,
     isCodingMode,
     editedFilesCount: editedFiles.size,
+    grossLinesAdded,
+    costPer1kLoc: grossLinesAdded > 0 ? Number(((grandCost / grossLinesAdded) * 1000).toFixed(2)) : null,
+    unpricedModels: [...unpricedModels],
+    routingMap,
+    preEditSteps,
+    greenChecks,
+    gitCommits,
     commandsRun,
     substantialReplies,
     truncatedToolOutputs,
@@ -525,10 +748,11 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     routingSavingsUsd,
     counterfactualMaxCost,
     maxSpecLabel: maxSpec?.label || '',
-    penalties: { pBloat, pThrash, pWindow, pIdle, routingBonus },
+    penalties: { pBloat, pThrash, pWindow, pIdle, routingBonus, qualityBonus },
     score,
     grade,
     timeline,
+    bgTimeline,
   };
 }
 
@@ -545,8 +769,10 @@ export function formatChatCard(stats) {
     : `Research / Q&A (${stats.substantialReplies} отв.)`;
 
   const lines = [];
+  const redK = Math.round(RED_WINDOW / 1000);
+  const yellowK = Math.round(YELLOW_WINDOW / 1000);
   lines.push(`> ### 💰 Чек беседы: \`${fmtUsd(stats.grandCost)}\` (API-экв.) • КПД: **${stats.score} / 100 (${stats.grade})**`);
-  lines.push(`> \`${winIcon} Окно: ${fmtTokens(stats.currentWindow)} / 140K (${winPct}%)\` • \`${taxIcon} Налог на контекст: ${stats.stepMultiplier}x\` • \`Кэш: ${stats.cacheHitRate}%\` • \`Режим: ${modeLabel}\``);
+  lines.push(`> \`${winIcon} Окно: ${fmtTokens(stats.currentWindow)} / ${redK}K (${winPct}%)\` • \`${taxIcon} Налог на контекст: ${stats.stepMultiplier}x\` • \`Кэш: ${stats.cacheHitRate}%\` • \`Режим: ${modeLabel}\``);
   lines.push('>');
   lines.push('> | Модель / Агент | Шагов LLM | Свежий вход | Чтение кэша | Выход | Стоимость | Вес лимита |');
   lines.push('> | :--- | :---: | :---: | :---: | :---: | :---: | :--- |');
@@ -558,7 +784,18 @@ export function formatChatCard(stats) {
     );
   }
 
-  if (stats.subagents.length > 0) {
+  if (stats.subByModel && stats.subByModel.length > 0) {
+    for (const sm of stats.subByModel) {
+      const subShare = stats.grandCost > 0 ? Math.round((sm.cost / stats.grandCost) * 100) : 0;
+      const routeEntry = (stats.routingMap || []).find(
+        (r) => r.actualModelId === sm.modelId && r.requestedModel && r.requestedModel !== 'unknown' && r.requestedModel !== sm.modelId,
+      );
+      const routeNote = routeEntry ? ` · *запрос \`${routeEntry.requestedModel}\`*` : '';
+      lines.push(
+        `> | ↳ Сабагент: **${sm.label}** (\`${sm.modelId}\`${routeNote}) | ${sm.steps} | \`${fmtTokens(sm.inp)}\` | \`${fmtTokens(sm.cache)}\` | \`${fmtTokens(sm.out)}\` | **\`${fmtUsd(sm.cost)}\`** | ${sm.quotaLabel || '🟢 Дочерний'} (${subShare}%) |`,
+      );
+    }
+  } else if (stats.subagents.length > 0) {
     const subShare = stats.grandCost > 0 ? Math.round((stats.subCost / stats.grandCost) * 100) : 0;
     const subInp = stats.subagents.reduce((s, a) => s + a.totalInp, 0);
     const subCache = stats.subagents.reduce((s, a) => s + a.totalCache, 0);
@@ -587,8 +824,16 @@ export function formatChatCard(stats) {
 
   if (stats.isCodingMode) {
     const perFile = stats.grandCost / Math.max(1, stats.editedFilesCount);
+    const locTag =
+      stats.grossLinesAdded > 0
+        ? `, строк: **+${stats.grossLinesAdded}** (\`${fmtUsd(stats.costPer1kLoc)} / 1K\` строк)`
+        : '';
+    const qaTag =
+      stats.greenChecks > 0 || stats.gitCommits > 0
+        ? `, проверок: **${stats.greenChecks}**, коммитов: **${stats.gitCommits}**`
+        : '';
     lines.push(
-      `> - **Полезная работа:** изменено файлов: **${stats.editedFilesCount}**, команд: **${stats.commandsRun}** → **\`${fmtUsd(perFile)}\` за файл**.`,
+      `> - **Полезная работа:** изменено файлов: **${stats.editedFilesCount}**${locTag}, команд: **${stats.commandsRun}**${qaTag} → **\`${fmtUsd(perFile)}\` за файл**.`,
     );
   } else {
     const perReply = stats.grandCost / Math.max(1, stats.substantialReplies || stats.userTurns || 1);
@@ -611,18 +856,21 @@ export function formatChatCard(stats) {
   // Actionable tip
   let tip = 'Чистый темп: кэш работает эффективно, смена чата не требуется.';
   if (stats.currentWindow >= RED_WINDOW) {
-    tip = 'Красная зона (>140K)! Сохрани итог в файл и открой **новый чат** (или нажми `/compact`) — сейчас каждый вопрос в 5–6 раз дороже нормы.';
+    tip = `Красная зона (>${redK}K)! Сохрани итог в файл и открой **новый чат** (или нажми \`/compact\`) — сейчас каждый вопрос в 5–6 раз дороже нормы.`;
   } else if (stats.currentWindow >= YELLOW_WINDOW) {
-    tip = 'Жёлтая зона (>80K): перед следующей подзадачей выгодно нажать `/compact`.';
+    tip = `Жёлтая зона (>${yellowK}K): перед следующей подзадачей выгодно нажать \`/compact\`.`;
   } else if (stats.flagshipRoutineSteps >= 4) {
-    tip = 'Флагманская модель сделала 4+ шагов на большом окне — для рутинных правок выгодно переключить на Carbon / Neon.';
+    tip = 'Флагманская модель сделала 4+ шагов на большом окне — для рутинных правок выгодно переключить на Hydrogen / Flash.';
   } else if (stats.truncatedToolOutputs >= 2 || stats.largeSpikeSteps >= 1) {
     tip = 'Основная просадка КПД — чтение крупных файлов/выводов без фильтра (`>14K` свежих токенов за шаг).';
-  } else if (stats.currentWindow >= 65_000) {
+  } else if (stats.currentWindow >= YELLOW_WINDOW - 15_000) {
     const left = Math.round((YELLOW_WINDOW - stats.currentWindow) / 1000);
-    tip = `До жёлтого порога (80K) осталось ~${left}K токенов — при смене темы используй \`/compact\`.`;
+    tip = `До жёлтого порога (${yellowK}K) осталось ~${left}K токенов — при смене темы используй \`/compact\`.`;
   }
   lines.push(`> - **💡 Совет:** ${tip}`);
+  if (stats.unpricedModels && stats.unpricedModels.length > 0) {
+    lines.push(`> - **⚠️ Нетарифицированные модели (посчитаны по fallback):** \`${stats.unpricedModels.join('`, `')}\``);
+  }
 
   return lines.join('\n');
 }
@@ -652,10 +900,7 @@ export function formatTodaySummary(pricing = loadPricing()) {
     const stat = fs.statSync(tf);
     if (getMoscowDateStr(stat.mtime) !== todayStr) continue;
 
-    // Skip subagent-only conversations by checking only top-level or counting each brain dir once without recursion
-    const s = analyzeConversation(d.name, tf, pricing, new Set(['__no_recurse__']));
-    // Wait: passing new Set() without d.name lets it analyze d.name; to avoid double-counting subagents across today's dirs,
-    // we pass a custom flag or compute ownCost only.
+    // Count each brain dir once without recursing into subagents (they have their own brain folders)
     const single = analyzeSingleNoSubagents(d.name, tf, pricing);
     if (single && single.plannerSteps > 0) {
       todayChats.push(single);
@@ -707,6 +952,15 @@ const isDirectRun =
 
 if (isDirectRun) {
   const args = process.argv.slice(2);
+  if (args.includes('--sync-pricing')) {
+    const { syncPricingFromOpenRouter } = await import('./sync-pricing.mjs');
+    const keepTiered = args.includes('--keep-tiered');
+    const r = await syncPricingFromOpenRouter({ keepTiered });
+    console.log(`Synced ${r.updated.length} models from OpenRouter (${r.syncedAt})`);
+    if (!args.includes('--conv') && !args.includes('--today')) {
+      process.exit(0);
+    }
+  }
   const isCliFlag = args.includes('--cli') || args.includes('--today') || args.includes('--conv') || args.includes('--json');
 
   if (isCliFlag) {
@@ -742,7 +996,7 @@ if (isDirectRun) {
     }
     const input = JSON.parse(raw);
     const invocationNum = Number(input?.invocationNum || 0);
-    if (invocationNum !== 1) {
+    if (invocationNum > 1) {
       process.stdout.write('{}');
       process.exit(0);
     }
@@ -768,16 +1022,13 @@ if (isDirectRun) {
       ? formatTodaySummary(pricing)
       : formatChatCard(analyzeConversation(convId, input?.transcriptPath || '', pricing));
 
-    // Render card in user_markdown and terminate BEFORE calling the LLM (0 tokens spent!)
+    // Render card via errorMessage (no metadata map — avoids Antigravity ScrubInternalFields panic) and terminate BEFORE calling the LLM (0 tokens spent!)
     process.stdout.write(
       JSON.stringify({
         injectSteps: [
           {
-            systemMessage: {
-              systemMessage: '',
-              metadata: {
-                user_markdown: `${card}\n>\n> *(⚡ Мгновенный расчёт перехватчиком — потрачено **0 токенов** модели. Для живого разбора с советами напиши \`/цена разбери\`)*`,
-              },
+            errorMessage: {
+              userMessage: `${card}\n\n(⚡ BurnCap — мгновенный расчёт перехватчиком: потрачено 0 токенов модели. Для живого разбора с советами напиши /цена разбери)`,
             },
           },
         ],
