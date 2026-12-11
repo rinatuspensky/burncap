@@ -790,6 +790,25 @@
     .clickable-row:hover { background: rgba(255, 255, 255, 0.04); }
     .hidden { display: none; }
     .muted { color: var(--muted); }
+    .tab-icon { padding: 5px 8px; }
+    .cfg-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .cfg-row:last-of-type { border-bottom: none; }
+    .cfg-label { display: flex; flex-direction: column; gap: 2px; }
+    .cfg-title { font-size: 12px; font-weight: 600; color: var(--text); }
+    .cfg-hint { font-size: 10px; color: var(--muted); }
+    .cfg-input { width: 76px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+    .cfg-input:focus { outline: none; border-color: var(--accent); }
+    .cfg-toggle { position: relative; width: 38px; height: 22px; display: inline-block; flex-shrink: 0; }
+    .cfg-toggle input { opacity: 0; width: 0; height: 0; }
+    .cfg-slider { position: absolute; inset: 0; cursor: pointer; background: var(--border); border-radius: 999px; transition: background 0.18s; }
+    .cfg-slider::before { content: ''; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: transform 0.18s; }
+    .cfg-toggle input:checked + .cfg-slider { background: var(--accent); }
+    .cfg-toggle input:checked + .cfg-slider::before { transform: translateX(16px); }
+    .cfg-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+    .cfg-btn { padding: 6px 12px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel-2, var(--panel)); color: var(--text); font-size: 11px; font-weight: 600; cursor: pointer; }
+    .cfg-btn.primary { background: var(--accent); color: #fff; border-color: transparent; }
+    .cfg-btn:hover { opacity: 0.9; }
+    .cfg-status { font-size: 11px; color: var(--muted); margin-left: auto; }
   </style>
 </head>
 <body>
@@ -797,6 +816,7 @@
     <div class="tabs">
       <button class="tab active" id="tab-chat">Текущий чат</button>
       <button class="tab" id="tab-today">За период</button>
+      <button class="tab tab-icon" id="tab-settings" title="Настройки BurnCap">⚙</button>
     </div>
     <div class="pulse">
       <button type="button" id="compact-alert" class="compact-alert" title="Клик — скопировать /compact в буфер обмена"></button>
@@ -815,6 +835,69 @@
 
   <div id="view-today" class="hidden">
     <div id="today-body" class="card muted">Считаю итоги дня…</div>
+  </div>
+
+  <div id="view-settings" class="hidden">
+    <div id="settings-body" class="card">
+      <div class="card-title" style="margin-bottom:6px">🛡 Защита от больших файлов (BurnCap)</div>
+      <div class="cfg-hint" style="margin-bottom:10px">Останавливает отправку в модель до траты токенов (0 токенов), если прикреплённый файл или вставленный текст больше порога. Изменения применяются сразу без перезагрузки плагина.</div>
+      <div class="cfg-row">
+        <div class="cfg-label">
+          <span class="cfg-title">Включить защиту</span>
+          <span class="cfg-hint">Пауза при загрузке в чат и запрос при чтении тяжёлых PDF/медиа</span>
+        </div>
+        <label class="cfg-toggle">
+          <input type="checkbox" id="cfg-file-guard" checked />
+          <span class="cfg-slider"></span>
+        </label>
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
+          <span class="cfg-title">Текст / логи / JSON / код (КБ)</span>
+          <span class="cfg-hint">40 КБ ≈ ~12K токенов за одно сообщение</span>
+        </div>
+        <input type="number" class="cfg-input" id="cfg-max-text-kb" min="5" max="2000" step="5" value="40" />
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
+          <span class="cfg-title">PDF / документы (МБ)</span>
+          <span class="cfg-hint">Пауза при загрузке и подтверждение при чтении</span>
+        </div>
+        <input type="number" class="cfg-input" id="cfg-max-pdf-mb" min="0.5" max="100" step="0.5" value="2" />
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
+          <span class="cfg-title">Картинки / медиа / сумма (МБ)</span>
+          <span class="cfg-hint">Лимит на один медиафайл и сумму вложений</span>
+        </div>
+        <input type="number" class="cfg-input" id="cfg-max-media-mb" min="0.5" max="200" step="0.5" value="5" />
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
+          <span class="cfg-title">Макс. изображений за раз</span>
+          <span class="cfg-hint">Количество скринов/фото в одном сообщении</span>
+        </div>
+        <input type="number" class="cfg-input" id="cfg-max-images" min="1" max="50" step="1" value="4" />
+      </div>
+      <div class="cfg-actions">
+        <button type="button" class="cfg-btn primary" id="cfg-save">Сохранить</button>
+        <button type="button" class="cfg-btn" id="cfg-reset">По умолчанию</button>
+        <span class="cfg-status" id="cfg-status"></span>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:10px">
+      <div class="card-title" style="margin-bottom:6px">💰 Тарифы моделей и пороги x2</div>
+      <div class="cfg-hint" style="margin-bottom:10px">Загружает актуальные цены и уровни повышенной стоимости (&gt;200K) из открытых источников (OpenRouter + LiteLLM) в model-pricing.json. Применяется сразу.</div>
+      <div class="cfg-row" style="border-bottom:none;padding-bottom:2px">
+        <div class="cfg-label">
+          <span class="cfg-title">Последнее обновление</span>
+          <span class="cfg-hint" id="pricing-meta">Загрузка…</span>
+        </div>
+        <button type="button" class="cfg-btn primary" id="btn-sync-pricing">🔄 Обновить цены</button>
+      </div>
+      <div class="cfg-hint" id="pricing-sync-status" style="margin-top:6px;min-height:14px"></div>
+    </div>
   </div>
 
   <script>
@@ -1890,17 +1973,105 @@
       });
     }
 
+    let settingsDefaults = { fileGuardEnabled: true, maxTextKb: 40, maxPdfMb: 2, maxMediaMb: 5, maxImageCount: 4 };
+
+    function fillSettingsForm(s) {
+      if (!s) return;
+      document.getElementById('cfg-file-guard').checked = Boolean(s.fileGuardEnabled);
+      document.getElementById('cfg-max-text-kb').value = s.maxTextKb;
+      document.getElementById('cfg-max-pdf-mb').value = s.maxPdfMb;
+      document.getElementById('cfg-max-media-mb').value = s.maxMediaMb;
+      document.getElementById('cfg-max-images').value = s.maxImageCount;
+    }
+
+    async function loadSettings() {
+      const st = document.getElementById('cfg-status');
+      try {
+        const res = await fetch(apiUrl('/api/settings'));
+        const data = await res.json();
+        if (data?.theme) applyHostTheme(data.theme);
+        if (data?.defaults) settingsDefaults = data.defaults;
+        if (data?.settings) fillSettingsForm(data.settings);
+        const pm = document.getElementById('pricing-meta');
+        if (pm && data?.pricingMeta) {
+          const dt = data.pricingMeta.syncedAt
+            ? new Date(data.pricingMeta.syncedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+            : 'ещё не обновлялось';
+          pm.textContent = `${dt} • моделей: ${data.pricingMeta.modelsCount || 0}`;
+        }
+        if (st) st.textContent = '';
+      } catch {
+        if (st) st.textContent = 'Не удалось загрузить';
+      }
+    }
+
+    async function syncPricingNow() {
+      const btn = document.getElementById('btn-sync-pricing');
+      const st = document.getElementById('pricing-sync-status');
+      if (btn) btn.disabled = true;
+      if (st) st.textContent = 'Загружаю тарифы из OpenRouter + LiteLLM…';
+      try {
+        const res = await fetch(apiUrl('/api/sync-pricing'), { method: 'POST' });
+        const data = await res.json();
+        if (data?.ok) {
+          const tierNote = data.tieredUpdated ? `, порогов x2: ${data.tieredUpdated}` : '';
+          if (st) st.textContent = `Обновлено моделей: ${data.updatedCount}${tierNote} (пропущено: ${data.skippedCount}) ✓`;
+          await loadSettings();
+        } else if (st) {
+          st.textContent = `Ошибка обновления: ${data?.error || 'неизвестно'}`;
+        }
+      } catch {
+        if (st) st.textContent = 'Не удалось подключиться к серверу панели';
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function saveSettings(overrideObj) {
+      const st = document.getElementById('cfg-status');
+      const payload = overrideObj || {
+        fileGuardEnabled: document.getElementById('cfg-file-guard').checked,
+        maxTextKb: Number(document.getElementById('cfg-max-text-kb').value),
+        maxPdfMb: Number(document.getElementById('cfg-max-pdf-mb').value),
+        maxMediaMb: Number(document.getElementById('cfg-max-media-mb').value),
+        maxImageCount: Number(document.getElementById('cfg-max-images').value),
+      };
+      try {
+        const res = await fetch(apiUrl('/api/settings'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (data?.ok && data?.settings) {
+          fillSettingsForm(data.settings);
+          if (st) st.textContent = 'Сохранено ✓';
+          setTimeout(() => { if (st && st.textContent === 'Сохранено ✓') st.textContent = ''; }, 2500);
+        } else if (st) {
+          st.textContent = 'Ошибка сохранения';
+        }
+      } catch {
+        if (st) st.textContent = 'Ошибка сети';
+      }
+    }
+
     function switchTab(tab) {
       activeTab = tab;
       document.getElementById('tab-chat').classList.toggle('active', tab === 'chat');
       document.getElementById('tab-today').classList.toggle('active', tab === 'today');
+      document.getElementById('tab-settings').classList.toggle('active', tab === 'settings');
       document.getElementById('view-chat').classList.toggle('hidden', tab !== 'chat');
       document.getElementById('view-today').classList.toggle('hidden', tab !== 'today');
+      document.getElementById('view-settings').classList.toggle('hidden', tab !== 'settings');
     }
 
     document.getElementById('compact-alert').addEventListener('click', copyCompactCommand);
     document.getElementById('tab-chat').addEventListener('click', () => { switchTab('chat'); refresh(); });
     document.getElementById('tab-today').addEventListener('click', () => { switchTab('today'); refresh(); });
+    document.getElementById('tab-settings').addEventListener('click', () => { switchTab('settings'); loadSettings(); });
+    document.getElementById('cfg-save').addEventListener('click', () => saveSettings(null));
+    document.getElementById('cfg-reset').addEventListener('click', () => saveSettings(settingsDefaults));
+    document.getElementById('btn-sync-pricing').addEventListener('click', syncPricingNow);
     document.getElementById('conv-select').addEventListener('change', (e) => {
       selectedConv = e.target.value;
       refresh();
@@ -1908,6 +2079,7 @@
 
     async function refresh() {
       try {
+        if (activeTab === 'settings') return;
         if (activeTab === 'chat') {
           const res = await fetch(apiUrl('/api/chat', { convId: selectedConv }));
           const data = await res.json();

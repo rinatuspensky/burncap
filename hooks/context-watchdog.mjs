@@ -1,24 +1,24 @@
 /**
  * Antigravity PreInvocation hook (chat-cost-hud plugin):
- * Smart Traffic-Light Token & Step Watchdog with Hybrid Hard-Stop.
+ * Smart Model-Aware BurnCap Watchdog with Hybrid Hard-Stop.
  *
- * - Yellow (70K heavy / 80K light): banner + systemMessage hint
- * - Red (110K heavy / 115K light): urgent banner + CONTEXT BUDGET ALERT
- * - Hard-Stop (130K heavy / 140K light, or 90/95 steps): terminates turn BEFORE LLM call
- *   with 0 tokens spent, unless user ran /compact, /cost, or explicitly said "продолжай".
+ * Thresholds are calculated per model from model-pricing.json (`tieredThreshold`, default 200K):
+ * - 70%  (🔥 BurnCap): soft reminder appended to agent reply
+ * - 95%  (🔥🔥 BurnCap): urgent reminder before x2 cliff
+ * - 100% (🔥🔥🔥 BurnCap): hard-stop before LLM call (0 tokens spent); any next user message snoozes +45K
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadBurnCapSettings } from './burncap-settings.mjs';
 
-const YELLOW_WINDOW_LIGHT = 80_000;
-const RED_WINDOW_LIGHT = 115_000;
-const HARD_STOP_WINDOW_LIGHT = 140_000;
+const YELLOW_RATIO = 0.7;
+const RED_RATIO = 0.95;
+const DEFAULT_TIERED_THRESHOLD = 200_000;
+const FLAT_RATE_THRESHOLD = 300_000;
 
-const YELLOW_WINDOW_HEAVY = 70_000;
-const RED_WINDOW_HEAVY = 110_000;
-const HARD_STOP_WINDOW_HEAVY = 130_000;
-
+// Fallback step thresholds used only when transcript has no token counts yet
 const YELLOW_STEPS = 45;
 const RED_STEPS = 80;
 const HARD_STOP_STEPS_HEAVY = 90;
@@ -34,9 +34,49 @@ const SNOOZE_WINDOW_DELTA = 45_000;
 const SNOOZE_STEP_DELTA = 25;
 
 const STATE_FILE = path.join(os.tmpdir(), 'agy_context_watchdog_state.json');
+const PRICING_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'model-pricing.json');
 
 const PASS_THROUGH_CMD_RE = /^(\/)?(compact|new|clear|цена|cena|cost)(?=$|[\s?!.,:])/i;
 const OVERRIDE_RE = /(?<![\p{L}\p{N}_])(продолжай|дальше|без\s+пауз|игнорируй|continue|proceed|keep\s+going|ignore|override)(?![\p{L}\p{N}_])/iu;
+
+const PDF_DOC_EXT_RE = /\.(pdf|docx?|xlsx?|pptx?)$/i;
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|tiff?|heic)$/i;
+const TEXT_EXT_RE = /\.(txt|log|json|jsonl|csv|tsv|md|xml|ya?ml|sql|html?|css|js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|cs|cpp|c|h|sh|ps1|bat|ini|cfg|conf|env|toml)$/i;
+
+function loadModelPricingInfo(modelId) {
+  const defaults = { tieredThreshold: DEFAULT_TIERED_THRESHOLD, tieredMultiplier: 2 };
+  try {
+    if (!fs.existsSync(PRICING_FILE)) return defaults;
+    const pricing = JSON.parse(fs.readFileSync(PRICING_FILE, 'utf8').replace(/^\uFEFF/, ''));
+    const fallbackThreshold = Number(pricing?.tieredThreshold || DEFAULT_TIERED_THRESHOLD);
+    const fallback = {
+      tieredThreshold: fallbackThreshold,
+      tieredMultiplier: Number(pricing?.defaultModel?.tieredMultiplier || 1),
+    };
+    if (!modelId || !pricing?.models || typeof pricing.models !== 'object') return fallback;
+    const key = String(modelId).trim();
+    const pick = (v) => {
+      const mult = Number(v?.tieredMultiplier) > 0 ? Number(v.tieredMultiplier) : 1;
+      const thr =
+        Number(v?.tieredThreshold) > 0
+          ? Number(v.tieredThreshold)
+          : mult <= 1
+            ? FLAT_RATE_THRESHOLD
+            : fallbackThreshold;
+      return { tieredThreshold: thr, tieredMultiplier: mult };
+    };
+    if (pricing.models[key]) return pick(pricing.models[key]);
+    const lower = key.toLowerCase();
+    for (const [k, v] of Object.entries(pricing.models)) {
+      if (k.toLowerCase() === lower || lower.startsWith(k.toLowerCase())) {
+        return pick(v);
+      }
+    }
+    return fallback;
+  } catch {
+    return defaults;
+  }
+}
 
 function respond(payload) {
   process.stdout.write(JSON.stringify(payload));
@@ -45,7 +85,7 @@ function respond(payload) {
 function loadState() {
   try {
     if (!fs.existsSync(STATE_FILE)) return {};
-    const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8').replace(/^\uFEFF/, ''));
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
@@ -103,6 +143,7 @@ function readTranscriptStats(transcriptPath) {
     lastCheckpointStep: -1,
     lastUserStep: -1,
     endedWithBurnCapError: false,
+    isFreshUserTurn: false,
     lastModel: '',
   };
   if (!transcriptPath) return empty;
@@ -127,7 +168,7 @@ function readTranscriptStats(transcriptPath) {
         const idx = Number(obj.step_index);
         if (Number.isFinite(idx)) lastStepIndex = idx;
         lastType = String(obj.type || '');
-        lastError = String(obj.error || '');
+        lastError = String(obj.error || obj.message || obj.text || obj.system_message || '');
 
         if (obj.type === 'USER_INPUT' && Number.isFinite(idx)) {
           lastUserStep = idx;
@@ -154,7 +195,8 @@ function readTranscriptStats(transcriptPath) {
 
     const stepsSinceCompact =
       lastCheckpointStep >= 0 ? Math.max(0, lastStepIndex - lastCheckpointStep) : lastStepIndex;
-    const endedWithBurnCapError = lastType === 'ERROR_MESSAGE' && lastError.includes('BurnCap');
+    const endedWithBurnCapError =
+      (lastType === 'ERROR_MESSAGE' || lastType === 'SYSTEM_MESSAGE') && lastError.includes('BurnCap');
     // True only when the conversation's latest step is a fresh USER_INPUT (not a background task / subagent wakeup)
     const isFreshUserTurn = lastType === 'USER_INPUT';
 
@@ -177,6 +219,98 @@ function readTranscriptStats(transcriptPath) {
 function fmtTokens(n) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   return `${Math.round(n / 1_000)}K`;
+}
+
+function fmtBytes(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+  return `${Math.max(1, Math.round(bytes / 1024))} КБ`;
+}
+
+function extractAttachedFilePaths(rawLastInput) {
+  const found = new Set();
+  if (!rawLastInput) return [];
+
+  const metaMatch = rawLastInput.match(/<ADDITIONAL_METADATA>([\s\S]*?)<\/ADDITIONAL_METADATA>/i);
+  const metaText = metaMatch ? metaMatch[1] : '';
+
+  for (const line of metaText.split(/\r?\n/)) {
+    const bullet = line.match(/^\s*-\s+((?:[A-Za-z]:[\\/]|\/)[^\r\n]+?)\s*$/);
+    if (bullet) {
+      const candidate = bullet[1].replace(/^["']|["']$/g, '').trim();
+      if (candidate) found.add(candidate);
+    }
+  }
+
+  // Fallback: catch any .user_uploaded/ path anywhere in lastUserInput
+  const uploadMatches = rawLastInput.matchAll(/(?:[A-Za-z]:[\\/]|\/)[^\s"'<>|]+?[\\/]\.user_uploaded[\\/][^\s"'<>|]+/gi);
+  for (const m of uploadMatches) {
+    found.add(m[0]);
+  }
+
+  return [...found];
+}
+
+function checkLargeUserPayload(rawLastInput, userText, settings) {
+  if (!settings?.fileGuardEnabled) return null;
+
+  const maxTextBytes = Math.round((settings.maxTextKb || 40) * 1024);
+  const maxPdfBytes = Math.round((settings.maxPdfMb || 2) * 1024 * 1024);
+  const maxMediaBytes = Math.round((settings.maxMediaMb || 5) * 1024 * 1024);
+  const maxImageCount = Math.round(settings.maxImageCount || 4);
+
+  const reasons = [];
+
+  const textBytes = Buffer.byteLength(userText || '', 'utf8');
+  if (textBytes > maxTextBytes) {
+    reasons.push(`вставленный текст (${fmtBytes(textBytes)}, ~${fmtTokens(Math.round(textBytes / 3.5))} токенов)`);
+  }
+
+  const paths = extractAttachedFilePaths(rawLastInput);
+  let totalBytes = 0;
+  let imageCount = 0;
+  let fileCount = 0;
+  let hasIndividualSizeReason = false;
+
+  for (const fp of paths) {
+    try {
+      if (!fs.existsSync(fp)) continue;
+      const stat = fs.statSync(fp);
+      if (!stat.isFile()) continue;
+      fileCount += 1;
+      totalBytes += stat.size;
+      const base = path.basename(fp);
+      if (IMAGE_EXT_RE.test(base)) imageCount += 1;
+
+      if (TEXT_EXT_RE.test(base) && stat.size > maxTextBytes) {
+        reasons.push(`файл ${base} (${fmtBytes(stat.size)}, ~${fmtTokens(Math.round(stat.size / 3.5))} токенов)`);
+        hasIndividualSizeReason = true;
+      } else if (PDF_DOC_EXT_RE.test(base) && stat.size > maxPdfBytes) {
+        reasons.push(`документ ${base} (${fmtBytes(stat.size)})`);
+        hasIndividualSizeReason = true;
+      } else if (stat.size > maxMediaBytes) {
+        reasons.push(`файл ${base} (${fmtBytes(stat.size)})`);
+        hasIndividualSizeReason = true;
+      }
+    } catch {
+      // Ignore unreadable paths
+    }
+  }
+
+  if (imageCount > maxImageCount) {
+    reasons.push(`${imageCount} изображений за раз (лимит ${maxImageCount})`);
+  }
+
+  if (fileCount > 1 && totalBytes > maxMediaBytes && !hasIndividualSizeReason) {
+    reasons.push(`суммарно ${fileCount} файлов (${fmtBytes(totalBytes)})`);
+  }
+
+  if (reasons.length === 0) return null;
+
+  return (
+    `⛔️ BurnCap — слишком большой файл/текст на входе: ${reasons.join('; ')}. ` +
+    `Это сильно раздует контекст и сожжёт токены на каждом следующем шаге. Выполнение остановлено до вызова модели (0 токенов потрачено).\n` +
+    `Откати/удали это сообщение (и передай путь к файлу — агент прочитает его кусками), либо напиши «продолжай», если точно нужно отправить целиком.`
+  );
 }
 
 try {
@@ -227,6 +361,7 @@ try {
     lastCheckpointStep,
     lastUserStep,
     endedWithBurnCapError,
+    isFreshUserTurn,
     lastModel,
   } = readTranscriptStats(transcriptPath);
 
@@ -259,18 +394,47 @@ try {
     process.exit(0);
   }
 
+  // Large user file upload / paste guard: fires on turn start (invocationNum === 0) even in a fresh chat
+  if (invocationNum === 0 && !OVERRIDE_RE.test(userText)) {
+    const burncapSettings = loadBurnCapSettings();
+    const payloadBanner = checkLargeUserPayload(String(input?.lastUserInput || ''), userText, burncapSettings);
+    if (payloadBanner) {
+      state[convId] = {
+        ...prev,
+        lastCheckpointStep,
+        lastHardStopUserStep: lastUserStep,
+        lastHardStopAt: Date.now(),
+      };
+      saveState(state);
+
+      respond({
+        injectSteps: [
+          {
+            errorMessage: {
+              userMessage: payloadBanner,
+            },
+          },
+        ],
+        terminationBehavior: 'terminate',
+      });
+      process.exit(0);
+    }
+  }
+
   const isHeavyModel = /carbon|argon|neon|opus/i.test(lastModel);
   const isCarbon = /carbon|opus/i.test(lastModel);
-  const yellowWindow = isHeavyModel ? YELLOW_WINDOW_HEAVY : YELLOW_WINDOW_LIGHT;
-  const redWindow = isHeavyModel ? RED_WINDOW_HEAVY : RED_WINDOW_LIGHT;
-  const hardStopWindow = isHeavyModel ? HARD_STOP_WINDOW_HEAVY : HARD_STOP_WINDOW_LIGHT;
+  const { tieredThreshold: modelThreshold, tieredMultiplier } = loadModelPricingInfo(lastModel);
+  const yellowWindow = Math.round(modelThreshold * YELLOW_RATIO);
+  const redWindow = Math.round(modelThreshold * RED_RATIO);
+  const hardStopWindow = modelThreshold;
   const hardStopSteps = isHeavyModel ? HARD_STOP_STEPS_HEAVY : HARD_STOP_STEPS_LIGHT;
 
-  // Explicit user override ("продолжай" / "continue") snoozes hard-stop for +45K tokens / +25 steps
-  if (invocationNum <= 1 && OVERRIDE_RE.test(userText)) {
+  // Soft brake: if the previous user turn hit hard_stop, any next fresh user message
+  // automatically snoozes hard-stop for +45K tokens / +25 steps (no magic keyword needed).
+  if (invocationNum === 0 && isFreshUserTurn && prev.tier === 'hard_stop') {
     state[convId] = {
       ...prev,
-      tier: prev.tier === 'hard_stop' ? 'red' : prev.tier,
+      tier: 'red',
       snoozeWin: Math.max(prev.snoozeWin || 0, currentWindow + SNOOZE_WINDOW_DELTA),
       snoozeSteps: Math.max(prev.snoozeSteps || 0, effectiveSteps + SNOOZE_STEP_DELTA),
       lastCheckpointStep,
@@ -282,15 +446,15 @@ try {
 
   const snoozed =
     (prev.snoozeWin > 0 && currentWindow > 0 && currentWindow < prev.snoozeWin) ||
-    (prev.snoozeSteps > 0 && effectiveSteps < prev.snoozeSteps);
+    (currentWindow === 0 && prev.snoozeSteps > 0 && effectiveSteps < prev.snoozeSteps);
 
-  // Hard-stop only on turn start (invocationNum === 0) and only if we haven't already hard-stopped this user turn.
-  // Mid-turn (invocationNum > 0) falls back to Red systemMessage so the agent can finish cleanly instead of aborting mid-edit.
-  const canHardStop = invocationNum === 0 && !sameUserTurnAsLastHardStop;
-  const overHardCap = currentWindow >= hardStopWindow || effectiveSteps >= hardStopSteps;
+  // Hard-stop only on a fresh user message (invocationNum === 0 && isFreshUserTurn) and never twice on the same user turn.
+  // Use token thresholds from model-pricing.json whenever token data is available; fall back to step limits only if currentWindow === 0.
+  const canHardStop = invocationNum === 0 && isFreshUserTurn && !sameUserTurnAsLastHardStop;
+  const overHardCap = currentWindow > 0 ? currentWindow >= hardStopWindow : effectiveSteps >= hardStopSteps;
   const isHardStop = canHardStop && !snoozed && overHardCap;
-  const isRed = !isHardStop && (overHardCap || currentWindow >= redWindow || effectiveSteps >= RED_STEPS);
-  const isYellow = !isHardStop && !isRed && (currentWindow >= yellowWindow || effectiveSteps >= YELLOW_STEPS);
+  const isRed = !isHardStop && (overHardCap || (currentWindow > 0 ? currentWindow >= redWindow : effectiveSteps >= RED_STEPS));
+  const isYellow = !isHardStop && !isRed && (currentWindow > 0 ? currentWindow >= yellowWindow : effectiveSteps >= YELLOW_STEPS);
 
   // If user ran /compact and window shrank below Yellow, reset tier & snooze
   if (!isHardStop && !isRed && !isYellow) {
@@ -316,7 +480,7 @@ try {
     totalProcessed > 0
       ? `шаг ${effectiveSteps} • накоплено за чат: ${fmtTokens(totalProcessed)}`
       : `шаг ${effectiveSteps}`;
-  const multiplier = Math.max(2, Math.round((currentWindow || redWindow) / 22_000));
+  const multiplier = Math.max(2, Math.round((currentWindow || redWindow) / 20_000));
   const modelHint = isCarbon
     ? ' Переключи модель на Hydrogen (Med) или Neon (Low) для рутинных шагов.'
     : isHeavyModel
@@ -337,10 +501,18 @@ try {
     };
     saveState(state);
 
+    const thresholdLabel = fmtTokens(hardStopWindow);
+    const headline =
+      currentWindow >= hardStopWindow
+        ? tieredMultiplier > 1
+          ? `🔥🔥🔥 BurnCap: окно ${fmtTokens(currentWindow)} (порог ${thresholdLabel}), токен считается как x${tieredMultiplier} — сделай /compact.`
+          : `🔥🔥🔥 BurnCap: окно ${fmtTokens(currentWindow)} — каждый шаг сжигает ~в ${multiplier} раз больше токенов — сделай /compact.`
+        : `🔥🔥🔥 BurnCap: лимит шагов (${effectiveSteps}) превышен — сделай /compact.`;
+
     const stopBanner =
-      `⛔️ BurnCap — пауза по контексту: окно ${winLabel} (${statsSuffix}). ` +
-      `Каждый шаг уже стоит как ~${multiplier}x старта. Выполнение остановлено до вызова модели (0 токенов потрачено).\n` +
-      `Нажми /compact, открой новый чат или напиши «продолжай» (даст запас ещё +${Math.round(SNOOZE_WINDOW_DELTA / 1000)}K).${modelHint}`;
+      `${headline}\n` +
+      `Пауза до вызова модели (0 токенов • ${statsSuffix} • ~${multiplier}x старта). ` +
+      `Нажми /compact, открой новый чат или отправь любое сообщение ещё раз (+${Math.round(SNOOZE_WINDOW_DELTA / 1000)}K).${modelHint}`;
 
     respond({
       injectSteps: [
@@ -369,10 +541,23 @@ try {
   state[convId] = { ...prev, tier: targetTier, steps: effectiveSteps, window: currentWindow, lastCheckpointStep };
   saveState(state);
 
+  const thresholdLabel = fmtTokens(hardStopWindow);
+  const pct = currentWindow > 0 ? Math.round((currentWindow / hardStopWindow) * 100) : 0;
+  const pctLabel = pct > 0 ? `${pct}% от ${thresholdLabel}` : `${effectiveSteps} шагов`;
+
+  const redLine =
+    tieredMultiplier > 1
+      ? `🔥🔥 BurnCap: окно ${winLabel} (${pctLabel}, скоро x${tieredMultiplier}) — перед следующим шагом сделай /compact или открой новый чат.${modelHint}`
+      : `🔥🔥 BurnCap: окно ${winLabel} — каждый шаг сжигает ~в ${multiplier} раз больше токенов, чем на старте. Перед следующим шагом лучше сделать /compact или открыть новый чат.${modelHint}`;
+  const yellowLine =
+    tieredMultiplier > 1
+      ? `🔥 BurnCap: окно ${winLabel} (${pctLabel} до x${tieredMultiplier}) — перед следующей задачей выгодно сделать /compact.${modelHint}`
+      : `🔥 BurnCap: окно ${winLabel} — каждый шаг сжигает ~в ${multiplier} раз больше токенов, чем на старте. Перед следующей задачей выгодно сделать /compact.${modelHint}`;
+
   const agentInstruction =
     targetTier === 'red'
-      ? `[BurnCap — 🔴 Красная зона контекста: ${winLabel}, ${statsSuffix}] Каждый следующий шаг стоит как ~${multiplier}x старта (жёсткая остановка на ${fmtTokens(hardStopWindow)}). Заверши текущий атомарный шаг чисто, коротко сообщи пользователю в конце ответа про размер окна и предложи /compact или новый чат.${modelHint}`
-      : `[BurnCap — 🟡 Жёлтая зона контекста: ${winLabel}, ${statsSuffix}] В конце ответа одной короткой строкой напомни пользователю, что перед следующей задачей выгодно сделать /compact.${modelHint}`;
+      ? `[BurnCap — 🔥🔥 95%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа добавь одну короткую строку строго с меткой в начале: "${redLine}"`
+      : `[BurnCap — 🔥 70%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа добавь одну короткую строку строго с меткой в начале: "${yellowLine}"`;
 
   respond({
     injectSteps: [

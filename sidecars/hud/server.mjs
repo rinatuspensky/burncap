@@ -22,6 +22,12 @@ const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 const { analyzeConversation, getBaseModelName } = await import(
   pathToFileURL(path.join(HOOKS_DIR, 'calc-chat-cost.mjs')).href
 );
+const { loadBurnCapSettings, saveBurnCapSettings, DEFAULT_SETTINGS } = await import(
+  pathToFileURL(path.join(HOOKS_DIR, 'burncap-settings.mjs')).href
+);
+const { syncPricingFromOpenRouter } = await import(
+  pathToFileURL(path.join(HOOKS_DIR, 'sync-pricing.mjs')).href
+);
 
 const PORT = parseInt(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || '8765', 10);
 const BIND_HOST = '127.0.0.1';
@@ -409,6 +415,72 @@ const server = http.createServer((req, res) => {
 
   if (pathname === '/api/theme') {
     sendJson(res, readAntigravityTheme());
+    return;
+  }
+
+  if (pathname === '/api/settings') {
+    if (req.method === 'GET') {
+      const pricing = loadPricingSafe();
+      sendJson(res, {
+        settings: loadBurnCapSettings(),
+        defaults: DEFAULT_SETTINGS,
+        pricingMeta: {
+          syncedAt: pricing?.syncedAt || null,
+          syncedFrom: pricing?.syncedFrom || null,
+          modelsCount: Object.keys(pricing?.models || {}).length,
+        },
+        theme: readAntigravityTheme(),
+      });
+      return;
+    }
+    if (req.method === 'POST') {
+      let body = '';
+      let tooLarge = false;
+      req.on('data', (chunk) => {
+        body += chunk;
+        if (body.length > 8192) {
+          tooLarge = true;
+          req.destroy();
+        }
+      });
+      req.on('end', () => {
+        if (tooLarge) {
+          sendJson(res, { error: 'payload_too_large' }, 413);
+          return;
+        }
+        try {
+          const parsed = body ? JSON.parse(body) : {};
+          const saved = saveBurnCapSettings(parsed);
+          sendJson(res, { ok: true, settings: saved });
+        } catch {
+          sendJson(res, { error: 'invalid_json' }, 400);
+        }
+      });
+      return;
+    }
+    sendJson(res, { error: 'method_not_allowed' }, 405);
+    return;
+  }
+
+  if (pathname === '/api/sync-pricing') {
+    if (req.method !== 'POST') {
+      sendJson(res, { error: 'method_not_allowed' }, 405);
+      return;
+    }
+    syncPricingFromOpenRouter()
+      .then((result) => {
+        sendJson(res, {
+          ok: true,
+          updatedCount: result.updated.length,
+          skippedCount: result.skipped.length,
+          tieredUpdated: result.tieredUpdated || 0,
+          syncedAt: result.syncedAt,
+          updated: result.updated,
+        });
+      })
+      .catch((err) => {
+        sendJson(res, { ok: false, error: String(err?.message || 'sync_failed') }, 502);
+      });
     return;
   }
 
