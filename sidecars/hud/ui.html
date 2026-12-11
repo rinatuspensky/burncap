@@ -1184,11 +1184,13 @@
         compactUrgent: '🔴 Срочно /compact',
         compactSoon: '✂ Пора /compact',
         compactBtnTitle: 'Клик — скопировать /compact в буфер обмена',
-        newChatCopied: '✓ Промпт переноса скопирован',
+        newChatCopied: '✓ Эстафета скопирована!',
         newChatUrgent: '🔴 Новый чат',
         newChatSoon: '✨ Новый чат',
-        newChatBtnTitle: (proc, thrM) => `Через чат прошло ${proc} ток. (порог ${thrM}M) — контекст устал. Клик — скопировать промпт-перенос в новый чат`,
-        newChatHandoffPrompt: 'Сделай короткий итог задачи (что сделано, текущее состояние, следующий шаг) для переноса в новый чат.',
+        newChatBtnTitle: (proc, thrM) => `Через чат прошло ${proc} ток. (порог ${thrM}M) — контекст устал. Клик — скопировать готовый препромпт-эстафету с ID и выжимкой беседы для нового чата`,
+        newChatHandoffPrompt: (id, title) => id
+          ? `Продолжаем работу из прошлой беседы: [${title || id.slice(0, 8)}](conversation://${id})\nID беседы: \`${id}\`\nПодхвати контекст из последних шагов прошлой беседы, коротко подтверди (1–2 строки) и жди следующую задачу.`
+          : 'Сделай короткий итог задачи (что сделано, текущее состояние, следующий шаг) для переноса в новый чат.',
         expandBlock: 'Развернуть блок',
         collapseBlock: 'Свернуть блок',
         limitsTitle: 'Лимиты квоты по пулам',
@@ -1412,11 +1414,13 @@
         compactUrgent: '🔴 Urgent /compact',
         compactSoon: '✂ Run /compact',
         compactBtnTitle: 'Click to copy /compact to clipboard',
-        newChatCopied: '✓ Handoff prompt copied',
+        newChatCopied: '✓ Handoff copied!',
         newChatUrgent: '🔴 New chat',
         newChatSoon: '✨ New chat',
-        newChatBtnTitle: (proc, thrM) => `${proc} tokens passed (limit ${thrM}M) — context fatigued. Click to copy a handoff prompt for a new chat`,
-        newChatHandoffPrompt: 'Write a brief handoff summary (what is done, current state, next step) so we can continue in a new chat.',
+        newChatBtnTitle: (proc, thrM) => `${proc} tokens passed (limit ${thrM}M) — context fatigued. Click to copy a ready handoff prompt with conversation ID & summary for a new chat`,
+        newChatHandoffPrompt: (id, title) => id
+          ? `Continuing work from previous chat: [${title || id.slice(0, 8)}](conversation://${id})\nConversation ID: \`${id}\`\nPick up the context from the previous chat, briefly confirm in 1–2 lines, and wait for my next instruction.`
+          : 'Write a brief handoff summary (what is done, current state, next step) so we can continue in a new chat.',
         expandBlock: 'Expand section',
         collapseBlock: 'Collapse section',
         limitsTitle: 'Quota Pools',
@@ -2448,7 +2452,23 @@
     async function copyCompactCommand() {
       const btn = document.getElementById('compact-alert');
       const mode = btn?.dataset?.mode === 'new_chat' ? 'new_chat' : 'compact';
-      const textToCopy = mode === 'new_chat' ? tr('newChatHandoffPrompt') : '/compact';
+      let textToCopy = '/compact';
+      if (mode === 'new_chat') {
+        const activeId = lastChatData?.activeId || '';
+        const activeTitle = lastChatData?.activeTitle || '';
+        textToCopy = tr('newChatHandoffPrompt', activeId, activeTitle);
+        if (activeId) {
+          try {
+            const resp = await apiFetch(`/api/handoff?convId=${encodeURIComponent(activeId)}`);
+            if (resp.ok) {
+              const data = await resp.json();
+              if (data?.prompt) textToCopy = data.prompt;
+            }
+          } catch {
+            // Fall back to client-side handoff prompt if sidecar hasn't been restarted yet
+          }
+        }
+      }
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
           await navigator.clipboard.writeText(textToCopy);
@@ -2463,11 +2483,11 @@
           document.body.removeChild(ta);
         }
         compactCopiedMode = mode;
-        compactCopiedUntil = Date.now() + 2000;
+        compactCopiedUntil = Date.now() + 2400;
         const c = getContextCap(lastChatData, lastChatData?.stats);
         const sr = lastChatData?.sessionReset ?? lastChatData?.stats?.sessionReset ?? null;
         updateCompactBadge(lastChatData?.stats?.currentWindow || 0, c, sr);
-        setTimeout(() => updateCompactBadge(lastChatData?.stats?.currentWindow || 0, c, sr), 2100);
+        setTimeout(() => updateCompactBadge(lastChatData?.stats?.currentWindow || 0, c, sr), 2500);
       } catch {}
     }
 

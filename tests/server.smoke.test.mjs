@@ -14,7 +14,7 @@ import {
   getModelPricingInfo,
   evaluateSessionReset,
 } from '../core/index.mjs';
-import { createHudServer, isValidConvId } from '../sidecars/hud/server.mjs';
+import { createHudServer, isValidConvId, buildHandoffPrompt } from '../sidecars/hud/server.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_HTML_PATH = path.resolve(__dirname, '..', 'sidecars', 'hud', 'ui.html');
@@ -115,6 +115,8 @@ test('server: security, CORS, convId validation, and settings persistence', asyn
   assert.equal(isValidConvId('valid_conv-1234'), true);
   const badConv = await fetch(`${base}/api/chat?convId=..%2Fsecret`);
   assert.equal(badConv.status, 400);
+  const badHandoff = await fetch(`${base}/api/handoff?convId=..%2Fsecret`);
+  assert.equal(badHandoff.status, 400);
 
   // /api/settings GET & POST
   const s1 = await (await fetch(`${base}/api/settings`)).json();
@@ -130,4 +132,35 @@ test('server: security, CORS, convId validation, and settings persistence', asyn
   assert.equal(s2.ok, true);
   assert.equal(s2.settings.uiMode, 'detailed');
   assert.equal(s2.settings.lang, 'en');
+});
+
+test('server: buildHandoffPrompt extracts requests, edited files, artifacts and last reply', (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-handoff-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const convId = 'abc12345-test-conv';
+  const convDir = path.join(tmpDir, convId);
+  const logsDir = path.join(convDir, '.system_generated', 'logs');
+  fs.mkdirSync(logsDir, { recursive: true });
+  fs.writeFileSync(path.join(convDir, 'implementation_plan.md'), '# Plan\n', 'utf8');
+  fs.writeFileSync(
+    path.join(logsDir, 'transcript.jsonl'),
+    [
+      JSON.stringify({ type: 'USER_INPUT', content: '<USER_REQUEST>\nСделай кнопку переноса контекста\n</USER_REQUEST>' }),
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [{ name: 'edit_file', args: { Path: '"C:\\\\repo\\\\sidecars\\\\hud\\\\ui.html"' } }],
+      }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', content: 'Готово — кнопка копирует эстафету.' }),
+    ].join('\n') + '\n',
+    'utf8'
+  );
+
+  const res = buildHandoffPrompt(convId, { title: 'Перенос контекста', lang: 'ru', brainDir: tmpDir });
+  assert.match(res.prompt, /\[Перенос контекста\]\(conversation:\/\/abc12345-test-conv\)/);
+  assert.match(res.prompt, /transcript\.jsonl/);
+  assert.match(res.prompt, /Сделай кнопку переноса контекста/);
+  assert.match(res.prompt, /sidecars\/hud\/ui\.html/);
+  assert.match(res.prompt, /implementation_plan\.md/);
+  assert.match(res.prompt, /Готово — кнопка копирует эстафету/);
 });
