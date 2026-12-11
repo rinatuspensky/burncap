@@ -697,32 +697,40 @@
     .ribbon-seg:hover { filter: brightness(1.18); }
     .bg-ribbon {
       position: relative;
+      display: flex;
+      align-items: center;
+      gap: 6px;
       width: 100%;
-      height: 16px;
+      height: 18px;
       margin-top: 3px;
+      padding: 0 3px 0 6px;
       border-radius: 4px;
       background: rgba(255, 255, 255, 0.025);
       border: 1px dashed rgba(255, 255, 255, 0.08);
       overflow: hidden;
     }
     .bg-ribbon-lbl {
-      position: absolute;
-      left: 5px;
-      top: 50%;
-      transform: translateY(-50%);
-      font-size: 9px;
+      flex: 0 0 auto;
+      font-size: 8.5px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       color: var(--subtle);
       pointer-events: none;
-      z-index: 2;
+      white-space: nowrap;
+    }
+    .bg-ribbon-track {
+      position: relative;
+      flex: 1 1 auto;
+      height: 100%;
+      min-width: 0;
+      overflow: hidden;
     }
     .bg-seg {
       position: absolute;
-      top: 1px;
-      bottom: 1px;
-      min-width: 6px;
+      top: 2px;
+      bottom: 2px;
+      min-width: 7px;
       border-radius: 3px;
       display: flex;
       align-items: center;
@@ -732,8 +740,88 @@
       color: var(--text);
       overflow: hidden;
       white-space: nowrap;
-      padding: 0 3px;
-      opacity: 0.9;
+      padding: 0 4px;
+      opacity: 0.92;
+      cursor: pointer;
+      transition: filter 0.12s ease, transform 0.12s ease;
+    }
+    .bg-seg:hover, .bg-seg:focus-visible {
+      filter: brightness(1.22);
+      opacity: 1;
+      outline: 1px solid rgba(255, 255, 255, 0.45);
+      z-index: 3;
+    }
+    .bg-hover-tip {
+      position: fixed;
+      z-index: 9999;
+      pointer-events: none;
+      max-width: 310px;
+      min-width: 210px;
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+      color: var(--text);
+      font-size: 11px;
+      line-height: 1.4;
+      opacity: 0;
+      transform: translateY(3px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+    .bg-hover-tip.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .bg-tip-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-weight: 700;
+      font-size: 11.5px;
+      margin-bottom: 4px;
+    }
+    .bg-tip-type {
+      display: inline-block;
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(139, 92, 246, 0.18);
+      border: 1px solid rgba(139, 92, 246, 0.42);
+      color: var(--text);
+    }
+    .bg-tip-role {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 10.5px;
+    }
+    .bg-tip-row {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .bg-tip-row b { color: var(--text); font-weight: 600; }
+    .bg-tip-task {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+      font-size: 10.5px;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .bg-tip-task-lbl {
+      display: block;
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--subtle);
+      margin-bottom: 2px;
     }
     .bg-pill {
       display: inline-block;
@@ -745,6 +833,35 @@
       background: rgba(34, 211, 238, 0.12);
       border: 1px solid rgba(34, 211, 238, 0.28);
       margin-left: 4px;
+    }
+    .trig-pill {
+      display: inline-block;
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 1px 5px;
+      border-radius: 4px;
+      margin-left: 5px;
+      vertical-align: middle;
+    }
+    .trig-pill.cmd {
+      color: #c084fc;
+      background: rgba(192, 132, 252, 0.14);
+      border: 1px solid rgba(192, 132, 252, 0.32);
+    }
+    .trig-pill.skill {
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+    }
+    .trig-pill.auto {
+      color: #fbbf24;
+      background: rgba(251, 191, 36, 0.14);
+      border: 1px solid rgba(251, 191, 36, 0.34);
+    }
+    .trig-pill.model {
+      color: #94a3b8;
+      background: rgba(148, 163, 184, 0.14);
+      border: 1px solid rgba(148, 163, 184, 0.30);
     }
 
     /* X-axis HTML labels */
@@ -1245,6 +1362,31 @@
         bgTag: 'субагент',
         bgRibbonTitle: 'Фоновые модели (субагенты)',
         bgSpanTip: (lbl, st, usd) => `Субагент: ${lbl} (${st} шаг., ${usd})`,
+        bgTipModel: 'Модель:',
+        bgTipTrigger: 'Источник:',
+        bgTipCaller: 'Кем вызван:',
+        trigKindCmd: 'команда',
+        trigKindAutoCmd: 'авто-режим',
+        trigKindSkill: 'скилл',
+        trigKindAutoSkill: 'авто-скилл',
+        trigKindModel: 'инициатива модели',
+        triggersTitle: 'Команды, скиллы и доп. траты',
+        triggersDayTitle: 'Команды и скиллы за день',
+        triggersPill: (n) => `${n} ист.`,
+        thTrigger: 'Источник',
+        thHits: 'Запуски',
+        thSubs: 'Субаг.',
+        trigSubTip: (cnt, usd) => `Порождено субагентов: ${cnt} (${usd})`,
+        bgTipMainChat: 'Основной чат',
+        bgTipActivity: 'Что делал:',
+        bgTipFiles: 'Файлы:',
+        bgTipToolMap: { read: 'чтение', edit: 'правки', cmd: 'команды', search: 'поиск', mcp: 'MCP', sub: 'субагенты' },
+        bgTipRequested: (m) => `запрошено: ${m}`,
+        bgTipStats: (st, usd, tok) => `${st} шаг. · ${usd} · ${tok}`,
+        bgTipTask: 'Задача',
+        bgTipParallel: 'Параллельный фоновый шаг',
+        bgTipParallelDesc: 'Фоновый или параллельный запрос модели внутри текущей ветки.',
+        bgTipNoTask: 'Описание задачи не найдено в логе вызова.',
         ribbonTip: (lbl, s, e) => `${lbl} (шаги #${s}–#${e})`,
         tickCurWin: 'Текущее окно контекста',
         tickPeakWin: 'Максимум окна контекста',
@@ -1475,6 +1617,31 @@
         bgTag: 'subagent',
         bgRibbonTitle: 'Background models (subagents)',
         bgSpanTip: (lbl, st, usd) => `Subagent: ${lbl} (${st} steps, ${usd})`,
+        bgTipModel: 'Model:',
+        bgTipTrigger: 'Triggered by:',
+        bgTipCaller: 'Spawned by:',
+        trigKindCmd: 'command',
+        trigKindAutoCmd: 'auto-mode',
+        trigKindSkill: 'skill',
+        trigKindAutoSkill: 'auto-skill',
+        trigKindModel: 'model choice',
+        triggersTitle: 'Commands, Skills & Extra Spend',
+        triggersDayTitle: 'Commands & Skills Today',
+        triggersPill: (n) => `${n} src`,
+        thTrigger: 'Trigger',
+        thHits: 'Runs',
+        thSubs: 'Subs',
+        trigSubTip: (cnt, usd) => `Spawned subagents: ${cnt} (${usd})`,
+        bgTipMainChat: 'Main chat',
+        bgTipActivity: 'Activity:',
+        bgTipFiles: 'Files:',
+        bgTipToolMap: { read: 'reads', edit: 'edits', cmd: 'cmds', search: 'search', mcp: 'MCP', sub: 'subagents' },
+        bgTipRequested: (m) => `requested: ${m}`,
+        bgTipStats: (st, usd, tok) => `${st} steps · ${usd} · ${tok}`,
+        bgTipTask: 'Task',
+        bgTipParallel: 'Parallel background step',
+        bgTipParallelDesc: 'Background or parallel model call inside the current chat thread.',
+        bgTipNoTask: 'Task prompt not found in call log.',
         ribbonTip: (lbl, s, e) => `${lbl} (steps #${s}–#${e})`,
         tickCurWin: 'Current context window',
         tickPeakWin: 'Peak context window',
@@ -2247,36 +2414,70 @@
 
       // Background (subagent) models ribbon aligned by timestamp
       let bgRibbonHtml = '';
+      window.__bgSpanTips = [];
       if (Array.isArray(bgTimeline) && bgTimeline.length > 0) {
         const tTimes = pts.map((p) => (p.ts ? Date.parse(p.ts) : NaN)).filter(Number.isFinite);
         const tMin = tTimes.length ? Math.min(...tTimes) : 0;
         const tMax = tTimes.length ? Math.max(...tTimes) : 1;
         const span = Math.max(1000, tMax - tMin);
 
-        // Group consecutive background steps of same model within 15s into spans
+        // Group consecutive background steps of same subagent + model within 20s into spans
         const bgSpans = [];
         for (const b of bgTimeline) {
           const ms = b.ts ? Date.parse(b.ts) : tMax;
           const lbl = shortModelLabel(b.model);
+          const groupKey = `${b.source || 'subagent'}|${b.convId || ''}|${b.model || lbl}`;
           const last = bgSpans[bgSpans.length - 1];
-          if (last && last.label === lbl && Math.abs(ms - last.endMs) <= 20000) {
+          if (last && last.groupKey === groupKey && Math.abs(ms - last.endMs) <= 20000) {
             last.endMs = Math.max(last.endMs, ms);
             last.steps += 1;
             last.cost += b.stepCost || 0;
+            last.inp += (b.inp || 0) + (b.cache || 0);
+            last.out += b.out || 0;
+            if (!last.role && b.role) last.role = b.role;
+            if (!last.typeName && b.typeName) last.typeName = b.typeName;
+            if (!last.task && b.task) last.task = b.task;
+            if (!last.spawnedBy && b.spawnedBy) last.spawnedBy = b.spawnedBy;
+            if (!last.callerModel && b.callerModel) last.callerModel = b.callerModel;
+            if (!last.toolSummary && b.toolSummary) last.toolSummary = b.toolSummary;
+            if ((!last.touchedFiles || !last.touchedFiles.length) && Array.isArray(b.touchedFiles)) last.touchedFiles = b.touchedFiles;
+            if (!last.trigger && b.trigger) last.trigger = b.trigger;
           } else {
-            bgSpans.push({ label: lbl, startMs: ms, endMs: ms, steps: 1, cost: b.stepCost || 0 });
+            bgSpans.push({
+              groupKey,
+              label: lbl,
+              fullModel: b.model || lbl,
+              source: b.source || 'subagent',
+              role: b.role || '',
+              typeName: b.typeName || '',
+              requestedModel: b.requestedModel || '',
+              task: b.task || '',
+              spawnedBy: b.spawnedBy || '',
+              callerModel: b.callerModel || '',
+              toolSummary: b.toolSummary || '',
+              touchedFiles: Array.isArray(b.touchedFiles) ? b.touchedFiles : [],
+              trigger: b.trigger || null,
+              startMs: ms,
+              endMs: ms,
+              steps: 1,
+              cost: b.stepCost || 0,
+              inp: (b.inp || 0) + (b.cache || 0),
+              out: b.out || 0,
+            });
           }
         }
 
-        const segsHtml = bgSpans.map((sp) => {
+        const segsHtml = bgSpans.map((sp, idx) => {
           const leftPct = Math.max(0, Math.min(96, ((sp.startMs - tMin) / span) * 100));
           const widthPct = Math.max(2.5, Math.min(100 - leftPct, ((sp.endMs - sp.startMs) / span) * 100 + 2.5));
           const col = modelBandColor(sp.label);
           const showLbl = widthPct >= 14;
-          return `<div class="bg-seg" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${col}38;border:1px solid ${col}88" title="${esc(tr('bgSpanTip', sp.label, sp.steps, fmtUsd(sp.cost)))}">${showLbl ? esc(sp.label) : ''}</div>`;
+          const barText = sp.typeName || sp.role || sp.label;
+          window.__bgSpanTips[idx] = sp;
+          return `<div class="bg-seg" tabindex="0" data-bg-idx="${idx}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${col}38;border:1px solid ${col}88">${showLbl ? esc(barText) : ''}</div>`;
         }).join('');
 
-        bgRibbonHtml = `<div class="bg-ribbon" title="${esc(tr('bgRibbonTitle'))}"><span class="bg-ribbon-lbl">${esc(tr('bgTag'))}</span>${segsHtml}</div>`;
+        bgRibbonHtml = `<div class="bg-ribbon" aria-label="${esc(tr('bgRibbonTitle'))}"><span class="bg-ribbon-lbl">${esc(tr('bgTag'))}</span><div class="bg-ribbon-track">${segsHtml}</div></div>`;
       }
 
       const tStart = fmtTime(pts[0].ts) || '#1';
@@ -2624,7 +2825,7 @@
             </div>
           </div>
           <div class="card-body">
-            ${buildChartBlock(tlRaw, bgRaw)}
+            ${buildChartBlock(tlRaw, isDetailed ? bgRaw : [])}
           </div>
         </div>
       `;
@@ -2695,6 +2896,8 @@
               </table>
             </div>
           </div>
+
+          ${buildTriggerCard(s.triggerBreakdown, 'triggers', 'triggersTitle')}
         `;
       }
 
@@ -3190,6 +3393,7 @@
         </div>
 
         ${todayChatsCard}
+        ${isDetailed ? buildTriggerCard(d.triggerBreakdown, 'today_triggers', 'triggersDayTitle') : ''}
       `;
 
       root.querySelectorAll('tr[data-conv]').forEach((tr) => {
@@ -3516,6 +3720,177 @@
         document.getElementById('sync-time').textContent = tr('errShort');
       }
     }
+
+    // Floating rich tooltip for subagent spans (mounted on <body> so 3s polling never kills it)
+    const bgHoverTip = document.createElement('div');
+    bgHoverTip.id = 'bg-hover-tip';
+    bgHoverTip.className = 'bg-hover-tip';
+    document.body.appendChild(bgHoverTip);
+    let activeBgSeg = null;
+
+    function formatTriggerMeta(trig) {
+      if (!trig || !trig.kind) {
+        return { icon: '🤖', name: tr('trigKindModel'), badge: tr('trigKindModel'), cls: 'model', extra: '' };
+      }
+      const extra = Array.isArray(trig.secondary) && trig.secondary.length > 0
+        ? ` + ${trig.secondary.join(', ')}`
+        : '';
+      if (trig.kind === 'command') {
+        const isAuto = trig.mode === 'auto';
+        return {
+          icon: '⚡',
+          name: trig.label || '/boost',
+          badge: isAuto ? tr('trigKindAutoCmd') : tr('trigKindCmd'),
+          cls: isAuto ? 'auto' : 'cmd',
+          extra,
+        };
+      }
+      if (trig.kind === 'skill') {
+        const isAuto = trig.mode === 'auto';
+        return {
+          icon: isAuto ? '🤖' : '🎯',
+          name: trig.label || 'skill',
+          badge: isAuto ? tr('trigKindAutoSkill') : tr('trigKindSkill'),
+          cls: isAuto ? 'auto' : 'skill',
+          extra,
+        };
+      }
+      return { icon: '🤖', name: tr('trigKindModel'), badge: tr('trigKindModel'), cls: 'model', extra: '' };
+    }
+
+    function buildTriggerCard(triggers, cardId, titleKey) {
+      if (!Array.isArray(triggers) || triggers.length === 0) return '';
+      const rows = triggers.slice(0, 12).map((t) => {
+        const meta = formatTriggerMeta(t);
+        const subTitle = t.subagentCount > 0 ? tr('trigSubTip', t.subagentCount, fmtUsd(t.subagentCost || 0)) : '';
+        const showBadge = t.kind !== 'model';
+        return `
+          <tr>
+            <td>${meta.icon} <strong>${esc(meta.name)}</strong>${showBadge ? `<span class="trig-pill ${meta.cls}">${esc(meta.badge)}</span>` : ''}</td>
+            <td class="num">${t.hits || 0}</td>
+            <td class="num" title="${esc(subTitle)}">${t.subagentCount > 0 ? `<strong>${t.subagentCount}</strong>` : '<span class="muted">—</span>'}</td>
+            <td class="num"><strong>${fmtUsd(t.totalCost || 0)}</strong></td>
+          </tr>`;
+      }).join('');
+      return `
+        <div class="card${isCardCollapsed(cardId) ? ' is-collapsed' : ''}" data-card-id="${esc(cardId)}">
+          <div class="card-head" style="margin-bottom:6px">
+            <div class="card-title">${esc(tr(titleKey))} <span class="title-pill">${esc(tr('triggersPill', triggers.length))}</span></div>
+            ${collapseBtnHtml(cardId)}
+          </div>
+          <div class="card-body">
+            <table>
+              <thead>
+                <tr>
+                  <th>${esc(tr('thTrigger'))}</th>
+                  <th class="num">${esc(tr('thHits'))}</th>
+                  <th class="num">${esc(tr('thSubs'))}</th>
+                  <th class="num">$</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderBgHoverTip(sp) {
+      const isParallel = sp.source === 'parallel';
+      const typeTitle = isParallel
+        ? tr('bgTipParallel')
+        : (sp.typeName || tr('bgTag'));
+      const rolePart = (!isParallel && sp.role && sp.role !== sp.typeName)
+        ? `<span class="bg-tip-role">${esc(sp.role)}</span>`
+        : '';
+      const reqPart = (sp.requestedModel && sp.requestedModel !== 'inherit' && sp.requestedModel !== 'unknown')
+        ? ` <span class="muted">(${esc(tr('bgTipRequested', sp.requestedModel))})</span>`
+        : '';
+      const tokStr = `${fmtTokens(sp.inp || 0)} / ${fmtTokens(sp.out || 0)}`;
+      const callerName = sp.spawnedBy === '__main__'
+        ? tr('bgTipMainChat')
+        : (sp.spawnedBy || tr('bgTipMainChat'));
+      const callerFull = sp.callerModel ? `${callerName} (${shortModelLabel(sp.callerModel)})` : callerName;
+      const trigMeta = !isParallel ? formatTriggerMeta(sp.trigger) : null;
+      const trigRowHtml = trigMeta
+        ? `<div class="bg-tip-row"><span>${esc(tr('bgTipTrigger'))}</span> <b>${trigMeta.icon} ${esc(trigMeta.name)}${esc(trigMeta.extra)}</b>${sp.trigger?.kind !== 'model' ? `<span class="trig-pill ${trigMeta.cls}">${esc(trigMeta.badge)}</span>` : ''}</div>`
+        : '';
+      const toolMap = tr('bgTipToolMap') || {};
+      const activityText = sp.toolSummary
+        ? sp.toolSummary.split(',').filter(Boolean).map((pair) => {
+            const [k, v] = pair.split(':');
+            return `${toolMap[k] || k} ×${v}`;
+          }).join(' · ')
+        : '';
+      const filesText = Array.isArray(sp.touchedFiles) && sp.touchedFiles.length > 0
+        ? sp.touchedFiles.slice(0, 4).join(', ')
+        : '';
+      const taskText = isParallel
+        ? tr('bgTipParallelDesc')
+        : (sp.task || tr('bgTipNoTask'));
+      bgHoverTip.innerHTML = `
+        <div class="bg-tip-head">
+          <span class="bg-tip-type">${isParallel ? '⚡' : '🤖'} ${esc(typeTitle)}</span>
+          ${rolePart}
+        </div>
+        ${trigRowHtml}
+        ${!isParallel ? `<div class="bg-tip-row"><span>${esc(tr('bgTipCaller'))}</span> <b>${esc(callerFull)}</b></div>` : ''}
+        <div class="bg-tip-row"><span>${esc(tr('bgTipModel'))}</span> <b>${esc(sp.fullModel || sp.label)}</b>${reqPart}</div>
+        <div class="bg-tip-row"><b>${esc(tr('bgTipStats', sp.steps, fmtUsd(sp.cost), tokStr))}</b></div>
+        ${activityText ? `<div class="bg-tip-row"><span>${esc(tr('bgTipActivity'))}</span> <b>${esc(activityText)}</b></div>` : ''}
+        ${filesText ? `<div class="bg-tip-row"><span>${esc(tr('bgTipFiles'))}</span> <b>${esc(filesText)}</b></div>` : ''}
+        <div class="bg-tip-task">
+          <span class="bg-tip-task-lbl">${esc(tr('bgTipTask'))}</span>
+          ${esc(taskText)}
+        </div>
+      `;
+    }
+
+    function positionBgHoverTip(anchorEl) {
+      if (!anchorEl) return;
+      const r = anchorEl.getBoundingClientRect();
+      const pad = 8;
+      const tipW = bgHoverTip.offsetWidth || 260;
+      const tipH = bgHoverTip.offsetHeight || 110;
+      let left = r.left + r.width / 2 - tipW / 2;
+      left = Math.max(pad, Math.min(window.innerWidth - tipW - pad, left));
+      let top = r.top - tipH - 8;
+      if (top < pad) top = r.bottom + 8;
+      bgHoverTip.style.left = `${Math.round(left)}px`;
+      bgHoverTip.style.top = `${Math.round(top)}px`;
+    }
+
+    function showBgHoverTip(el) {
+      const idx = Number(el?.dataset?.bgIdx);
+      const sp = Array.isArray(window.__bgSpanTips) ? window.__bgSpanTips[idx] : null;
+      if (!sp) return;
+      activeBgSeg = el;
+      renderBgHoverTip(sp);
+      bgHoverTip.classList.add('show');
+      positionBgHoverTip(el);
+    }
+
+    function hideBgHoverTip() {
+      activeBgSeg = null;
+      bgHoverTip.classList.remove('show');
+    }
+
+    document.addEventListener('pointerover', (e) => {
+      const seg = e.target?.closest?.('.bg-seg[data-bg-idx]');
+      if (seg) showBgHoverTip(seg);
+    });
+    document.addEventListener('pointerout', (e) => {
+      if (!activeBgSeg) return;
+      const to = e.relatedTarget?.closest?.('.bg-seg[data-bg-idx]');
+      if (!to) hideBgHoverTip();
+    });
+    document.addEventListener('focusin', (e) => {
+      const seg = e.target?.closest?.('.bg-seg[data-bg-idx]');
+      if (seg) showBgHoverTip(seg);
+    });
+    document.addEventListener('focusout', (e) => {
+      if (activeBgSeg && !e.relatedTarget?.closest?.('.bg-seg[data-bg-idx]')) hideBgHoverTip();
+    });
 
     applyStaticI18n();
     applyHostTheme(null);

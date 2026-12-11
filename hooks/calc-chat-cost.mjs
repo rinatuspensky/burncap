@@ -27,6 +27,186 @@ const COMMIT_CMD_RE = /\bgit\s+commit\b/i;
 
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
+const SLASH_CMD_ALIASES = new Map([
+  ['boost', { key: 'cmd:/boost', label: '/boost', kind: 'command' }],
+  ['сложно', { key: 'cmd:/boost', label: '/boost', kind: 'command' }],
+  ['plan', { key: 'cmd:/plan', label: '/plan', kind: 'command' }],
+  ['план', { key: 'cmd:/plan', label: '/plan', kind: 'command' }],
+  ['teamwork', { key: 'cmd:/teamwork', label: '/teamwork', kind: 'command' }],
+  ['goal', { key: 'cmd:/goal', label: '/goal', kind: 'command' }],
+  ['цель', { key: 'cmd:/goal', label: '/goal', kind: 'command' }],
+  ['grill-me', { key: 'cmd:/grill-me', label: '/grill-me', kind: 'command' }],
+  ['интервью', { key: 'cmd:/grill-me', label: '/grill-me', kind: 'command' }],
+  ['swarm', { key: 'cmd:/swarm', label: '/swarm', kind: 'command' }],
+  ['compact', { key: 'cmd:/compact', label: '/compact', kind: 'command' }],
+  ['learn', { key: 'cmd:/learn', label: '/learn', kind: 'command' }],
+  ['browser', { key: 'cmd:/browser', label: '/browser', kind: 'command' }],
+  ['schedule', { key: 'cmd:/schedule', label: '/schedule', kind: 'command' }],
+  ['wave', { key: 'skill:wave', label: 'wave', kind: 'skill' }],
+  ['flow', { key: 'skill:flow', label: 'flow', kind: 'skill' }],
+  ['поток', { key: 'skill:flow', label: 'flow', kind: 'skill' }],
+  ['brain', { key: 'skill:brain', label: 'brain', kind: 'skill' }],
+  ['мозг', { key: 'skill:brain', label: 'brain', kind: 'skill' }],
+  ['brainux', { key: 'skill:brain', label: 'brain', kind: 'skill' }],
+  ['ux', { key: 'skill:ux', label: 'ux', kind: 'skill' }],
+  ['diag', { key: 'skill:diag', label: 'diag', kind: 'skill' }],
+  ['диаг', { key: 'skill:diag', label: 'diag', kind: 'skill' }],
+  ['drift', { key: 'skill:drift-guard', label: 'drift-guard', kind: 'skill' }],
+  ['дрейф', { key: 'skill:drift-guard', label: 'drift-guard', kind: 'skill' }],
+  ['phoenix', { key: 'skill:phoenix', label: 'phoenix', kind: 'skill' }],
+  ['феникс', { key: 'skill:phoenix', label: 'phoenix', kind: 'skill' }],
+  ['zvezda', { key: 'skill:zvezda', label: 'zvezda', kind: 'skill' }],
+  ['звезда', { key: 'skill:zvezda', label: 'zvezda', kind: 'skill' }],
+  ['north-star', { key: 'skill:zvezda', label: 'zvezda', kind: 'skill' }],
+  ['plandnya', { key: 'skill:plandnya', label: 'plandnya', kind: 'skill' }],
+  ['план-дня', { key: 'skill:plandnya', label: 'plandnya', kind: 'skill' }],
+  ['close-day', { key: 'skill:close-day', label: 'close-day', kind: 'skill' }],
+  ['закрытие', { key: 'skill:close-day', label: 'close-day', kind: 'skill' }],
+  ['rediska', { key: 'skill:rediska', label: 'rediska', kind: 'skill' }],
+  ['редиска', { key: 'skill:rediska', label: 'rediska', kind: 'skill' }],
+  ['cena', { key: 'skill:cena', label: 'cena', kind: 'skill' }],
+  ['цена', { key: 'skill:cena', label: 'cena', kind: 'skill' }],
+  ['cost', { key: 'skill:cena', label: 'cena', kind: 'skill' }],
+  ['финал', { key: 'skill:verification-loop', label: 'verification-loop', kind: 'skill' }],
+  ['article-critic', { key: 'skill:article-idea-critic', label: 'article-idea-critic', kind: 'skill' }],
+  ['идея', { key: 'skill:article-idea-critic', label: 'article-idea-critic', kind: 'skill' }],
+  ['generate-fresh-ideas', { key: 'skill:generate-fresh-ideas', label: 'generate-fresh-ideas', kind: 'skill' }],
+  ['идеи', { key: 'skill:generate-fresh-ideas', label: 'generate-fresh-ideas', kind: 'skill' }],
+]);
+
+const COLON_PREFIX_ALIASES = new Map([
+  ['план', { key: 'cmd:/plan', label: '/plan', kind: 'command' }],
+  ['сложно', { key: 'cmd:/boost', label: '/boost', kind: 'command' }],
+  ['цель', { key: 'cmd:/goal', label: '/goal', kind: 'command' }],
+  ['интервью', { key: 'cmd:/grill-me', label: '/grill-me', kind: 'command' }],
+  ['финал', { key: 'skill:verification-loop', label: 'verification-loop', kind: 'skill' }],
+  ['мозг', { key: 'skill:brain', label: 'brain', kind: 'skill' }],
+  ['brain', { key: 'skill:brain', label: 'brain', kind: 'skill' }],
+  ['ux', { key: 'skill:ux', label: 'ux', kind: 'skill' }],
+  ['диаг', { key: 'skill:diag', label: 'diag', kind: 'skill' }],
+  ['дрейф', { key: 'skill:drift-guard', label: 'drift-guard', kind: 'skill' }],
+  ['drift', { key: 'skill:drift-guard', label: 'drift-guard', kind: 'skill' }],
+  ['феникс', { key: 'skill:phoenix', label: 'phoenix', kind: 'skill' }],
+  ['phoenix', { key: 'skill:phoenix', label: 'phoenix', kind: 'skill' }],
+  ['звезда', { key: 'skill:zvezda', label: 'zvezda', kind: 'skill' }],
+  ['редиска', { key: 'skill:rediska', label: 'rediska', kind: 'skill' }],
+  ['цена', { key: 'skill:cena', label: 'cena', kind: 'skill' }],
+  ['flow', { key: 'skill:flow', label: 'flow', kind: 'skill' }],
+  ['поток', { key: 'skill:flow', label: 'flow', kind: 'skill' }],
+  ['идеи', { key: 'skill:generate-fresh-ideas', label: 'generate-fresh-ideas', kind: 'skill' }],
+]);
+
+function addTriggerUnique(list, item) {
+  if (!item || !item.key) return;
+  const existing = list.find((x) => x.key === item.key);
+  if (existing) {
+    if (existing.mode !== 'manual' && item.mode === 'manual') existing.mode = 'manual';
+    return;
+  }
+  list.push({ ...item });
+}
+
+export function detectUserTurnTriggers(rawContent) {
+  const txt = String(rawContent || '');
+  const found = [];
+  const reqMatch = txt.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
+  const req = (reqMatch ? reqMatch[1] : txt).trim();
+  const isBurnCapNotice = /^🔥/u.test(req);
+
+  // 1. Explicit slash commands in user request text (skip quoted BurnCap notices)
+  if (!isBurnCapNotice && req) {
+    const slashRe = /(?:^|[\s(])\/([a-zа-яё][a-zа-яё0-9_-]{1,28})(?=$|[\s.,!?;:)])/giu;
+    let m;
+    while ((m = slashRe.exec(req)) !== null) {
+      const token = m[1].toLowerCase();
+      const spec = SLASH_CMD_ALIASES.get(token);
+      if (spec) {
+        addTriggerUnique(found, { ...spec, mode: 'manual' });
+      }
+    }
+    const colonM = req.match(/^([a-zа-яё-]+)\s*:/iu);
+    if (colonM) {
+      const spec = COLON_PREFIX_ALIASES.get(colonM[1].toLowerCase());
+      if (spec) addTriggerUnique(found, { ...spec, mode: 'manual' });
+    }
+  }
+
+  // 2. Built-in Antigravity XML tags attached to USER_INPUT
+  if (/<ORCHESTRATOR>/i.test(txt)) {
+    const hasExplicitTeamwork = found.some((x) => x.key === 'cmd:/teamwork');
+    const hasExplicitBoost = found.some((x) => x.key === 'cmd:/boost');
+    if (!hasExplicitTeamwork && !hasExplicitBoost) {
+      addTriggerUnique(found, { key: 'cmd:/boost', label: '/boost', kind: 'command', mode: 'auto' });
+    }
+  }
+  if (/<GRILL_ME>/i.test(txt)) {
+    addTriggerUnique(found, { key: 'cmd:/grill-me', label: '/grill-me', kind: 'command', mode: 'manual' });
+  }
+  if (/<LEARN>/i.test(txt)) {
+    addTriggerUnique(found, { key: 'cmd:/learn', label: '/learn', kind: 'command', mode: 'manual' });
+  }
+  if (/<PLAN>/i.test(txt)) {
+    addTriggerUnique(found, { key: 'cmd:/plan', label: '/plan', kind: 'command', mode: 'manual' });
+  }
+  if (/<GOAL>/i.test(txt)) {
+    addTriggerUnique(found, { key: 'cmd:/goal', label: '/goal', kind: 'command', mode: 'manual' });
+  }
+  if (/<TEAMWORK>/i.test(txt)) {
+    addTriggerUnique(found, { key: 'cmd:/teamwork', label: '/teamwork', kind: 'command', mode: 'manual' });
+  }
+
+  const skillTagRe = /<SKILL>([\s\S]*?)<\/SKILL>/gi;
+  let sm;
+  while ((sm = skillTagRe.exec(txt)) !== null) {
+    const body = sm[1] || '';
+    const nameM =
+      body.match(/use the "([^"]+)" skill/i) ||
+      body.match(/(?:^|[\\/])skills[\\/]([^\\/]+)[\\/]SKILL\.md/i);
+    const skillName = nameM ? nameM[1].trim().toLowerCase() : '';
+    if (skillName) {
+      addTriggerUnique(found, { key: `skill:${skillName}`, label: skillName, kind: 'skill', mode: 'manual' });
+    }
+  }
+
+  return found;
+}
+
+function extractSkillNameFromPath(rawPath) {
+  const clean = String(rawPath || '').replace(/^"+|"+$/g, '').trim();
+  const m = clean.match(/(?:^|[\\/])skills[\\/]([^\\/]+)[\\/]SKILL\.md$/i);
+  return m ? m[1].trim().toLowerCase() : '';
+}
+
+function resolveSubagentTrigger(callToolName, typeName, currentTurnTriggers) {
+  const cleanType = String(typeName || '').replace(/^"+|"+$/g, '').trim();
+  if (/^DeepInvestigator/i.test(cleanType)) {
+    const explicitBoost = currentTurnTriggers.find((t) => t.key === 'cmd:/boost');
+    return {
+      key: 'cmd:/boost',
+      label: '/boost',
+      kind: 'command',
+      mode: explicitBoost?.mode || 'auto',
+    };
+  }
+  if (callToolName === 'swarm') {
+    const explicit = currentTurnTriggers.find((t) => t.key === 'cmd:/swarm' || t.key === 'cmd:/teamwork');
+    if (explicit) return { ...explicit };
+    return { key: 'cmd:/swarm', label: '/swarm', kind: 'command', mode: 'auto' };
+  }
+  const active = currentTurnTriggers.filter((t) => t.key !== 'cmd:/compact');
+  if (active.length > 0) {
+    const rank = (t) =>
+      (t.kind === 'command' && t.mode === 'manual' ? 4 :
+       t.kind === 'skill' && t.mode === 'manual' ? 3 :
+       t.kind === 'skill' && t.mode === 'auto' ? 2 : 1);
+    const sorted = [...active].sort((a, b) => rank(b) - rank(a));
+    const primary = sorted[0];
+    const extra = sorted.slice(1).map((x) => x.label);
+    return extra.length > 0 ? { ...primary, secondary: extra } : { ...primary };
+  }
+  return { key: 'model:subagent', label: 'model', kind: 'model', mode: 'auto' };
+}
+
 function loadPricing() {
   const loaded = loadCorePricing();
   if (loaded && typeof loaded === 'object') return loaded;
@@ -135,6 +315,26 @@ function resolveTranscript(convId, explicitPath = '') {
   return fs.existsSync(candidate) ? candidate : '';
 }
 
+function summarizeSubagentTask(raw, maxLen = 140) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  const m = s.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
+  if (m) s = m[1].trim();
+  s = s.replace(/<\/?(?:original_task|prior_attempt|user_request|system_message|context)[^>]*>/gi, ' ');
+  s = s.replace(/\*{0,2}(?:Task|Additional Context)\*{0,2}\s*:\s*/gi, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
+  if (s.length > maxLen) return `${s.slice(0, maxLen - 1).trimEnd()}…`;
+  return s;
+}
+
+function shortFileBase(rawPath) {
+  const clean = String(rawPath || '').replace(/^"+|"+$/g, '').trim();
+  if (!clean) return '';
+  const base = path.basename(clean);
+  if (!base || base === '.' || base === '..') return '';
+  return base;
+}
+
 /**
  * Analyzes a conversation transcript (+ discovered child subagent transcripts up to depth 1).
  */
@@ -153,10 +353,56 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   const timeline = []; // time-series for HUD chart
   const editedFiles = new Set();
   const fileEditCounts = new Map();
+  const toolCounts = new Map();
+  const touchedFiles = [];
+  const touchedFileSet = new Set();
   const subagentIds = new Set();
   const subagentMeta = new Map();
   const pendingSubagentCalls = [];
   const unpricedModels = new Set();
+  const triggerMap = new Map();
+  let currentTurnTriggers = [];
+
+  function recordTriggerHit(trItem) {
+    if (!trItem || !trItem.key) return null;
+    const prev = triggerMap.get(trItem.key) || {
+      key: trItem.key,
+      label: trItem.label,
+      kind: trItem.kind,
+      mode: trItem.mode || 'auto',
+      hits: 0,
+      directSteps: 0,
+      directCost: 0,
+      subagentCount: 0,
+      subagentSteps: 0,
+      subagentCost: 0,
+    };
+    if (prev.mode !== 'manual' && trItem.mode === 'manual') prev.mode = 'manual';
+    prev.hits += 1;
+    triggerMap.set(trItem.key, prev);
+    return prev;
+  }
+
+  function ensureTriggerBucket(trItem) {
+    if (!trItem || !trItem.key) return null;
+    if (!triggerMap.has(trItem.key)) {
+      triggerMap.set(trItem.key, {
+        key: trItem.key,
+        label: trItem.label,
+        kind: trItem.kind,
+        mode: trItem.mode || 'auto',
+        hits: 0,
+        directSteps: 0,
+        directCost: 0,
+        subagentCount: 0,
+        subagentSteps: 0,
+        subagentCost: 0,
+      });
+    }
+    const bucket = triggerMap.get(trItem.key);
+    if (bucket.mode !== 'manual' && trItem.mode === 'manual') bucket.mode = 'manual';
+    return bucket;
+  }
 
   let plannerSteps = 0;
   let userTurns = 0;
@@ -247,6 +493,10 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       const txt = String(obj.content || '');
       if (/<USER_REQUEST>\s*\/compact\s*<\/USER_REQUEST>/i.test(txt)) {
         pendingCompaction = true;
+      }
+      currentTurnTriggers = detectUserTurnTriggers(txt);
+      for (const trItem of currentTurnTriggers) {
+        if (trItem.key !== 'cmd:/compact') recordTriggerHit(trItem);
       }
       const hasImg =
         txt.includes('.user_uploaded') ||
@@ -385,6 +635,19 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       const stepQuota = stepCost * (spec.quotaWeight || 1.0);
       const baseModel = getBaseModelName(spec.label);
       runningCumCost += stepCost;
+      if (!isStaleParallelStep) {
+        const activeTurnTr = currentTurnTriggers.filter((t) => t.key !== 'cmd:/compact');
+        if (activeTurnTr.length > 0) {
+          const share = stepCost / activeTurnTr.length;
+          for (const trItem of activeTurnTr) {
+            const bucket = ensureTriggerBucket(trItem);
+            if (bucket) {
+              bucket.directSteps += 1;
+              bucket.directCost += share;
+            }
+          }
+        }
+      }
       if (isStaleParallelStep) {
         localBgTimeline.push({
           ts: obj.created_at || '',
@@ -395,6 +658,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
           inp,
           cache,
           out,
+          source: 'parallel',
         });
         if (timeline.length > 0) {
           timeline[timeline.length - 1].cumCost = runningCumCost;
@@ -456,6 +720,27 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
           pendingToolKinds.push(classifyToolCall(tc));
           const name = tc?.name || '';
           const args = tc?.args || {};
+          if (name) toolCounts.set(name, (toolCounts.get(name) || 0) + 1);
+          const candidatePath = args.Path || args.path || args.FilePath || args.Arguments?.relative_path || '';
+          if (candidatePath && touchedFiles.length < 6) {
+            const base = shortFileBase(candidatePath);
+            if (base && !touchedFileSet.has(base)) {
+              touchedFileSet.add(base);
+              touchedFiles.push(base);
+            }
+          }
+          if (name === 'read_file') {
+            const autoSkill = extractSkillNameFromPath(args.Path || args.path || '');
+            if (autoSkill) {
+              const skillKey = `skill:${autoSkill}`;
+              const alreadyInTurn = currentTurnTriggers.find((t) => t.key === skillKey);
+              if (!alreadyInTurn) {
+                const autoTr = { key: skillKey, label: autoSkill, kind: 'skill', mode: 'auto' };
+                currentTurnTriggers.push(autoTr);
+                recordTriggerHit(autoTr);
+              }
+            }
+          }
           if (name === 'edit_file' || name === 'write_file') {
             const p = String(args.Path || '').replace(/^"+|"+$/g, '');
             const isArtifact = Boolean(args.ArtifactMetadata) || p.includes('\\brain\\') || p.includes('/brain/');
@@ -497,11 +782,37 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
             }
           } else if (name === 'invoke_subagent' || name === 'swarm' || name === 'run_workflow') {
             subagentCallsPending += 1;
+            const callerModel = spec.label;
             if (name === 'invoke_subagent') {
+              const typeName = String(args.TypeName || '');
+              const trigger = resolveSubagentTrigger(name, typeName, currentTurnTriggers);
               pendingSubagentCalls.push({
                 role: String(args.Role || args.TypeName || 'subagent'),
                 requestedModel: String(args.Model || 'inherit'),
-                typeName: String(args.TypeName || ''),
+                typeName,
+                task: summarizeSubagentTask(args.Prompt || ''),
+                callerModel,
+                trigger,
+              });
+            } else if (name === 'swarm' && args.action === 'add') {
+              const trigger = resolveSubagentTrigger(name, 'swarm', currentTurnTriggers);
+              pendingSubagentCalls.push({
+                role: String(args.name || 'swarm-worker'),
+                requestedModel: String(args.model || 'inherit'),
+                typeName: 'swarm',
+                task: summarizeSubagentTask(args.brief || ''),
+                callerModel,
+                trigger,
+              });
+            } else if (name === 'run_workflow') {
+              const trigger = resolveSubagentTrigger(name, 'run_workflow', currentTurnTriggers);
+              pendingSubagentCalls.push({
+                role: 'workflow',
+                requestedModel: 'inherit',
+                typeName: 'run_workflow',
+                task: summarizeSubagentTask(args.Description || ''),
+                callerModel,
+                trigger,
               });
             }
             pendingCmdKinds.push(null);
@@ -584,7 +895,20 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
           subStats.requestedModel = meta.requestedModel;
           subStats.role = meta.role;
           subStats.typeName = meta.typeName;
+          subStats.task = meta.task || '';
+          subStats.callerModel = meta.callerModel || '';
+          subStats.trigger = meta.trigger || { key: 'model:subagent', label: 'model', kind: 'model', mode: 'auto' };
+        } else {
+          subStats.trigger = { key: 'model:subagent', label: 'model', kind: 'model', mode: 'auto' };
         }
+        const trBucket = ensureTriggerBucket(subStats.trigger);
+        if (trBucket) {
+          if (subStats.trigger.key === 'model:subagent') trBucket.hits += 1;
+          trBucket.subagentCount += 1;
+          trBucket.subagentSteps += subStats.grandSteps || 0;
+          trBucket.subagentCost += subStats.grandCost || 0;
+        }
+        subStats.spawnedBy = depth === 0 ? '__main__' : '';
         for (const u of (subStats.unpricedModels || [])) unpricedModels.add(u);
         for (const bm of (subStats.byModel || [])) {
           routingMap.push({
@@ -636,6 +960,9 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   for (const a of subagents) {
     for (const m of (a.byModel || [])) mergeSubModel(m);
     for (const m of (a.subByModel || [])) mergeSubModel(m);
+    const parentLabel = a.typeName && a.role && a.role !== a.typeName
+      ? `${a.typeName} (${a.role})`
+      : (a.typeName || a.role || 'subagent');
     for (const p of (a.timeline || [])) {
       bgTimeline.push({
         ts: p.ts || '',
@@ -646,9 +973,27 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
         inp: p.inp || 0,
         cache: p.cache || 0,
         out: p.out || 0,
+        source: 'subagent',
+        role: a.role || '',
+        typeName: a.typeName || '',
+        requestedModel: a.requestedModel || '',
+        task: a.task || '',
+        spawnedBy: a.spawnedBy || '__main__',
+        callerModel: a.callerModel || '',
+        toolSummary: a.toolSummary || '',
+        touchedFiles: a.touchedFiles || [],
+        trigger: a.trigger || null,
       });
     }
-    for (const p of (a.bgTimeline || [])) bgTimeline.push(p);
+    for (const p of (a.bgTimeline || [])) {
+      const inheritedTrigger =
+        p.trigger && p.trigger.key !== 'model:subagent' ? p.trigger : (a.trigger || p.trigger || null);
+      bgTimeline.push({
+        ...p,
+        trigger: inheritedTrigger,
+        spawnedBy: p.spawnedBy && p.spawnedBy !== '__main__' ? p.spawnedBy : parentLabel,
+      });
+    }
   }
   bgTimeline.sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0));
   const subByModel = [...subByModelMap.values()].sort((a, b) => b.cost - a.cost);
@@ -783,15 +1128,46 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     settings: loadBurnCapSettings(),
   });
 
+  const toolBuckets = { read: 0, edit: 0, cmd: 0, search: 0, mcp: 0, sub: 0 };
+  for (const [tName, cnt] of toolCounts.entries()) {
+    if (tName === 'read_file' || tName === 'view_file' || tName === 'view_file_outline') toolBuckets.read += cnt;
+    else if (tName === 'edit_file' || tName === 'write_file' || tName === 'replace_file_content') toolBuckets.edit += cnt;
+    else if (tName === 'run_command' || tName === 'manage_task') toolBuckets.cmd += cnt;
+    else if (tName === 'search_web' || tName === 'grep_search' || tName === 'find_by_name') toolBuckets.search += cnt;
+    else if (tName === 'call_mcp_tool') toolBuckets.mcp += cnt;
+    else if (tName === 'invoke_subagent' || tName === 'swarm' || tName === 'run_workflow') toolBuckets.sub += cnt;
+  }
+  const toolSummary = Object.entries(toolBuckets)
+    .filter(([, cnt]) => cnt > 0)
+    .map(([k, cnt]) => `${k}:${cnt}`)
+    .join(',');
+
+  const triggerBreakdown = [...triggerMap.values()]
+    .map((t) => ({
+      ...t,
+      totalCost: (t.directCost || 0) + (t.subagentCost || 0),
+    }))
+    .filter((t) => t.hits > 0 || t.subagentCount > 0 || t.totalCost > 0)
+    .sort((a, b) => (b.totalCost - a.totalCost) || (b.subagentCount - a.subagentCount) || (b.hits - a.hits));
+
+  const subagentTriggers = [...subagentMeta.entries()].map(([subId, meta]) => ({
+    subId,
+    trigger: meta.trigger || { key: 'model:subagent', label: 'model', kind: 'model', mode: 'auto' },
+  }));
+
   return {
     convId,
     plannerSteps,
+    toolSummary,
+    touchedFiles: touchedFiles.slice(0, 4),
     grandSteps,
     userTurns,
     modelSwitches,
     byModel: [...byModel.values()].sort((a, b) => b.cost - a.cost),
     subByModel,
     subagents,
+    triggerBreakdown,
+    subagentTriggers,
     totalInp,
     totalCache,
     totalOut,

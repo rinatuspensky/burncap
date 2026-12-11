@@ -566,22 +566,39 @@ try {
   const handoffHint =
     ' Нажми «✨ Новый чат» в правом верхнем углу [🔥 BurnCap](sidecar://chat-cost-hud/hud/) — скопирует промпт, просто вставь в новый чат.';
 
-  const redLine = preferNewChat
+  const redHeadline = preferNewChat
     ? isSevereFatigue
-      ? `🔥🔥 ${totalPassedText} — /compact уже не поможет, нужен новый чат. После 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${handoffHint}${modelHint}`
-      : `🔥🔥 ${totalPassedText} — нужен новый чат вместо /compact. После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${handoffHint}${modelHint}`
-    : `🔥🔥 Контекст ${winShort} — на грани ${redThresholdText}. Сделай /compact перед следующим шагом: пока чат свежий, сжатие не режет качество и ${redSaveText}.${modelHint}`;
+      ? `BurnCap · ${totalPassedText} — срочно новый чат`
+      : `BurnCap · ${totalPassedText} — нужен новый чат вместо /compact`
+    : `BurnCap · Контекст ${winShort} — на грани ${redThresholdText}`;
 
-  const yellowLine = preferNewChat
+  const redBody = preferNewChat
     ? isSevereFatigue
-      ? `🔥🔥 ${totalPassedText} — /compact уже не поможет, нужен новый чат. После 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${handoffHint}${modelHint}`
-      : `🔥 ${totalPassedText} — лучше начать новый чат вместо /compact. После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${handoffHint}${modelHint}`
-    : `🔥 Контекст ${winShort} из ${thresholdLabel}${untilRateNote}. ${totalIntro}чат чистый (КПД 61–83, ошибок почти нет), поэтому ${compactOrd}/compact сейчас выгоден и удержит темп.${modelHint}`;
+      ? `/compact уже не поможет: после 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${handoffHint}${modelHint}`
+      : `После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${handoffHint}${modelHint}`
+    : `Сделай \`/compact\` перед следующим шагом: пока чат свежий, сжатие не режет качество и ${redSaveText}.${modelHint}`;
+
+  const yellowHeadline = preferNewChat
+    ? isSevereFatigue
+      ? `BurnCap · ${totalPassedText} — срочно новый чат`
+      : `BurnCap · ${totalPassedText} — лучше начать новый чат`
+    : `BurnCap · Контекст ${winShort} / ${thresholdLabel}${untilRateNote}`;
+
+  const yellowBody = preferNewChat
+    ? isSevereFatigue
+      ? `/compact уже не поможет: после 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${handoffHint}${modelHint}`
+      : `После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${handoffHint}${modelHint}`
+    : `${totalIntro}чат чистый (КПД 61–83, ошибок почти нет), поэтому ${compactOrd}\`/compact\` сейчас выгоден и удержит темп.${modelHint}`;
+
+  const alertType = targetTier === 'red' || isSevereFatigue ? 'CAUTION' : 'WARNING';
+  const alertHeadline = targetTier === 'red' ? redHeadline : yellowHeadline;
+  const alertBody = targetTier === 'red' ? redBody : yellowBody;
+  const alertBlock = `> [!${alertType}]\n> **${alertHeadline}**\n> ${alertBody}`;
 
   const agentInstruction =
     targetTier === 'red'
-      ? `[BurnCap — 🔥🔥 95%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа добавь одну короткую строку строго с меткой в начале: "${redLine}"`
-      : `[BurnCap — 🔥 70%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа добавь одну короткую строку строго с меткой в начале: "${yellowLine}"`;
+      ? `[BurnCap — 🔥🔥 95%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений:\n\n${alertBlock}`
+      : `[BurnCap — 🔥 70%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений:\n\n${alertBlock}`;
 
   respond({
     injectSteps: [

@@ -348,6 +348,8 @@ function getTodayData() {
           compactCount: stats.compactCount || 0,
           hookBlocks: stats.hookBlocks || 0,
           tokens: stats.totalInp + stats.totalCache + stats.totalOut,
+          triggers: Array.isArray(stats.triggerBreakdown) ? stats.triggerBreakdown : [],
+          subagentTriggers: Array.isArray(stats.subagentTriggers) ? stats.subagentTriggers : [],
         };
         const steps7d = [];
         if (Array.isArray(stats.timeline)) {
@@ -410,6 +412,55 @@ function getTodayData() {
   const totalHookBlocks = chats.reduce((s, c) => s + (c.hookBlocks || 0), 0);
   const avgScore = chats.length > 0 ? Math.round(chats.reduce((s, c) => s + c.score, 0) / chats.length) : 0;
 
+  // Aggregate commands, skills, and subagent costs across today's sessions
+  const chatById = new Map(chats.map((c) => [c.id, c]));
+  const dayTriggerMap = new Map();
+  function mergeDayTrigger(t) {
+    if (!t || !t.key) return null;
+    const prev = dayTriggerMap.get(t.key) || {
+      key: t.key,
+      label: t.label,
+      kind: t.kind,
+      mode: t.mode || 'auto',
+      hits: 0,
+      directSteps: 0,
+      directCost: 0,
+      subagentCount: 0,
+      subagentSteps: 0,
+      subagentCost: 0,
+    };
+    if (prev.mode !== 'manual' && t.mode === 'manual') prev.mode = 'manual';
+    dayTriggerMap.set(t.key, prev);
+    return prev;
+  }
+  const attributedSubs = new Set();
+  for (const c of chats) {
+    for (const t of (c.triggers || [])) {
+      const b = mergeDayTrigger(t);
+      if (!b) continue;
+      b.hits += t.hits || 0;
+      b.directSteps += t.directSteps || 0;
+      b.directCost += t.directCost || 0;
+    }
+    for (const st of (c.subagentTriggers || [])) {
+      if (!st?.subId || attributedSubs.has(st.subId)) continue;
+      const child = chatById.get(st.subId);
+      if (!child) continue;
+      attributedSubs.add(st.subId);
+      const tr = st.trigger || { key: 'model:subagent', label: 'model', kind: 'model', mode: 'auto' };
+      const b = mergeDayTrigger(tr);
+      if (!b) continue;
+      if (tr.key === 'model:subagent') b.hits += 1;
+      b.subagentCount += 1;
+      b.subagentSteps += child.steps || 0;
+      b.subagentCost += child.cost || 0;
+    }
+  }
+  const triggerBreakdown = [...dayTriggerMap.values()]
+    .map((t) => ({ ...t, totalCost: (t.directCost || 0) + (t.subagentCost || 0) }))
+    .filter((t) => t.hits > 0 || t.subagentCount > 0 || t.totalCost > 0)
+    .sort((a, b) => (b.totalCost - a.totalCost) || (b.subagentCount - a.subagentCount) || (b.hits - a.hits));
+
   const result = {
     date: todayStr,
     count: chats.length,
@@ -422,7 +473,8 @@ function getTodayData() {
     totalCompactCount,
     totalHookBlocks,
     avgScore,
-    topChats: chats.slice(0, 8),
+    triggerBreakdown,
+    topChats: chats.slice(0, 8).map(({ triggers, subagentTriggers, ...rest }) => rest),
     quotaLimits,
     limits: {
       window5h: finalizeWindow(map5h),

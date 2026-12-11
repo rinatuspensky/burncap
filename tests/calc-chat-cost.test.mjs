@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeConversation } from '../hooks/calc-chat-cost.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { analyzeConversation, detectUserTurnTriggers } from '../hooks/calc-chat-cost.mjs';
 
 test('calc-chat-cost: analyzes current conversation without throwing', async () => {
   const res = await analyzeConversation('b5730104-6e3f-4108-b3c0-b1b057979033');
@@ -10,4 +13,83 @@ test('calc-chat-cost: analyzes current conversation without throwing', async () 
   assert.equal(typeof res.compactSavingsUsd, 'number');
   assert.equal(typeof res.totalSavingsUsd, 'number');
   assert.ok(Array.isArray(res.timeline));
+});
+
+test('calc-chat-cost: bgTimeline preserves subagent typeName, role, model, task and trigger', async () => {
+  const res = await analyzeConversation('93cf8c93-c033-430a-9541-0fa9bc899fa1');
+  if (!res || !Array.isArray(res.bgTimeline) || res.bgTimeline.length === 0) return;
+  const subPoint = res.bgTimeline.find((p) => p.source === 'subagent');
+  assert.ok(subPoint, 'expected at least one child subagent entry in bgTimeline');
+  assert.ok(subPoint.model && subPoint.model.length > 0, 'expected full model name');
+  assert.ok(subPoint.typeName || subPoint.role, 'expected typeName or role');
+  assert.ok(subPoint.task && subPoint.task.length > 0, 'expected extracted task summary');
+  assert.ok(subPoint.trigger && subPoint.trigger.label === '/boost', 'expected /boost trigger on subagent');
+  assert.ok(Array.isArray(res.triggerBreakdown) && res.triggerBreakdown.some((t) => t.key === 'cmd:/boost'));
+});
+
+test('detectUserTurnTriggers: parses slash commands, XML tags, skills and ignores BurnCap notices', () => {
+  const t1 = detectUserTurnTriggers('<USER_REQUEST>Исследуй рынок /boost</USER_REQUEST>\n<ORCHESTRATOR>...</ORCHESTRATOR>');
+  assert.equal(t1.length, 1);
+  assert.deepEqual(t1[0], { key: 'cmd:/boost', label: '/boost', kind: 'command', mode: 'manual' });
+
+  const t2 = detectUserTurnTriggers('<USER_REQUEST>составь /план и разбери</USER_REQUEST>\n<GRILL_ME>interview</GRILL_ME>');
+  assert.ok(t2.some((x) => x.key === 'cmd:/plan' && x.mode === 'manual'));
+  assert.ok(t2.some((x) => x.key === 'cmd:/grill-me' && x.mode === 'manual'));
+
+  const t3 = detectUserTurnTriggers('<USER_REQUEST>проверь экран</USER_REQUEST>\n<SKILL>The user requested you read and use the "ux" skill. The path to the skill file is: C:\\Users\\Rinat\\.gemini\\config\\skills\\ux\\SKILL.md</SKILL>');
+  assert.deepEqual(t3, [{ key: 'skill:ux', label: 'ux', kind: 'skill', mode: 'manual' }]);
+
+  const t4 = detectUserTurnTriggers('<USER_REQUEST>🔥 BurnCap: окно 171K — сделай /compact</USER_REQUEST>');
+  assert.deepEqual(t4, []);
+});
+
+test('analyzeConversation: tracks manual commands, auto-skills and triggerBreakdown', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-trig-'));
+  const tf = path.join(tmpDir, 'transcript.jsonl');
+  const lines = [
+    JSON.stringify({
+      type: 'USER_INPUT',
+      step_index: 0,
+      content: '<USER_REQUEST>Сделай фичу /plan</USER_REQUEST>',
+    }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      step_index: 1,
+      created_at: '2026-12-11T10:00:00Z',
+      model: 'gemini-4-neon-medium',
+      input_tokens: 4000,
+      cache_read_tokens: 10000,
+      output_tokens: 500,
+      tool_calls: [
+        { name: 'read_file', args: { Path: 'C:\\Users\\Rinat\\.gemini\\config\\skills\\verification-loop\\SKILL.md' } },
+      ],
+    }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      step_index: 2,
+      created_at: '2026-12-11T10:00:05Z',
+      model: 'gemini-4-neon-medium',
+      input_tokens: 2000,
+      cache_read_tokens: 14000,
+      output_tokens: 400,
+      tool_calls: [],
+    }),
+  ];
+  fs.writeFileSync(tf, lines.join('\n'), 'utf8');
+  try {
+    const res = analyzeConversation('synthetic-trig-test', tf);
+    assert.ok(res && Array.isArray(res.triggerBreakdown));
+    const planRow = res.triggerBreakdown.find((t) => t.key === 'cmd:/plan');
+    const autoSkillRow = res.triggerBreakdown.find((t) => t.key === 'skill:verification-loop');
+    assert.ok(planRow, 'expected /plan in triggerBreakdown');
+    assert.equal(planRow.mode, 'manual');
+    assert.equal(planRow.hits, 1);
+    assert.ok(planRow.totalCost > 0);
+    assert.ok(autoSkillRow, 'expected auto-skill verification-loop in triggerBreakdown');
+    assert.equal(autoSkillRow.mode, 'auto');
+    assert.equal(autoSkillRow.kind, 'skill');
+    assert.equal(autoSkillRow.hits, 1);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
