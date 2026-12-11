@@ -336,9 +336,9 @@
     "qwen-plus": {
       "label": "Qwen Plus",
       "tier": "light",
-      "input": 0.4,
-      "cacheRead": 0.04,
-      "output": 1.2,
+      "input": 0.26,
+      "cacheRead": 0.052,
+      "output": 0.78,
       "tieredThreshold": 256000,
       "tieredMultiplier": 2,
       "quotaWeight": 0.4,
@@ -346,6 +346,6 @@
       "openrouterId": "qwen/qwen-plus"
     }
   },
-  "syncedAt": "2026-12-11T08:26:31.607Z",
+  "syncedAt": "2026-12-11T08:33:50.731Z",
   "syncedFrom": "https://openrouter.ai/api/v1/models + https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
 }

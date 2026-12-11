@@ -90,12 +90,14 @@ export async function syncPricingFromOpenRouter(opts = {}) {
 
   for (const [key, spec] of Object.entries(pricing.models || {})) {
     const mapping = OPENROUTER_MAP.find((m) => key.startsWith(m.prefix));
-    if (!mapping) {
+    const orId = mapping?.orId || spec?.openrouterId || '';
+    if (!orId) {
       skipped.push(key);
       continue;
     }
-    const orModel = byId.get(mapping.orId);
-    const llEntry = litellm ? mapping.litellmIds.map((id) => litellm[id]).find(Boolean) : null;
+    const orModel = byId.get(orId);
+    const candidateLlIds = mapping?.litellmIds || [key, orId, orId.split('/').pop()].filter(Boolean);
+    const llEntry = litellm ? candidateLlIds.map((id) => litellm[id]).find(Boolean) : null;
 
     if (!orModel?.pricing && !llEntry) {
       skipped.push(key);
@@ -107,7 +109,7 @@ export async function syncPricingFromOpenRouter(opts = {}) {
       spec.input = toPerMillion(p.prompt, spec.input);
       spec.cacheRead = toPerMillion(p.input_cache_read, spec.cacheRead);
       spec.output = toPerMillion(p.completion, spec.output);
-      spec.openrouterId = mapping.orId;
+      spec.openrouterId = orId;
     } else if (llEntry) {
       spec.input = toPerMillion(llEntry.input_cost_per_token, spec.input);
       spec.cacheRead = toPerMillion(llEntry.cache_read_input_token_cost, spec.cacheRead);
@@ -127,7 +129,7 @@ export async function syncPricingFromOpenRouter(opts = {}) {
         }
       }
     }
-    updated.push(`${key} (${mapping.orId})`);
+    updated.push(`${key} (${orId})`);
   }
 
   // Keep defaultModel aligned with gemini-4-hydrogen if present
