@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { analyzeConversation, detectUserTurnTriggers } from '../hooks/calc-chat-cost.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 test('calc-chat-cost: analyzes current conversation without throwing', async () => {
   const res = await analyzeConversation('b5730104-6e3f-4108-b3c0-b1b057979033');
@@ -89,6 +93,52 @@ test('analyzeConversation: tracks manual commands, auto-skills and triggerBreakd
     assert.equal(autoSkillRow.mode, 'auto');
     assert.equal(autoSkillRow.kind, 'skill');
     assert.equal(autoSkillRow.hits, 1);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('context-watchdog: formats WARNING alert with blank quote line, bullets and clean BurnCap link', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-wd-'));
+  const tf = path.join(tmpDir, 'transcript.jsonl');
+  const convId = `wd-test-${Date.now()}`;
+  const lines = [
+    JSON.stringify({ type: 'USER_INPUT', step_index: 0, content: '<USER_REQUEST>поправь код</USER_REQUEST>' }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      step_index: 1,
+      model: 'gemini-4-neon-medium',
+      input_tokens: 150000,
+      cache_read_tokens: 4500000,
+      output_tokens: 1000,
+    }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      step_index: 2,
+      model: 'gemini-4-neon-medium',
+      input_tokens: 15000,
+      cache_read_tokens: 100000,
+      output_tokens: 500,
+    }),
+    JSON.stringify({ type: 'USER_INPUT', step_index: 3, content: '<USER_REQUEST>дальше</USER_REQUEST>' }),
+  ];
+  fs.writeFileSync(tf, lines.join('\n'), 'utf8');
+  try {
+    const watchdogPath = path.resolve(__dirname, '..', 'hooks', 'context-watchdog.mjs');
+    const out = execFileSync(process.execPath, [watchdogPath], {
+      input: JSON.stringify({
+        conversationId: convId,
+        transcriptPath: tf,
+        lastUserInput: '<USER_REQUEST>следующий шаг</USER_REQUEST>',
+      }),
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(out);
+    const msg = parsed?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
+    assert.ok(msg.includes('> [!WARNING]\n> **BurnCap · '), 'expected WARNING alert header');
+    assert.ok(msg.includes('\n>\n> - **Почему:**'), 'expected blank quote line and bullet list');
+    assert.ok(msg.includes('[BurnCap](sidecar://chat-cost-hud/hud/)'), 'expected clean BurnCap link without double flame');
+    assert.ok(!msg.includes('[🔥 BurnCap]'), 'must not include extra flame emoji inside sidecar link');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

@@ -554,51 +554,66 @@ try {
 
   const pct = currentWindow > 0 ? Math.round((currentWindow / hardStopWindow) * 100) : 0;
   const pctLabel = pct > 0 ? `${pct}% от ${thresholdLabel}` : `${effectiveSteps} шагов`;
-  const untilRateNote = tieredMultiplier > 1 ? ` (до x${tieredMultiplier})` : ` (~${multiplier}× старта)`;
-  const redThresholdText = tieredMultiplier > 1 ? `порога x${tieredMultiplier}` : `лимита ${thresholdLabel}`;
+  const rateBadge = tieredMultiplier > 1 ? `\`до x${tieredMultiplier}\`` : `\`~${multiplier}× старта\``;
+  const redRateTitle = tieredMultiplier > 1 ? `тарифа \`x${tieredMultiplier}\`` : `лимита \`${thresholdLabel}\``;
   const redSaveText =
-    tieredMultiplier > 1 ? 'спасёт от двойного тарифа' : `уберёт перерасход (~${multiplier}× от старта)`;
-  const totalIntro = totalShort ? `Всего прошло ${totalShort} — ` : '';
-  const totalPassedText = totalShort
-    ? `Через чат прошло ${totalShort} токенов (${compactPrefix}окно ${winShort})`
-    : `В чате уже ${compactCount} сжатия (окно ${winShort})`;
+    tieredMultiplier > 1 ? 'спасёт от двойного тарифа' : `уберёт перерасход (\`~${multiplier}×\` от старта)`;
+  const totalBadge = totalShort ? `\`${totalShort} за чат\`` : `\`${compactCount} сжатия\``;
+  const winBadge = `\`окно ${winShort}\``;
+  const winOfBadge = `\`окно ${winShort} / ${thresholdLabel}\``;
 
-  const handoffHint =
-    ' Нажми «✨ Новый чат» в правом верхнем углу [🔥 BurnCap](sidecar://chat-cost-hud/hud/) — скопирует промпт, просто вставь в новый чат.';
+  const modelBullet = isCarbon
+    ? '- **Экономия:** для рутинных шагов переключись на `Hydrogen (Med)` или `Neon (Low)`.'
+    : isHeavyModel
+      ? '- **Экономия:** для рутинных правок и тестов переключись на `Hydrogen (Med)`.'
+      : '';
 
-  const redHeadline = preferNewChat
-    ? isSevereFatigue
-      ? `BurnCap · ${totalPassedText} — срочно новый чат`
-      : `BurnCap · ${totalPassedText} — нужен новый чат вместо /compact`
-    : `BurnCap · Контекст ${winShort} — на грани ${redThresholdText}`;
+  const handoffBullet =
+    '- **Что сделать:** нажми **«✨ Новый чат»** в [BurnCap](sidecar://chat-cost-hud/hud/) — промпт скопируется сам, просто вставь в новый чат.';
 
-  const redBody = preferNewChat
-    ? isSevereFatigue
-      ? `/compact уже не поможет: после 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${handoffHint}${modelHint}`
-      : `После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${handoffHint}${modelHint}`
-    : `Сделай \`/compact\` перед следующим шагом: пока чат свежий, сжатие не режет качество и ${redSaveText}.${modelHint}`;
+  let alertHeadline = '';
+  const alertBullets = [];
 
-  const yellowHeadline = preferNewChat
-    ? isSevereFatigue
-      ? `BurnCap · ${totalPassedText} — срочно новый чат`
-      : `BurnCap · ${totalPassedText} — лучше начать новый чат`
-    : `BurnCap · Контекст ${winShort} / ${thresholdLabel}${untilRateNote}`;
+  if (preferNewChat) {
+    const actionTitle = isSevereFatigue
+      ? 'Срочно открой новый чат'
+      : targetTier === 'red'
+        ? 'Нужен новый чат вместо `/compact`'
+        : 'Пора открыть новый чат';
+    alertHeadline = `**BurnCap · ${actionTitle}** · ${totalBadge} · ${winBadge}`;
+    alertBullets.push(
+      isSevereFatigue
+        ? '- **Почему:** после `10M` `/compact` уже не помогает — КПД падает до `~26`, в среднем `6–7` ошибок и повторных правок («испорченный телефон»).'
+        : `- **Почему:** после \`${sessionReset.thresholdM}M\` КПД падает вдвое (\`~42\`), а ошибок в \`5×\` больше из-за накопленного шума.`,
+    );
+    alertBullets.push(handoffBullet);
+  } else if (targetTier === 'red') {
+    alertHeadline = `**BurnCap · На грани ${redRateTitle}** · ${winOfBadge}`;
+    alertBullets.push(
+      `- **Что сделать:** запусти \`/compact\` перед следующим шагом — пока чат свежий, сжатие не режет качество и ${redSaveText}.`,
+    );
+  } else {
+    alertHeadline = `**BurnCap · Выгодно сделать \`/compact\`** · ${winOfBadge} · ${rateBadge}`;
+    const cleanLead = totalShort ? `прошло всего \`${totalShort}\` — ` : '';
+    alertBullets.push(
+      `- **Почему:** ${cleanLead}чат чистый (КПД \`61–83\`, ошибок почти нет), поэтому ${compactOrd}\`/compact\` сейчас удержит темп и качество.`,
+    );
+  }
 
-  const yellowBody = preferNewChat
-    ? isSevereFatigue
-      ? `/compact уже не поможет: после 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${handoffHint}${modelHint}`
-      : `После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${handoffHint}${modelHint}`
-    : `${totalIntro}чат чистый (КПД 61–83, ошибок почти нет), поэтому ${compactOrd}\`/compact\` сейчас выгоден и удержит темп.${modelHint}`;
+  if (modelBullet) alertBullets.push(modelBullet);
 
   const alertType = targetTier === 'red' || isSevereFatigue ? 'CAUTION' : 'WARNING';
-  const alertHeadline = targetTier === 'red' ? redHeadline : yellowHeadline;
-  const alertBody = targetTier === 'red' ? redBody : yellowBody;
-  const alertBlock = `> [!${alertType}]\n> **${alertHeadline}**\n> ${alertBody}`;
+  const alertBlock = [
+    `> [!${alertType}]`,
+    `> ${alertHeadline}`,
+    '>',
+    ...alertBullets.map((b) => `> ${b}`),
+  ].join('\n');
 
   const agentInstruction =
     targetTier === 'red'
-      ? `[BurnCap — 🔥🔥 95%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений:\n\n${alertBlock}`
-      : `[BurnCap — 🔥 70%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений:\n\n${alertBlock}`;
+      ? `[BurnCap — 🔥🔥 95%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений (сохрани пустую строку ">" и список):\n\n${alertBlock}`
+      : `[BurnCap — 🔥 70%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений (сохрани пустую строку ">" и список):\n\n${alertBlock}`;
 
   respond({
     injectSteps: [
