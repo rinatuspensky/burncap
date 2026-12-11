@@ -4,3 +4,4 @@ scratch/
 implementation_plan*.md
 *.log
 node_modules/
+settings.json

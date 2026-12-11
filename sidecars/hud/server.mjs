@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOOKS_DIR = path.resolve(__dirname, '..', '..', 'hooks');
+const CORE_DIR = path.resolve(__dirname, '..', '..', 'core');
 const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
 const CONFIG_JSON_PATH = path.join(os.homedir(), '.gemini', 'config', 'config.json');
 const APP_STORAGE_PATH = path.join(
@@ -22,11 +23,14 @@ const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 const { analyzeConversation, getBaseModelName } = await import(
   pathToFileURL(path.join(HOOKS_DIR, 'calc-chat-cost.mjs')).href
 );
-const { loadBurnCapSettings, saveBurnCapSettings, DEFAULT_SETTINGS } = await import(
-  pathToFileURL(path.join(HOOKS_DIR, 'burncap-settings.mjs')).href
-);
-const { syncPricingFromOpenRouter } = await import(
-  pathToFileURL(path.join(HOOKS_DIR, 'sync-pricing.mjs')).href
+const {
+  loadBurnCapSettings,
+  saveBurnCapSettings,
+  DEFAULT_SETTINGS,
+  syncPricingFromOpenRouter,
+  loadPricing,
+} = await import(
+  pathToFileURL(path.join(CORE_DIR, 'index.mjs')).href
 );
 
 const PORT = parseInt(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || '8765', 10);
@@ -49,11 +53,7 @@ function getMoscowDateStr(date = new Date()) {
 }
 
 function loadPricingSafe() {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(HOOKS_DIR, 'model-pricing.json'), 'utf8'));
-  } catch {
-    return undefined;
-  }
+  return loadPricing() || undefined;
 }
 
 let themeCache = { cfgMtime: 0, appMtime: 0, value: null };

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadBurnCapSettings } from './burncap-settings.mjs';
+import { loadBurnCapSettings } from '../core/settings.mjs';
 
 const YELLOW_RATIO = 0.7;
 const RED_RATIO = 0.95;
@@ -34,7 +34,7 @@ const SNOOZE_WINDOW_DELTA = 45_000;
 const SNOOZE_STEP_DELTA = 25;
 
 const STATE_FILE = path.join(os.tmpdir(), 'agy_context_watchdog_state.json');
-const PRICING_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'model-pricing.json');
+const PRICING_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'core', 'model-pricing.json');
 
 const PASS_THROUGH_CMD_RE = /^(\/)?(compact|new|clear|цена|cena|cost)(?=$|[\s?!.,:])/i;
 const OVERRIDE_RE = /(?<![\p{L}\p{N}_])(продолжай|дальше|без\s+пауз|игнорируй|continue|proceed|keep\s+going|ignore|override)(?![\p{L}\p{N}_])/iu;

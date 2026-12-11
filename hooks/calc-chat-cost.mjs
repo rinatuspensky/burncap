@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PRICING_FILE = path.join(__dirname, 'model-pricing.json');
+const PRICING_FILE = path.resolve(__dirname, '..', 'core', 'model-pricing.json');
 const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
 
 const YELLOW_WINDOW = 70_000;
@@ -953,7 +953,7 @@ const isDirectRun =
 if (isDirectRun) {
   const args = process.argv.slice(2);
   if (args.includes('--sync-pricing')) {
-    const { syncPricingFromOpenRouter } = await import('./sync-pricing.mjs');
+    const { syncPricingFromOpenRouter } = await import('../core/sync-pricing.mjs');
     const keepTiered = args.includes('--keep-tiered');
     const r = await syncPricingFromOpenRouter({ keepTiered });
     console.log(`Synced ${r.updated.length} models from OpenRouter (${r.syncedAt})`);
