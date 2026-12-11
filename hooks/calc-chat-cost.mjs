@@ -1224,7 +1224,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
 
 export function formatChatCard(stats) {
   if (!stats || stats.plannerSteps === 0) {
-    return '> 💰 **Чек беседы:** `$0.00` • В этом чате ещё нет завершённых шагов модели (0 токенов).';
+    return '> 💰 **Чек чата:** `$0.00` • В этом чате ещё нет ответов модели.';
   }
 
   const winIcon = stats.currentWindow >= RED_WINDOW ? '🔴' : stats.currentWindow >= YELLOW_WINDOW ? '🟡' : '🟢';
@@ -1237,8 +1237,8 @@ export function formatChatCard(stats) {
   const lines = [];
   const redK = Math.round(RED_WINDOW / 1000);
   const yellowK = Math.round(YELLOW_WINDOW / 1000);
-  lines.push(`> ### 💰 Чек беседы: \`${fmtUsd(stats.grandCost)}\` (API-экв.) • КПД: **${stats.score} / 100 (${stats.grade})**`);
-  lines.push(`> \`${winIcon} Окно: ${fmtTokens(stats.currentWindow)} / ${redK}K (${winPct}%)\` • \`${taxIcon} Налог на контекст: ${stats.stepMultiplier}x\` • \`Кэш: ${stats.cacheHitRate}%\` • \`Режим: ${modeLabel}\``);
+  lines.push(`> ### 💰 Чек чата: \`${fmtUsd(stats.grandCost)}\` (API-экв.) • КПД: **${stats.score} / 100 (${stats.grade})**`);
+  lines.push(`> \`${winIcon} Окно: ${fmtTokens(stats.currentWindow)} / ${redK}K (${winPct}%)\` • \`${taxIcon} Рост цены: ${stats.stepMultiplier}x\` • \`Кэш: ${stats.cacheHitRate}%\` • \`Режим: ${modeLabel}\``);
   lines.push('>');
   lines.push('> | Модель / Агент | Шагов LLM | Свежий вход | Чтение кэша | Выход | Стоимость | Вес лимита |');
   lines.push('> | :--- | :---: | :---: | :---: | :---: | :---: | :--- |');
@@ -1258,7 +1258,7 @@ export function formatChatCard(stats) {
       );
       const routeNote = routeEntry ? ` · *запрос \`${routeEntry.requestedModel}\`*` : '';
       lines.push(
-        `> | ↳ Сабагент: **${sm.label}** (\`${sm.modelId}\`${routeNote}) | ${sm.steps} | \`${fmtTokens(sm.inp)}\` | \`${fmtTokens(sm.cache)}\` | \`${fmtTokens(sm.out)}\` | **\`${fmtUsd(sm.cost)}\`** | ${sm.quotaLabel || '🟢 Дочерний'} (${subShare}%) |`,
+        `> | ↳ Субагент: **${sm.label}** (\`${sm.modelId}\`${routeNote}) | ${sm.steps} | \`${fmtTokens(sm.inp)}\` | \`${fmtTokens(sm.cache)}\` | \`${fmtTokens(sm.out)}\` | **\`${fmtUsd(sm.cost)}\`** | ${sm.quotaLabel || '🟢 Дочерний'} (${subShare}%) |`,
       );
     }
   } else if (stats.subagents.length > 0) {
@@ -1268,7 +1268,7 @@ export function formatChatCard(stats) {
     const subOut = stats.subagents.reduce((s, a) => s + a.totalOut, 0);
     const subSteps = stats.subagents.reduce((s, a) => s + a.plannerSteps, 0);
     lines.push(
-      `> | **Сабагенты (${stats.subagents.length} шт.)** | ${subSteps} | \`${fmtTokens(subInp)}\` | \`${fmtTokens(subCache)}\` | \`${fmtTokens(subOut)}\` | **\`${fmtUsd(stats.subCost)}\`** | 🟢 Дочерние (${subShare}%) |`,
+      `> | **Субагенты (${stats.subagents.length})** | ${subSteps} | \`${fmtTokens(subInp)}\` | \`${fmtTokens(subCache)}\` | \`${fmtTokens(subOut)}\` | **\`${fmtUsd(stats.subCost)}\`** | 🟢 Дочерние (${subShare}%) |`,
     );
   }
 
@@ -1286,7 +1286,7 @@ export function formatChatCard(stats) {
   }
 
   lines.push('>');
-  lines.push(`> **📊 Интегральная эффективность (${stats.score}/100):**`);
+  lines.push(`> **📊 КПД чата (${stats.score}/100):**`);
 
   if (stats.isCodingMode) {
     const perFile = stats.grandCost / Math.max(1, stats.editedFilesCount);
@@ -1313,34 +1313,34 @@ export function formatChatCard(stats) {
     `> - **Сырые логи и дампы (\`−${pBloat} б.\`):** обрезок вывода: **${stats.truncatedToolOutputs}**, резких вбросов >14K свежих токенов: **${stats.largeSpikeSteps}**.`,
   );
   lines.push(
-    `> - **Холостые шаги и ошибки (\`−${pThrash + pIdle} б.\`):** ошибок тулов: **${stats.errorSteps}** (блоков защиты: ${stats.hookBlocks}), повторов правок одного файла: **${stats.repeatedFileEdits}**.`,
+    `> - **Холостые шаги и ошибки (\`−${pThrash + pIdle} б.\`):** ошибок инструментов: **${stats.errorSteps}** (стопов защиты: ${stats.hookBlocks}), повторных правок: **${stats.repeatedFileEdits}**.`,
   );
   lines.push(
-    `> - **Налог на размер окна (\`−${pWindow} б.\`):** окно \`${fmtTokens(stats.currentWindow)}\` — каждый новый вопрос сейчас стоит как **${stats.stepMultiplier}x** стартового шага.`,
+    `> - **Рост цены окна (\`−${pWindow} б.\`):** окно \`${fmtTokens(stats.currentWindow)}\` — каждый новый шаг стоит как **${stats.stepMultiplier}x** стартового.`,
   );
 
   // Actionable tip
-  let tip = 'Чистый темп: кэш работает эффективно, смена чата не требуется.';
+  let tip = 'Кэш работает чисто, можно продолжать в этом чате.';
   const sr = stats.sessionReset;
   const processedTok = stats.totalProcessed ?? (stats.totalInp + stats.totalCache + stats.totalOut);
   const compactNote = (stats.compactCount || 0) >= 2 ? `, сжатий: ${stats.compactCount}` : '';
   if (sr?.shouldStartNewChat) {
     if (stats.currentWindow >= RED_WINDOW) {
-      tip = `Контекст перегружен (окно >${redK}K, прошло ${fmtTokens(processedTok)} ток.${compactNote})! Зафиксируй итог в файл и открой **новый чат** вместо \`/compact\` — иначе модель начнёт пропускать качественные решения и тупить.`;
+      tip = `Прошло ${fmtTokens(processedTok)} токенов (окно >${redK}K${compactNote}) — сохрани итог и открой **новый чат** вместо \`/compact\`, иначе модель начнёт терять детали и чаще ошибаться.`;
     } else {
-      tip = `Через чат уже прошло ${fmtTokens(processedTok)} ток.${compactNote} — перед следующей задачей лучше начать **новый чат** вместо \`/compact\`, чтобы модель не теряла качество решений.`;
+      tip = `Прошло ${fmtTokens(processedTok)} токенов${compactNote ? ` (${compactNote.slice(2)})` : ''} — перед следующей задачей лучше начать **новый чат** вместо \`/compact\`, чтобы сохранить качество.`;
     }
   } else if (stats.currentWindow >= RED_WINDOW) {
-    tip = `Красная зона (>${redK}K)! Сохрани итог в файл и открой **новый чат** (или нажми \`/compact\`) — сейчас каждый вопрос в 5–6 раз дороже нормы.`;
+    tip = `Красная зона (>${redK}K): сохрани итог и открой **новый чат** или вызови \`/compact\` — каждый шаг в 5–6 раз дороже нормы.`;
   } else if (stats.currentWindow >= YELLOW_WINDOW) {
-    tip = `Жёлтая зона (>${yellowK}K): перед следующей подзадачей выгодно нажать \`/compact\`.`;
+    tip = `Жёлтая зона (>${yellowK}K): перед следующей подзадачей выгодно сделать \`/compact\`.`;
   } else if (stats.flagshipRoutineSteps >= 4) {
-    tip = 'Флагманская модель сделала 4+ шагов на большом окне — для рутинных правок выгодно переключить на Hydrogen / Flash.';
+    tip = 'Флагман сделал 4+ шагов на большом окне — для рутинных правок переключись на Hydrogen / Flash.';
   } else if (stats.truncatedToolOutputs >= 2 || stats.largeSpikeSteps >= 1) {
-    tip = 'Основная просадка КПД — чтение крупных файлов/выводов без фильтра (`>14K` свежих токенов за шаг).';
+    tip = 'Основная просадка КПД — чтение крупных файлов и логов без фильтра (`>14K` свежих токенов за шаг).';
   } else if (stats.currentWindow >= YELLOW_WINDOW - 15_000) {
     const left = Math.round((YELLOW_WINDOW - stats.currentWindow) / 1000);
-    tip = `До жёлтого порога (${yellowK}K) осталось ~${left}K токенов — при смене темы используй \`/compact\`.`;
+    tip = `До жёлтого порога (${yellowK}K) осталось ~${left}K токенов — при смене темы сделай \`/compact\`.`;
   }
   lines.push(`> - **💡 Совет:** ${tip}`);
   if (stats.unpricedModels && stats.unpricedModels.length > 0) {

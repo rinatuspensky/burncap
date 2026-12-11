@@ -1124,7 +1124,7 @@
 
     <div id="settings-body" class="card">
       <div class="card-title" id="cfg-guard-title" style="margin-bottom:6px">🛡 Защита от больших файлов</div>
-      <div class="cfg-hint" id="cfg-guard-desc" style="margin-bottom:10px">Останавливает отправку в модель до траты токенов (0 токенов), если прикреплённый файл или вставленный текст больше порога. Применяется сразу.</div>
+      <div class="cfg-hint" id="cfg-guard-desc" style="margin-bottom:10px">Остановит отправку тяжёлого файла до списания токенов. Действует сразу.</div>
       <div class="cfg-row">
         <div class="cfg-label">
           <span class="cfg-title" id="cfg-guard-enable-lbl">Включить защиту</span>
@@ -1138,7 +1138,7 @@
       <div class="cfg-row">
         <div class="cfg-label">
           <span class="cfg-title" id="cfg-text-lbl">Текст / логи / JSON / код (КБ)</span>
-          <span class="cfg-hint" id="cfg-text-hint">40 КБ ≈ ~12K токенов за одно сообщение</span>
+          <span class="cfg-hint" id="cfg-text-hint">40 КБ ≈ 12K токенов за сообщение</span>
         </div>
         <input type="number" class="cfg-input" id="cfg-max-text-kb" min="5" max="2000" step="5" value="40" />
       </div>
@@ -1159,14 +1159,14 @@
       <div class="cfg-row">
         <div class="cfg-label">
           <span class="cfg-title" id="cfg-img-lbl">Макс. изображений за раз</span>
-          <span class="cfg-hint" id="cfg-img-hint">Количество скринов/фото в одном сообщении</span>
+          <span class="cfg-hint" id="cfg-img-hint">Скриншотов и фото в одном сообщении</span>
         </div>
         <input type="number" class="cfg-input" id="cfg-max-images" min="1" max="50" step="1" value="4" />
       </div>
       <div class="cfg-row">
         <div class="cfg-label">
           <span class="cfg-title" id="cfg-newchat-lbl">Порог нового чата (млн ток.)</span>
-          <span class="cfg-hint" id="cfg-newchat-hint">После этого объёма через окно (или 2+ /compact) BurnCap советует новый чат вместо /compact</span>
+          <span class="cfg-hint" id="cfg-newchat-hint">После этого объёма (или двух /compact) BurnCap предложит новый чат</span>
         </div>
         <input type="number" class="cfg-input" id="cfg-new-chat-m" min="1" max="20" step="0.5" value="4" />
       </div>
@@ -1179,7 +1179,7 @@
 
     <div class="card" style="margin-top:10px">
       <div class="card-title" id="cfg-pricing-title" style="margin-bottom:6px">💰 Тарифы моделей и пороги x2</div>
-      <div class="cfg-hint" id="cfg-pricing-desc" style="margin-bottom:10px">Загружает актуальные цены и пороги удорожания (&gt;200K) из открытых источников (OpenRouter + LiteLLM). Применяется сразу.</div>
+      <div class="cfg-hint" id="cfg-pricing-desc" style="margin-bottom:10px">Обновляет цены и пороги x2 из OpenRouter и LiteLLM. Действует сразу.</div>
       <div class="cfg-row" style="border-bottom:none;padding-bottom:2px">
         <div class="cfg-label">
           <span class="cfg-title" id="cfg-pricing-last-lbl">Последнее обновление</span>
@@ -1207,11 +1207,11 @@
         autoChat: '⚡ Авто: последний активный чат',
         loadingMetrics: 'Загрузка метрик…',
         loadingToday: 'Считаю итоги дня…',
-        noSteps: 'В этом чате ещё нет шагов модели ($0.00).',
+        noSteps: 'В этом чате ещё нет ответов модели — $0.00.',
         noPeriodData: 'Нет данных за период.',
         displayTitle: '🎛 Отображение и язык',
         uiModeLabel: 'Режим панели',
-        uiModeHint: 'Минималистичный — цена, квоты, компактный график и разбор КПД; Подробно — таблицы токенов, моделей и режимы графика',
+        uiModeHint: 'Минималистичный — только цена, квоты и порог окна. Подробно — графики, модели, команды и КПД',
         uiModeMinimal: 'Минималистичный',
         uiModeDetailed: 'Подробно',
         langLabel: 'Язык интерфейса',
@@ -1223,19 +1223,19 @@
         themeHintAuto: (name, bg) => `Синхронизировано с темой Antigravity: ${name} (${bg})`,
         themeHintManual: (name, bg) => `Выбрана вручную · в Antigravity сейчас: ${name} (${bg})`,
         guardTitle: '🛡 Защита от больших файлов',
-        guardDesc: 'Останавливает отправку в модель до траты токенов (0 токенов), если файл или текст больше порога. Применяется сразу.',
+        guardDesc: 'Остановит отправку тяжёлого файла до списания токенов. Действует сразу.',
         guardEnableLbl: 'Включить защиту',
         guardEnableHint: 'Пауза при загрузке в чат и запрос при чтении тяжёлых PDF/медиа',
         textLbl: 'Текст / логи / JSON / код (КБ)',
-        textHint: '40 КБ ≈ ~12K токенов за одно сообщение',
+        textHint: '40 КБ ≈ 12K токенов за сообщение',
         pdfLbl: 'PDF / документы (МБ)',
         pdfHint: 'Пауза при загрузке и подтверждение при чтении',
         mediaLbl: 'Картинки / медиа / сумма (МБ)',
         mediaHint: 'Лимит на один медиафайл и сумму вложений',
         imgLbl: 'Макс. изображений за раз',
-        imgHint: 'Количество скринов/фото в одном сообщении',
+        imgHint: 'Скриншотов и фото в одном сообщении',
         newChatLbl: 'Порог нового чата (млн ток.)',
-        newChatHint: 'После этого объёма через окно (или 2+ /compact) BurnCap советует новый чат вместо /compact',
+        newChatHint: 'После этого объёма (или двух /compact) BurnCap предложит новый чат',
         btnSave: 'Сохранить',
         btnReset: 'По умолчанию',
         savedOk: 'Сохранено ✓',
@@ -1243,7 +1243,7 @@
         netErr: 'Ошибка сети',
         loadErr: 'Не удалось загрузить',
         pricingTitle: '💰 Тарифы моделей и пороги x2',
-        pricingDesc: 'Загружает актуальные цены и пороги удорожания (>200K) из открытых источников (OpenRouter + LiteLLM). Применяется сразу.',
+        pricingDesc: 'Обновляет цены и пороги x2 из OpenRouter и LiteLLM. Действует сразу.',
         pricingLastLbl: 'Последнее обновление',
         pricingNever: 'ещё не обновлялось',
         pricingModelsCount: (dt, n) => `${dt} • моделей: ${n}`,
@@ -1257,7 +1257,7 @@
         ofQuota: 'от 5ч / 7д',
         forDate: (d) => `за ${d}`,
         ofQuotaDate: (d) => `от 5ч / 7д (${d})`,
-        toggleUnitTip: 'Нажми, чтобы переключить: $ ↔ % от квот 5ч / 7д',
+        toggleUnitTip: 'Переключить: $ ↔ % квоты',
         savedBadge: (v) => `🛡 Сберёг ${v}`,
         stopsBadge: (n) => `🛡 ${n} стоп.`,
         savTipDefault: 'Экономия от BurnCap',
@@ -1286,25 +1286,25 @@
         filesShort: (n) => `${n} ф.`,
         totalTokTip: (t) => `Всего токенов за чат: ${t}`,
         statusOk: '🟢 Норма',
-        statusOkTip: (sc) => `Окно и кэш в норме. Чистота: ${sc}/100`,
+        statusOkTip: (sc) => `Окно и кэш в норме. КПД: ${sc}/100`,
         statusTier: (m) => `🔥 Тариф ${m}x`,
-        statusTierTip: (m, sc) => `Окно превысило порог модели — шаги дороже в ${m}x. Чистота: ${sc}/100`,
+        statusTierTip: (m, sc) => `Окно перешло порог модели — шаги дороже в ${m}x. КПД: ${sc}/100`,
         statusTierNewChat: (m) => `🔥 ${m}x · Новый чат`,
-        statusTierNewChatTip: (m, proc, sc) => `Окно в тарифе ${m}x и через чат прошло ${proc} ток. — лучше начать новый чат вместо /compact. Чистота: ${sc}/100`,
+        statusTierNewChatTip: (m, proc, sc) => `Тариф ${m}x и прошло ${proc} токенов — лучше начать новый чат. КПД: ${sc}/100`,
         statusNewChat: '🟠 Новый чат',
-        statusNewChatTip: (proc, thrM, sc) => `Через чат прошло ${proc} ток. (порог ${thrM}M) — контекст забит, лучше начать новый чат вместо /compact. Чистота: ${sc}/100`,
+        statusNewChatTip: (proc, thrM, sc) => `Прошло ${proc} токенов (порог ${thrM}M) — лучше начать новый чат. КПД: ${sc}/100`,
         statusCompact: '🟡 Пора /compact',
-        statusCompactTip: (cap, sc) => `Окно приближается к ${cap} — скоро стоит сделать /compact. Чистота: ${sc}/100`,
+        statusCompactTip: (cap, sc) => `Окно приближается к ${cap} — скоро стоит сделать /compact. КПД: ${sc}/100`,
         statusNoise: '🟡 Есть шум',
-        statusNoiseTip: (sc) => `В чате есть ошибки или обрезки больших выводов. Чистота: ${sc}/100`,
+        statusNoiseTip: (sc) => `В чате есть ошибки или обрезки выводов. КПД: ${sc}/100`,
         compactCopied: '✓ /compact скопирован',
         compactUrgent: '🔴 Срочно /compact',
         compactSoon: '✂ Пора /compact',
-        compactBtnTitle: 'Клик — скопировать /compact в буфер обмена',
+        compactBtnTitle: 'Скопировать /compact',
         newChatCopied: '✓ Промпт скопирован!',
         newChatUrgent: '🔴 Новый чат',
         newChatSoon: '✨ Новый чат',
-        newChatBtnTitle: (proc, thrM) => `Через чат прошло ${proc} ток. (порог ${thrM}M) — контекст устал. Клик — скопировать готовый промпт с ID и выжимкой беседы для нового чата`,
+        newChatBtnTitle: (proc, thrM) => `Прошло ${proc} токенов (порог ${thrM}M). Скопировать промпт с выжимкой для нового чата`,
         newChatHandoffPrompt: (id, title) => id
           ? `Продолжаем работу из прошлой беседы: [${title || id.slice(0, 8)}](conversation://${id})\nID беседы: \`${id}\`\nПодхвати контекст из последних шагов прошлой беседы, коротко подтверди (1–2 строки) и жди следующую задачу.`
           : 'Сделай короткий итог задачи (что сделано, текущее состояние, следующий шаг) для переноса в новый чат.',
@@ -1326,7 +1326,7 @@
         poolClaude5h: 'Claude / GPT · 5ч',
         poolClaude7d: 'Claude / GPT · 7д',
         windowNotStarted: 'окно ещё не начато',
-        quotaUnits: 'у.е.',
+        quotaUnits: 'ед.',
         resetsDays: (wd, hhmm, dur) => `Сброс ${wd} ${hhmm} · ${dur}`,
         resetsTime: (hhmm, dur) => `Сброс ${hhmm} · ${dur}`,
         weekdays: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'],
@@ -1358,7 +1358,7 @@
         legOut: 'Выход',
         legSwitch: '⚡ Смена модели',
         legCompact: '✂ /compact',
-        chartHoverHint: 'Наведи курсор на график, чтобы посмотреть детали конкретного шага.',
+        chartHoverHint: 'Наведи на график — покажу детали шага.',
         bgTag: 'субагент',
         bgRibbonTitle: 'Фоновые модели (субагенты)',
         bgSpanTip: (lbl, st, usd) => `Субагент: ${lbl} (${st} шаг., ${usd})`,
@@ -1376,7 +1376,7 @@
         thTrigger: 'Источник',
         thHits: 'Запуски',
         thSubs: 'Субаг.',
-        trigSubTip: (cnt, usd) => `Порождено субагентов: ${cnt} (${usd})`,
+        trigSubTip: (cnt, usd) => `Запущено субагентов: ${cnt} (${usd})`,
         bgTipMainChat: 'Основной чат',
         bgTipActivity: 'Что делал:',
         bgTipFiles: 'Файлы:',
@@ -1385,42 +1385,42 @@
         bgTipStats: (st, usd, tok) => `${st} шаг. · ${usd} · ${tok}`,
         bgTipTask: 'Задача',
         bgTipParallel: 'Параллельный фоновый шаг',
-        bgTipParallelDesc: 'Фоновый или параллельный запрос модели внутри текущей ветки.',
-        bgTipNoTask: 'Описание задачи не найдено в логе вызова.',
+        bgTipParallelDesc: 'Параллельный запрос в этом чате.',
+        bgTipNoTask: 'Задача не указана.',
         ribbonTip: (lbl, s, e) => `${lbl} (шаги #${s}–#${e})`,
         tickCurWin: 'Текущее окно контекста',
         tickPeakWin: 'Максимум окна контекста',
         tickTier: (m) => `Порог повышения цены (x${m})`,
-        tickCurCost: 'Текущая стоимость беседы',
+        tickCurCost: 'Текущая стоимость чата',
         tickMult: (thr) => `Множитель цены после ${thr}`,
         breakdownTitle: 'Входящие и исходящие токены',
         noCachePill: (v) => `${v} без кэша`,
         groupIn: 'Входящие (свежие)',
         groupOut: 'Исходящие',
-        modelsTitle: 'Модели в беседе',
+        modelsTitle: 'Модели в чате',
         switchesPill: (n) => `${n} перекл.`,
         thSteps: 'Шаги',
         thIn: 'Вход',
         thCache: 'Кэш',
-        subagentsLbl: (n) => `Сабагенты (${n})`,
-        subagentTitle: (lbl) => `${lbl} (фоновый сабагент)`,
+        subagentsLbl: (n) => `Субагенты (${n})`,
+        subagentTitle: (lbl) => `${lbl} (фоновый субагент)`,
         kpdTitle: 'Разбор КПД',
         penBloat: 'Сырые логи и обрезки',
         penBloatMeta: (n) => `${n} обр.`,
         penThrash: 'Холостые шаги и ошибки',
         penThrashMeta: (n) => `${n} ош.`,
-        penWindow: 'Налог на размер окна',
+        penWindow: 'Рост цены окна',
         ptsUnit: 'б.',
-        tipNewChatUrgent: (proc, thrM, c) => `Контекст перегружен (прошло ${proc} ток., порог ${thrM}M${c >= 2 ? `, сжатий: ${c}` : ''}): зафиксируй итог и открой новый чат вместо /compact — иначе модель начнёт тупить.`,
-        tipNewChat: (proc, thrM, c) => `Через чат прошло ${proc} ток. (порог ${thrM}M${c >= 2 ? `, сжатий: ${c}` : ''}): вместо /compact лучше начать новый чат, чтобы сохранить качество решений.`,
+        tipNewChatUrgent: (proc, thrM, c) => `Прошло ${proc} токенов (порог ${thrM}M${c >= 2 ? `, сжатий: ${c}` : ''}): сохрани итог и открой новый чат вместо /compact — иначе модель начнёт терять детали и чаще ошибаться.`,
+        tipNewChat: (proc, thrM, c) => `Прошло ${proc} токенов (порог ${thrM}M${c >= 2 ? `, сжатий: ${c}` : ''}): перед следующей задачей лучше начать новый чат вместо /compact, чтобы сохранить качество.`,
         tipRed: (cap) => `Красная зона (>${cap}): сохрани итог и открой новый чат или вызови /compact.`,
         tipYellow: (yel) => `Жёлтая зона (>${yel}): перед следующей задачей выгодно сделать /compact.`,
-        tipFlagship: 'Флагман сделал 4+ шагов на большом окне — переключи на более лёгкую модель для рутины.',
+        tipFlagship: 'Флагман сделал 4+ шагов на большом окне — переключись на более лёгкую модель для рутины.',
         tipBloat: 'Основная просадка КПД — чтение крупных логов и файлов без фильтра.',
-        tipGood: 'Чистый темп: кэш работает эффективно, смена чата не требуется.',
-        todayClean: (sc) => `Чистота ${sc}/100`,
-        todayCleanTip: 'Средний индекс чистоты чатов за период',
-        todaySessions: 'Сессий',
+        tipGood: 'Кэш работает чисто, можно продолжать в этом чате.',
+        todayClean: (sc) => `КПД ${sc}/100`,
+        todayCleanTip: 'Средний КПД чатов за день',
+        todaySessions: 'Чатов',
         todaySteps: 'Шагов',
         todayTokens: 'Токенов',
         topChatsTitle: 'Топ чатов дня',
