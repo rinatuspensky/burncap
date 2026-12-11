@@ -325,9 +325,7 @@ function getTodayData() {
         cached.size !== st.size ||
         cached.pricingKey !== pricingKey
       ) {
-        const noRecurse = new Set();
-        for (let i = 0; i < 16; i += 1) noRecurse.add(`skip-${i}`);
-        const stats = analyzeConversation(d.name, tf, pricing, noRecurse);
+        const stats = analyzeConversation(d.name, tf, pricing, new Set(), 3);
         if (!stats || stats.plannerSteps === 0) {
           todayConvCache.set(d.name, { mtimeMs: st.mtimeMs, size: st.size, pricingKey, chatRow: null, steps7d: [] });
           continue;
@@ -428,10 +426,27 @@ function getTodayData() {
       subagentCount: 0,
       subagentSteps: 0,
       subagentCost: 0,
+      examplesMap: new Map(),
     };
-    if (prev.mode !== 'manual' && t.mode === 'manual') prev.mode = 'manual';
+    if (prev.kind === 'command' && prev.mode !== 'manual' && t.mode === 'manual') prev.mode = 'manual';
     dayTriggerMap.set(t.key, prev);
     return prev;
+  }
+  function touchExample(bucket, chat) {
+    if (!bucket || !chat) return null;
+    let ex = bucket.examplesMap.get(chat.id);
+    if (!ex) {
+      ex = {
+        convId: chat.id,
+        title: chat.title || chat.shortId,
+        cost: 0,
+        subagents: 0,
+        subCost: 0,
+        roles: [],
+      };
+      bucket.examplesMap.set(chat.id, ex);
+    }
+    return ex;
   }
   const attributedSubs = new Set();
   for (const c of chats) {
@@ -441,25 +456,53 @@ function getTodayData() {
       b.hits += t.hits || 0;
       b.directSteps += t.directSteps || 0;
       b.directCost += t.directCost || 0;
+      const ex = touchExample(b, c);
+      if (ex) ex.cost += t.directCost || 0;
     }
     for (const st of (c.subagentTriggers || [])) {
       if (!st?.subId || attributedSubs.has(st.subId)) continue;
       const child = chatById.get(st.subId);
       if (!child) continue;
       attributedSubs.add(st.subId);
-      const tr = st.trigger || { key: 'model:subagent', label: 'model', kind: 'model', mode: 'auto' };
+      const tr = st.trigger || { key: 'model:subagent', label: 'subagent', kind: 'model', mode: 'auto' };
       const b = mergeDayTrigger(tr);
       if (!b) continue;
-      if (tr.key === 'model:subagent') b.hits += 1;
+      if (tr.kind === 'model') b.hits += 1;
       b.subagentCount += 1;
       b.subagentSteps += child.steps || 0;
       b.subagentCost += child.cost || 0;
+      const ex = touchExample(b, c);
+      if (ex) {
+        ex.cost += child.cost || 0;
+        ex.subagents += 1;
+        ex.subCost += child.cost || 0;
+        if (st.role && ex.roles.length < 3 && !ex.roles.includes(st.role)) ex.roles.push(st.role);
+      }
     }
   }
-  const triggerBreakdown = [...dayTriggerMap.values()]
-    .map((t) => ({ ...t, totalCost: (t.directCost || 0) + (t.subagentCost || 0) }))
+  const triggerBreakdownRaw = [...dayTriggerMap.values()]
+    .map(({ examplesMap, ...t }) => {
+      const totalCost = (t.directCost || 0) + (t.subagentCost || 0);
+      const runs = Math.max(1, t.hits || t.subagentCount || 1);
+      const examples = [...examplesMap.values()]
+        .filter((x) => x.cost > 0 || x.subagents > 0)
+        .sort((a, b) => b.cost - a.cost)
+        .slice(0, 5);
+      return {
+        ...t,
+        totalCost,
+        avgCost: totalCost / runs,
+        examples,
+      };
+    })
     .filter((t) => t.hits > 0 || t.subagentCount > 0 || t.totalCost > 0)
     .sort((a, b) => (b.totalCost - a.totalCost) || (b.subagentCount - a.subagentCount) || (b.hits - a.hits));
+
+  const dayTrigSum = triggerBreakdownRaw.reduce((s, t) => s + t.totalCost, 0);
+  const triggerBreakdown = triggerBreakdownRaw.map((t) => ({
+    ...t,
+    sharePct: dayTrigSum > 0 ? Math.min(100, Math.round((t.totalCost / dayTrigSum) * 100)) : 0,
+  }));
 
   const result = {
     date: todayStr,

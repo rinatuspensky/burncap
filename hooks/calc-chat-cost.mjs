@@ -121,13 +121,17 @@ export function detectUserTurnTriggers(rawContent) {
       const token = m[1].toLowerCase();
       const spec = SLASH_CMD_ALIASES.get(token);
       if (spec) {
-        addTriggerUnique(found, { ...spec, mode: 'manual' });
+        const key = spec.kind === 'skill' ? `${spec.key}:manual` : spec.key;
+        addTriggerUnique(found, { ...spec, key, mode: 'manual' });
       }
     }
     const colonM = req.match(/^([a-zа-яё-]+)\s*:/iu);
     if (colonM) {
       const spec = COLON_PREFIX_ALIASES.get(colonM[1].toLowerCase());
-      if (spec) addTriggerUnique(found, { ...spec, mode: 'manual' });
+      if (spec) {
+        const key = spec.kind === 'skill' ? `${spec.key}:manual` : spec.key;
+        addTriggerUnique(found, { ...spec, key, mode: 'manual' });
+      }
     }
   }
 
@@ -164,7 +168,7 @@ export function detectUserTurnTriggers(rawContent) {
       body.match(/(?:^|[\\/])skills[\\/]([^\\/]+)[\\/]SKILL\.md/i);
     const skillName = nameM ? nameM[1].trim().toLowerCase() : '';
     if (skillName) {
-      addTriggerUnique(found, { key: `skill:${skillName}`, label: skillName, kind: 'skill', mode: 'manual' });
+      addTriggerUnique(found, { key: `skill:${skillName}:manual`, label: skillName, kind: 'skill', mode: 'manual' });
     }
   }
 
@@ -204,7 +208,9 @@ function resolveSubagentTrigger(callToolName, typeName, currentTurnTriggers) {
     const extra = sorted.slice(1).map((x) => x.label);
     return extra.length > 0 ? { ...primary, secondary: extra } : { ...primary };
   }
-  return { key: 'model:subagent', label: 'model', kind: 'model', mode: 'auto' };
+  const subKindRaw = cleanType || (callToolName === 'run_workflow' ? 'workflow' : 'subagent');
+  const subKindSlug = subKindRaw.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'subagent';
+  return { key: `model:${subKindSlug}`, label: subKindRaw, kind: 'model', mode: 'auto' };
 }
 
 function loadPricing() {
@@ -732,10 +738,13 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
           if (name === 'read_file') {
             const autoSkill = extractSkillNameFromPath(args.Path || args.path || '');
             if (autoSkill) {
-              const skillKey = `skill:${autoSkill}`;
-              const alreadyInTurn = currentTurnTriggers.find((t) => t.key === skillKey);
+              const manualKey = `skill:${autoSkill}:manual`;
+              const autoKey = `skill:${autoSkill}:auto`;
+              const alreadyInTurn = currentTurnTriggers.find(
+                (t) => t.key === manualKey || t.key === autoKey || t.key === `skill:${autoSkill}`,
+              );
               if (!alreadyInTurn) {
-                const autoTr = { key: skillKey, label: autoSkill, kind: 'skill', mode: 'auto' };
+                const autoTr = { key: autoKey, label: autoSkill, kind: 'skill', mode: 'auto' };
                 currentTurnTriggers.push(autoTr);
                 recordTriggerHit(autoTr);
               }
@@ -903,7 +912,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
         }
         const trBucket = ensureTriggerBucket(subStats.trigger);
         if (trBucket) {
-          if (subStats.trigger.key === 'model:subagent') trBucket.hits += 1;
+          if (subStats.trigger.kind === 'model') trBucket.hits += 1;
           trBucket.subagentCount += 1;
           trBucket.subagentSteps += subStats.grandSteps || 0;
           trBucket.subagentCost += subStats.grandCost || 0;
@@ -1142,17 +1151,29 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     .map(([k, cnt]) => `${k}:${cnt}`)
     .join(',');
 
-  const triggerBreakdown = [...triggerMap.values()]
-    .map((t) => ({
-      ...t,
-      totalCost: (t.directCost || 0) + (t.subagentCost || 0),
-    }))
+  const triggerBreakdownRaw = [...triggerMap.values()]
+    .map((t) => {
+      const totalCost = (t.directCost || 0) + (t.subagentCost || 0);
+      const runs = Math.max(1, t.hits || t.subagentCount || 1);
+      return {
+        ...t,
+        totalCost,
+        avgCost: totalCost / runs,
+      };
+    })
     .filter((t) => t.hits > 0 || t.subagentCount > 0 || t.totalCost > 0)
     .sort((a, b) => (b.totalCost - a.totalCost) || (b.subagentCount - a.subagentCount) || (b.hits - a.hits));
 
+  const triggerSumCost = triggerBreakdownRaw.reduce((s, t) => s + t.totalCost, 0);
+  const triggerBreakdown = triggerBreakdownRaw.map((t) => ({
+    ...t,
+    sharePct: triggerSumCost > 0 ? Math.min(100, Math.round((t.totalCost / triggerSumCost) * 100)) : 0,
+  }));
+
   const subagentTriggers = [...subagentMeta.entries()].map(([subId, meta]) => ({
     subId,
-    trigger: meta.trigger || { key: 'model:subagent', label: 'model', kind: 'model', mode: 'auto' },
+    role: meta.role || meta.typeName || '',
+    trigger: meta.trigger || { key: 'model:subagent', label: 'subagent', kind: 'model', mode: 'auto' },
   }));
 
   return {

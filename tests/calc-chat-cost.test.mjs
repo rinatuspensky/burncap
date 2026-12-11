@@ -41,7 +41,7 @@ test('detectUserTurnTriggers: parses slash commands, XML tags, skills and ignore
   assert.ok(t2.some((x) => x.key === 'cmd:/grill-me' && x.mode === 'manual'));
 
   const t3 = detectUserTurnTriggers('<USER_REQUEST>проверь экран</USER_REQUEST>\n<SKILL>The user requested you read and use the "ux" skill. The path to the skill file is: C:\\Users\\Rinat\\.gemini\\config\\skills\\ux\\SKILL.md</SKILL>');
-  assert.deepEqual(t3, [{ key: 'skill:ux', label: 'ux', kind: 'skill', mode: 'manual' }]);
+  assert.deepEqual(t3, [{ key: 'skill:ux:manual', label: 'ux', kind: 'skill', mode: 'manual' }]);
 
   const t4 = detectUserTurnTriggers('<USER_REQUEST>🔥 BurnCap: окно 171K — сделай /compact</USER_REQUEST>');
   assert.deepEqual(t4, []);
@@ -84,11 +84,13 @@ test('analyzeConversation: tracks manual commands, auto-skills and triggerBreakd
     const res = analyzeConversation('synthetic-trig-test', tf);
     assert.ok(res && Array.isArray(res.triggerBreakdown));
     const planRow = res.triggerBreakdown.find((t) => t.key === 'cmd:/plan');
-    const autoSkillRow = res.triggerBreakdown.find((t) => t.key === 'skill:verification-loop');
+    const autoSkillRow = res.triggerBreakdown.find((t) => t.key === 'skill:verification-loop:auto');
     assert.ok(planRow, 'expected /plan in triggerBreakdown');
     assert.equal(planRow.mode, 'manual');
     assert.equal(planRow.hits, 1);
     assert.ok(planRow.totalCost > 0);
+    assert.equal(planRow.avgCost, planRow.totalCost);
+    assert.ok(planRow.sharePct > 0);
     assert.ok(autoSkillRow, 'expected auto-skill verification-loop in triggerBreakdown');
     assert.equal(autoSkillRow.mode, 'auto');
     assert.equal(autoSkillRow.kind, 'skill');

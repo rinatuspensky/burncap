@@ -863,6 +863,95 @@
       background: rgba(148, 163, 184, 0.14);
       border: 1px solid rgba(148, 163, 184, 0.30);
     }
+    .trig-summary {
+      font-size: 11.5px;
+      color: var(--text);
+      background: rgba(192, 132, 252, 0.08);
+      border: 1px solid rgba(192, 132, 252, 0.22);
+      border-radius: 7px;
+      padding: 6px 9px;
+      margin-bottom: 8px;
+      line-height: 1.35;
+    }
+    .trig-bar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 3px;
+    }
+    .trig-bar-track {
+      width: 62px;
+      height: 4px;
+      border-radius: 3px;
+      background: rgba(148, 163, 184, 0.18);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .trig-bar-fill {
+      height: 100%;
+      border-radius: 3px;
+      background: #a855f7;
+    }
+    .trig-bar-fill.skill { background: #38bdf8; }
+    .trig-bar-fill.auto { background: #fbbf24; }
+    .trig-bar-fill.model { background: #94a3b8; }
+    .trig-meta {
+      font-size: 10px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .trig-row.is-expandable {
+      cursor: pointer;
+    }
+    .trig-row.is-expandable:hover td {
+      background: rgba(148, 163, 184, 0.06);
+    }
+    .trig-caret {
+      display: inline-block;
+      width: 10px;
+      font-size: 9px;
+      color: var(--muted);
+      transition: transform 0.15s ease;
+    }
+    .trig-row.is-open .trig-caret {
+      transform: rotate(90deg);
+    }
+    .trig-ex-row td {
+      padding: 0 6px 8px 18px !important;
+      border-bottom: 1px solid var(--border);
+    }
+    .trig-ex-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .trig-ex-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      padding: 3px 6px;
+      border-radius: 5px;
+      cursor: pointer;
+      color: var(--muted);
+      background: rgba(148, 163, 184, 0.06);
+    }
+    .trig-ex-item:hover {
+      color: var(--text);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .trig-ex-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .trig-ex-val {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      color: var(--text);
+    }
 
     /* X-axis HTML labels */
     .x-axis {
@@ -1369,14 +1458,19 @@
         trigKindAutoCmd: 'авто-режим',
         trigKindSkill: 'скилл',
         trigKindAutoSkill: 'авто-скилл',
-        trigKindModel: 'инициатива модели',
+        trigKindModel: 'авто-субаг.',
         triggersTitle: 'Команды, скиллы и доп. траты',
         triggersDayTitle: 'Команды и скиллы за день',
-        triggersPill: (n) => `${n} ист.`,
+        triggersPill: (n) => `${n} шт.`,
         thTrigger: 'Источник',
-        thHits: 'Запуски',
+        thHits: 'Раз',
+        thAvg: 'За 1 раз',
+        thTotal: 'Всего',
         thSubs: 'Субаг.',
         trigSubTip: (cnt, usd) => `Запущено субагентов: ${cnt} (${usd})`,
+        trigSummaryTop: (name, usd, pct, avg) => `Главный расход: ${name} — ${usd} (${pct}%), в среднем ${avg} за раз`,
+        trigMetaSubs: (cnt, usd) => `${cnt} субаг. (${usd})`,
+        trigExpandTip: 'Клик — показать чаты',
         bgTipMainChat: 'Основной чат',
         bgTipActivity: 'Что делал:',
         bgTipFiles: 'Файлы:',
@@ -1624,14 +1718,19 @@
         trigKindAutoCmd: 'auto-mode',
         trigKindSkill: 'skill',
         trigKindAutoSkill: 'auto-skill',
-        trigKindModel: 'model choice',
+        trigKindModel: 'auto-sub',
         triggersTitle: 'Commands, Skills & Extra Spend',
         triggersDayTitle: 'Commands & Skills Today',
-        triggersPill: (n) => `${n} src`,
+        triggersPill: (n) => `${n} items`,
         thTrigger: 'Trigger',
         thHits: 'Runs',
+        thAvg: 'Avg',
+        thTotal: 'Total',
         thSubs: 'Subs',
         trigSubTip: (cnt, usd) => `Spawned subagents: ${cnt} (${usd})`,
+        trigSummaryTop: (name, usd, pct, avg) => `Top spend: ${name} — ${usd} (${pct}%), avg ${avg} / run`,
+        trigMetaSubs: (cnt, usd) => `${cnt} subs (${usd})`,
+        trigExpandTip: 'Click to show chats',
         bgTipMainChat: 'Main chat',
         bgTipActivity: 'Activity:',
         bgTipFiles: 'Files:',
@@ -3728,9 +3827,11 @@
     document.body.appendChild(bgHoverTip);
     let activeBgSeg = null;
 
+    const expandedTriggerKeys = new Set();
+
     function formatTriggerMeta(trig) {
       if (!trig || !trig.kind) {
-        return { icon: '🤖', name: tr('trigKindModel'), badge: tr('trigKindModel'), cls: 'model', extra: '' };
+        return { icon: '🤖', name: tr('bgTag'), badge: tr('trigKindModel'), cls: 'model', extra: '' };
       }
       const extra = Array.isArray(trig.secondary) && trig.secondary.length > 0
         ? ` + ${trig.secondary.join(', ')}`
@@ -3755,37 +3856,77 @@
           extra,
         };
       }
-      return { icon: '🤖', name: tr('trigKindModel'), badge: tr('trigKindModel'), cls: 'model', extra: '' };
+      const subLbl = (trig.label && trig.label !== 'model' && trig.label !== 'subagent') ? trig.label : tr('bgTag');
+      return { icon: '🤖', name: subLbl, badge: tr('trigKindModel'), cls: 'model', extra: '' };
     }
 
     function buildTriggerCard(triggers, cardId, titleKey) {
       if (!Array.isArray(triggers) || triggers.length === 0) return '';
+      const sumCost = triggers.reduce((s, t) => s + (t.totalCost || 0), 0);
+      const top = triggers[0];
+      const topMeta = top ? formatTriggerMeta(top) : null;
+      const topShare = top && sumCost > 0 ? Math.min(100, Math.round(((top.totalCost || 0) / sumCost) * 100)) : 0;
+      const topRuns = top ? Math.max(1, top.hits || top.subagentCount || 1) : 1;
+      const topAvg = top ? (top.avgCost ?? ((top.totalCost || 0) / topRuns)) : 0;
+      const summaryHtml = top && (top.totalCost || 0) >= 0.01
+        ? `<div class="trig-summary">${esc(tr('trigSummaryTop', topMeta.name, fmtUsd(top.totalCost), topShare, fmtUsd(topAvg)))}</div>`
+        : '';
+
       const rows = triggers.slice(0, 12).map((t) => {
         const meta = formatTriggerMeta(t);
-        const subTitle = t.subagentCount > 0 ? tr('trigSubTip', t.subagentCount, fmtUsd(t.subagentCost || 0)) : '';
-        const showBadge = t.kind !== 'model';
+        const runs = Math.max(1, t.hits || t.subagentCount || 1);
+        const avgCost = t.avgCost ?? ((t.totalCost || 0) / runs);
+        const sharePct = Number.isFinite(t.sharePct)
+          ? t.sharePct
+          : (sumCost > 0 ? Math.min(100, Math.round(((t.totalCost || 0) / sumCost) * 100)) : 0);
+        const metaParts = [];
+        if (sharePct > 0) metaParts.push(`${sharePct}%`);
+        if ((t.subagentCount || 0) > 0) metaParts.push(tr('trigMetaSubs', t.subagentCount, fmtUsd(t.subagentCost || 0)));
+        const examples = Array.isArray(t.examples) ? t.examples : [];
+        const hasEx = examples.length > 0;
+        const rowKey = `${cardId}:${t.key || meta.name}`;
+        const isOpen = hasEx && expandedTriggerKeys.has(rowKey);
+
+        const exHtml = isOpen
+          ? `<tr class="trig-ex-row"><td colspan="4"><div class="trig-ex-list">${examples.map((ex) => {
+              const subPart = ex.subagents > 0 ? ` · ${ex.subagents} ${tr('thSubs').toLowerCase()}` : '';
+              return `<div class="trig-ex-item" data-conv="${esc(ex.convId)}" title="${esc(ex.title)}">
+                <span class="trig-ex-title">↳ ${esc(ex.title)}${esc(subPart)}</span>
+                <span class="trig-ex-val">${fmtUsd(ex.cost || 0)}</span>
+              </div>`;
+            }).join('')}</div></td></tr>`
+          : '';
+
         return `
-          <tr>
-            <td>${meta.icon} <strong>${esc(meta.name)}</strong>${showBadge ? `<span class="trig-pill ${meta.cls}">${esc(meta.badge)}</span>` : ''}</td>
-            <td class="num">${t.hits || 0}</td>
-            <td class="num" title="${esc(subTitle)}">${t.subagentCount > 0 ? `<strong>${t.subagentCount}</strong>` : '<span class="muted">—</span>'}</td>
+          <tr class="trig-row${hasEx ? ' is-expandable' : ''}${isOpen ? ' is-open' : ''}" ${hasEx ? `data-trig-key="${esc(rowKey)}" title="${esc(tr('trigExpandTip'))}"` : ''}>
+            <td>
+              <div>${hasEx ? '<span class="trig-caret">▸</span>' : ''}${meta.icon} <strong>${esc(meta.name)}</strong><span class="trig-pill ${meta.cls}">${esc(meta.badge)}</span></div>
+              <div class="trig-bar-wrap">
+                <div class="trig-bar-track"><div class="trig-bar-fill ${meta.cls}" style="width:${Math.max(4, sharePct)}%"></div></div>
+                <span class="trig-meta">${esc(metaParts.join(' · '))}</span>
+              </div>
+            </td>
+            <td class="num">${t.hits || t.subagentCount || 0}</td>
+            <td class="num muted">${fmtUsd(avgCost)}</td>
             <td class="num"><strong>${fmtUsd(t.totalCost || 0)}</strong></td>
-          </tr>`;
+          </tr>${exHtml}`;
       }).join('');
+
       return `
         <div class="card${isCardCollapsed(cardId) ? ' is-collapsed' : ''}" data-card-id="${esc(cardId)}">
           <div class="card-head" style="margin-bottom:6px">
-            <div class="card-title">${esc(tr(titleKey))} <span class="title-pill">${esc(tr('triggersPill', triggers.length))}</span></div>
+            <div class="card-title">${esc(tr(titleKey))} <span class="title-pill">${fmtUsd(sumCost)}</span></div>
             ${collapseBtnHtml(cardId)}
           </div>
           <div class="card-body">
+            ${summaryHtml}
             <table>
               <thead>
                 <tr>
                   <th>${esc(tr('thTrigger'))}</th>
                   <th class="num">${esc(tr('thHits'))}</th>
-                  <th class="num">${esc(tr('thSubs'))}</th>
-                  <th class="num">$</th>
+                  <th class="num">${esc(tr('thAvg'))}</th>
+                  <th class="num">${esc(tr('thTotal'))}</th>
                 </tr>
               </thead>
               <tbody>${rows}</tbody>
@@ -3874,6 +4015,24 @@
       activeBgSeg = null;
       bgHoverTip.classList.remove('show');
     }
+
+    document.addEventListener('click', (e) => {
+      const exItem = e.target?.closest?.('.trig-ex-item[data-conv]');
+      if (exItem) {
+        selectedConv = exItem.getAttribute('data-conv');
+        switchTab('chat');
+        refresh();
+        return;
+      }
+      const trigRow = e.target?.closest?.('.trig-row[data-trig-key]');
+      if (trigRow) {
+        const key = trigRow.getAttribute('data-trig-key');
+        if (expandedTriggerKeys.has(key)) expandedTriggerKeys.delete(key);
+        else expandedTriggerKeys.add(key);
+        if (activeTab === 'today' && lastTodayData) renderToday(lastTodayData);
+        else if (activeTab === 'chat' && lastChatData) renderChat(lastChatData);
+      }
+    });
 
     document.addEventListener('pointerover', (e) => {
       const seg = e.target?.closest?.('.bg-seg[data-bg-idx]');
