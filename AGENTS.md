@@ -1,17 +1,21 @@
-# AGENTS.md — chat-cost-hud
+# AGENTS.md — BurnCap (chat-cost-hud)
 
 ## Модули
-- `hooks/calc-chat-cost.mjs` — ядро расчёта (экспортирует `analyzeConversation`, также CLI `--conv`/`--today`/`--json` и `PreInvocation`-хук).
-- `hooks/model-pricing.json` — цены за 1M токенов, `tieredThreshold: 200000`, `quotaWeight`.
-- `sidecars/hud/server.mjs` — HTTP-сервер на `127.0.0.1` (`ANTIGRAVITY_SIDECAR_WEB_PORT`, `ANTIGRAVITY_SIDECAR_UI_TOKEN`), эндпоинты `/`, `/healthz`, `/api/chat`, `/api/today`.
-- `sidecars/hud/ui.html` — дашборд + интерактивный SVG-график истории чата.
-- `skills/cena/SKILL.md` — скилл для `/cena` и `/цена разбери`.
+- `INVARIANTS.md` — продуктовые и архитектурные инварианты BurnCap (экономия токенов для разработчиков и команд на подписках).
+- `core/index.mjs`, `core/settings.mjs`, `core/i18n.mjs`, `core/sync-pricing.mjs`, `core/model-pricing.json` — общее ядро: тарифы, пороги x2, настройки (`uiMode: minimal|detailed`, `lang: ru|en`), локализация и локальные даты.
+- `hooks/calc-chat-cost.mjs` — расчёт стоимости и КПД (`analyzeConversation`, CLI `--conv`/`--today`/`--json` и `PreInvocation`-хук).
+- `hooks/context-watchdog.mjs` — `PreInvocation`-предохранитель окна контекста и крупных файлов (0 токенов).
+- `sidecars/hud/server.mjs` — HTTP-сервер (`createHudServer`) на `127.0.0.1` со строгим локальным CORS, валидацией `convId` и эндпоинтами `/`, `/healthz`, `/api/chat`, `/api/today`, `/api/settings`, `/api/sync-pricing`.
+- `sidecars/hud/ui.html` — боковая панель HUD (по умолчанию режим «Минималистичный», расширенная аналитика в режиме «Подробно», русский по умолчанию + EN).
+- `skills/cena/SKILL.md` — скилл для `/цена` и `/цена разбери`.
 
 ## Проверка и смоук
+- Тесты: `node --test tests/calc-chat-cost.test.mjs tests/server.smoke.test.mjs`
 - CLI: `node hooks/calc-chat-cost.mjs --today`
 - Smoke сайдкара: `$env:ANTIGRAVITY_SIDECAR_WEB_PORT="18765"; node sidecars/hud/server.mjs` → `GET /healthz`, `GET /api/chat`
 
 ## Инварианты
-- `server.mjs` читает `ui.html` на каждый запрос, но импортирует `calc-chat-cost.mjs` один раз при старте (после правок `.mjs` нужен рестарт сайдкара).
+- Перед изменениями сверяйся с [INVARIANTS.md](INVARIANTS.md).
+- `server.mjs` читает `ui.html` на каждый запрос, но модули `.mjs` импортирует при старте (после правок `.mjs` нужен рестарт сайдкара).
 - Не читать `transcript_full.jsonl` целиком; парсить только компактный `transcript.jsonl`.
-- Ссылка на панель плагина: `[💰 Цена и КПД](sidecar://chat-cost-hud/hud/)`.
+- Ссылка на панель плагина: `[🔥 BurnCap](sidecar://chat-cost-hud/hud/)`.

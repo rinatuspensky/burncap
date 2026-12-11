@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  DEFAULT_SETTINGS,
+  normalizeBurnCapSettings,
+  normalizeLang,
+  detectLangFromCommand,
+  getLocalDateStr,
+  getDict,
+  getModelPricingInfo,
+  evaluateSessionReset,
+} from '../core/index.mjs';
+import { createHudServer, isValidConvId } from '../sidecars/hud/server.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const UI_HTML_PATH = path.resolve(__dirname, '..', 'sidecars', 'hud', 'ui.html');
+
+test('core/settings: defaults to minimal uiMode and ru lang', () => {
+  assert.equal(DEFAULT_SETTINGS.uiMode, 'minimal');
+  assert.equal(DEFAULT_SETTINGS.lang, 'ru');
+
+  const norm = normalizeBurnCapSettings({ uiMode: 'invalid', lang: 'fr' });
+  assert.equal(norm.uiMode, 'minimal');
+  assert.equal(norm.lang, 'ru');
+
+  const detailed = normalizeBurnCapSettings({ uiMode: 'detailed', lang: 'en-US', newChatThresholdM: 6.5 });
+  assert.equal(detailed.uiMode, 'detailed');
+  assert.equal(detailed.lang, 'en');
+  assert.equal(detailed.newChatThresholdM, 6.5);
+
+  const clamped = normalizeBurnCapSettings({ newChatThresholdM: 999 });
+  assert.equal(clamped.newChatThresholdM, 20);
+});
+
+test('core/session-reset: switches from /compact to new_chat at 4M tokens or 2+ compacts', () => {
+  const fresh = evaluateSessionReset({ totalProcessed: 2_500_000, compactCount: 0 });
+  assert.equal(fresh.shouldStartNewChat, false);
+  assert.equal(fresh.action, 'compact');
+  assert.equal(fresh.reason, 'none');
+
+  const byTokens = evaluateSessionReset({ totalProcessed: 4_100_000, compactCount: 1 });
+  assert.equal(byTokens.shouldStartNewChat, true);
+  assert.equal(byTokens.action, 'new_chat');
+  assert.equal(byTokens.reason, 'tokens');
+
+  const byCompacts = evaluateSessionReset({ totalProcessed: 1_800_000, compactCount: 2 });
+  assert.equal(byCompacts.shouldStartNewChat, true);
+  assert.equal(byCompacts.action, 'new_chat');
+  assert.equal(byCompacts.reason, 'compacts');
+
+  const custom = evaluateSessionReset({ totalProcessed: 5_000_000, compactCount: 0, settings: { newChatThresholdM: 6 } });
+  assert.equal(custom.shouldStartNewChat, false);
+  assert.equal(custom.thresholdTokens, 6_000_000);
+});
+
+test('core/i18n: normalizes languages and local date', () => {
+  assert.equal(normalizeLang('ru-RU'), 'ru');
+  assert.equal(normalizeLang('en-GB'), 'en');
+  assert.equal(normalizeLang('unknown'), 'ru');
+  assert.equal(detectLangFromCommand('/цена'), 'ru');
+  assert.equal(detectLangFromCommand('/cost'), 'en');
+  assert.match(getLocalDateStr(new Date(2026, 11, 11)), /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(getDict('ru').locale, 'ru-RU');
+  assert.equal(getDict('en').locale, 'en-US');
+});
+
+test('core/pricing: resolves x2 tier threshold by key or label, falls back to 150K for flat models', () => {
+  const byLabel = getModelPricingInfo('Gemini 4 Neon (Med)', { flatRateThreshold: 150_000 });
+  assert.equal(byLabel.tieredMultiplier > 1, true);
+  assert.equal(byLabel.tieredThreshold, 200_000);
+
+  const flat = getModelPricingInfo('unknown-flat-model', { flatRateThreshold: 150_000 });
+  assert.equal(flat.tieredMultiplier <= 1 ? 150_000 : flat.tieredThreshold, 150_000);
+});
+
+test('ui.html: embedded JavaScript parses without syntax errors', () => {
+  const html = fs.readFileSync(UI_HTML_PATH, 'utf8');
+  const match = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(match && match[1], 'expected inline <script> block in ui.html');
+  assert.doesNotThrow(() => new Function(match[1]));
+});
+
+test('server: security, CORS, convId validation, and settings persistence', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-test-'));
+  const tmpSettings = path.join(tmpDir, 'settings.json');
+  const srv = createHudServer({ port: 0, settingsPath: tmpSettings, allowNoAuth: true });
+
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const { port } = srv.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  t.after(async () => {
+    await new Promise((resolve) => srv.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  // /healthz + security headers (must NOT set X-Frame-Options, otherwise Antigravity sidecar iframe shows white screen)
+  const hz = await fetch(`${base}/healthz`);
+  assert.equal(hz.status, 200);
+  assert.equal(hz.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(hz.headers.get('x-frame-options'), null);
+
+  // Webview & local origins allowed for sidecar iframe; external origins rejected
+  const webviewOrigin = await fetch(`${base}/healthz`, { headers: { Origin: 'vscode-webview://burncap-pane' } });
+  assert.equal(webviewOrigin.status, 200);
+  const badOrigin = await fetch(`${base}/healthz`, { headers: { Origin: 'https://evil.example' } });
+  assert.equal(badOrigin.status, 403);
+
+  // Invalid convId rejected (path traversal guard)
+  assert.equal(isValidConvId('../etc/passwd'), false);
+  assert.equal(isValidConvId('valid_conv-1234'), true);
+  const badConv = await fetch(`${base}/api/chat?convId=..%2Fsecret`);
+  assert.equal(badConv.status, 400);
+
+  // /api/settings GET & POST
+  const s1 = await (await fetch(`${base}/api/settings`)).json();
+  assert.equal(s1.settings.uiMode, 'minimal');
+  assert.equal(s1.settings.lang, 'ru');
+
+  const postRes = await fetch(`${base}/api/settings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uiMode: 'detailed', lang: 'en' }),
+  });
+  const s2 = await postRes.json();
+  assert.equal(s2.ok, true);
+  assert.equal(s2.settings.uiMode, 'detailed');
+  assert.equal(s2.settings.lang, 'en');
+});

@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_LANG, normalizeLang } from './i18n.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const SETTINGS_FILE = path.resolve(__dirname, '..', 'settings.json');
@@ -16,6 +17,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
   maxPdfMb: 2,
   maxMediaMb: 5,
   maxImageCount: 4,
+  newChatThresholdM: 4,
+  poolCalibration: {},
+  quotaLimits: { window5h: 150, window7d: 1000 },
+  hudThemeMode: 'auto',
+  heroUnitMode: 'usd',
+  uiMode: 'minimal',
+  lang: DEFAULT_LANG,
+  collapsedCards: {},
 });
 
 function clampNum(val, fallback, min, max, decimals = 0) {
@@ -29,6 +38,55 @@ function clampNum(val, fallback, min, max, decimals = 0) {
   return Math.round(clamped);
 }
 
+function normalizeQuotaLimits(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const w5 = Number(src.window5h);
+  const w7 = Number(src.window7d);
+  return {
+    window5h: Number.isFinite(w5) && w5 > 0 ? Math.round(w5 * 100) / 100 : DEFAULT_SETTINGS.quotaLimits.window5h,
+    window7d: Number.isFinite(w7) && w7 > 0 ? Math.round(w7 * 100) / 100 : DEFAULT_SETTINGS.quotaLimits.window7d,
+  };
+}
+
+function normalizePoolWindow(w) {
+  if (!w || typeof w !== 'object' || Array.isArray(w)) return null;
+  const usedPct = Number(w.usedPct);
+  const base = Number(w.base);
+  const resetAt = Number(w.resetAt);
+  return {
+    usedPct: Number.isFinite(usedPct) ? Math.max(0, Math.min(100, usedPct)) : 0,
+    base: Number.isFinite(base) ? Math.max(0, base) : 0,
+    resetAt: Number.isFinite(resetAt) && resetAt > 0 ? Math.round(resetAt) : 0,
+  };
+}
+
+function normalizePoolCalibration(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const pool of ['gemini', 'claude']) {
+    const p = raw[pool];
+    if (!p || typeof p !== 'object' || Array.isArray(p)) continue;
+    const item = {};
+    for (const win of ['5h', '7d']) {
+      const nw = normalizePoolWindow(p[win]);
+      if (nw) item[win] = nw;
+    }
+    if (Object.keys(item).length > 0) out[pool] = item;
+  }
+  return out;
+}
+
+function normalizeCollapsedCards(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof k === 'string' && k.length <= 64 && typeof v === 'boolean') {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 export function normalizeBurnCapSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   return {
@@ -38,6 +96,14 @@ export function normalizeBurnCapSettings(raw) {
     maxPdfMb: clampNum(src.maxPdfMb, DEFAULT_SETTINGS.maxPdfMb, 0.5, 100, 1),
     maxMediaMb: clampNum(src.maxMediaMb, DEFAULT_SETTINGS.maxMediaMb, 0.5, 200, 1),
     maxImageCount: clampNum(src.maxImageCount, DEFAULT_SETTINGS.maxImageCount, 1, 50, 0),
+    newChatThresholdM: clampNum(src.newChatThresholdM, DEFAULT_SETTINGS.newChatThresholdM, 1, 20, 1),
+    poolCalibration: normalizePoolCalibration(src.poolCalibration),
+    quotaLimits: normalizeQuotaLimits(src.quotaLimits),
+    hudThemeMode: typeof src.hudThemeMode === 'string' && src.hudThemeMode.trim() ? src.hudThemeMode.trim().slice(0, 40) : DEFAULT_SETTINGS.hudThemeMode,
+    heroUnitMode: src.heroUnitMode === 'quota' ? 'quota' : 'usd',
+    uiMode: src.uiMode === 'detailed' ? 'detailed' : 'minimal',
+    lang: normalizeLang(src.lang, DEFAULT_LANG),
+    collapsedCards: normalizeCollapsedCards(src.collapsedCards),
   };
 }
 

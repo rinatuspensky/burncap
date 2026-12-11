@@ -15,6 +15,15 @@ export {
 } from './settings.mjs';
 
 export { syncPricingFromOpenRouter } from './sync-pricing.mjs';
+export {
+  SUPPORTED_LANGS,
+  DEFAULT_LANG,
+  normalizeLang,
+  detectLangFromCommand,
+  getLocalDateStr,
+  DICT,
+  getDict,
+} from './i18n.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const PRICING_FILE = path.join(__dirname, 'model-pricing.json');
@@ -47,18 +56,23 @@ export function getModelPricingInfo(modelId, opts = {}) {
   if (!pricing) return defaults;
 
   const fallbackThreshold = Number(pricing?.tieredThreshold || defaultThreshold);
+  const fallbackMult = Number(pricing?.defaultModel?.tieredMultiplier || 1);
   const fallback = {
-    tieredThreshold: fallbackThreshold,
-    tieredMultiplier: Number(pricing?.defaultModel?.tieredMultiplier || 1),
+    tieredThreshold: fallbackMult > 1 ? fallbackThreshold : flatRateThreshold,
+    tieredMultiplier: fallbackMult,
     spec: pricing?.defaultModel || null,
   };
   if (!modelId) return fallback;
 
   const models = pricing?.models || {};
-  const id = String(modelId).toLowerCase();
+  const id = String(modelId).trim().toLowerCase();
   const matched =
     models[id] ||
-    Object.entries(models).find(([k]) => id.startsWith(k.toLowerCase()) || k.toLowerCase().startsWith(id))?.[1];
+    Object.entries(models).find(([k, v]) => {
+      const kl = k.toLowerCase();
+      const lbl = String(v?.label || '').trim().toLowerCase();
+      return kl === id || id.startsWith(kl) || kl.startsWith(id) || (lbl && (lbl === id || id.includes(lbl)));
+    })?.[1];
   if (!matched) return fallback;
 
   const mult = Number(matched.tieredMultiplier ?? 1);
@@ -66,4 +80,35 @@ export function getModelPricingInfo(modelId, opts = {}) {
     Number(matched.tieredThreshold) ||
     (mult > 1 ? fallbackThreshold : flatRateThreshold);
   return { tieredThreshold: threshold, tieredMultiplier: mult, spec: matched };
+}
+
+export const DEFAULT_NEW_CHAT_THRESHOLD_M = 4;
+export const MAX_COMPACTS_BEFORE_NEW_CHAT = 2;
+
+/**
+ * Determines whether a session has accumulated enough cumulative tokens (or compactions)
+ * that starting a fresh chat is better than running /compact (prevents context rot).
+ * @param {{ totalProcessed?: number, compactCount?: number, settings?: { newChatThresholdM?: number } | null }} [input]
+ */
+export function evaluateSessionReset({ totalProcessed = 0, compactCount = 0, settings = null } = {}) {
+  const rawM = Number(settings?.newChatThresholdM);
+  const thresholdM = Number.isFinite(rawM) && rawM > 0 ? rawM : DEFAULT_NEW_CHAT_THRESHOLD_M;
+  const thresholdTokens = Math.round(thresholdM * 1_000_000);
+  const processed = Math.max(0, Number(totalProcessed) || 0);
+  const compacts = Math.max(0, Number(compactCount) || 0);
+  const byTokens = processed >= thresholdTokens;
+  const byCompacts = compacts >= MAX_COMPACTS_BEFORE_NEW_CHAT;
+  const shouldStartNewChat = byTokens || byCompacts;
+  const reason = byTokens && byCompacts ? 'both' : byTokens ? 'tokens' : byCompacts ? 'compacts' : 'none';
+  return {
+    shouldStartNewChat,
+    action: shouldStartNewChat ? 'new_chat' : 'compact',
+    reason,
+    totalProcessed: processed,
+    compactCount: compacts,
+    thresholdTokens,
+    thresholdM,
+    maxCompacts: MAX_COMPACTS_BEFORE_NEW_CHAT,
+    progressPct: thresholdTokens > 0 ? Math.min(100, Math.round((processed / thresholdTokens) * 100)) : 0,
+  };
 }

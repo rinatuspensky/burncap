@@ -1,6 +1,6 @@
 {
-  "display_name": "Цена и КПД чата",
-  "description": "Живая боковая панель стоимости беседы ($ API-экв.), токенов по моделям, экономии переключениями, налога на контекст и интегрального КПД (0–100) с автопереключением между чатами и сводкой за день.",
+  "display_name": "BurnCap",
+  "description": "BurnCap — живая боковая панель стоимости беседы ($ API-экв.), квот, токенов по моделям, экономии и КПД (0–100).",
   "command": "node",
   "args": [
     "server.mjs"
@@ -8,12 +8,12 @@
   "has_web_ui": true,
   "restart_policy": "always",
   "ui_config": {
-    "display_name": "Цена и КПД",
+    "display_name": "BurnCap",
     "views": [
       {
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
         "path": "/",
-        "title": "💰 Цена и КПД"
+        "title": "🔥 BurnCap"
       }
     ]
   }

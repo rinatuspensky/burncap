@@ -10,8 +10,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { loadBurnCapSettings } from '../core/settings.mjs';
+import { loadBurnCapSettings, getModelPricingInfo, evaluateSessionReset } from '../core/index.mjs';
 
 const YELLOW_RATIO = 0.7;
 const RED_RATIO = 0.95;
@@ -34,7 +33,6 @@ const SNOOZE_WINDOW_DELTA = 45_000;
 const SNOOZE_STEP_DELTA = 25;
 
 const STATE_FILE = path.join(os.tmpdir(), 'agy_context_watchdog_state.json');
-const PRICING_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'core', 'model-pricing.json');
 
 const PASS_THROUGH_CMD_RE = /^(\/)?(compact|new|clear|цена|cena|cost)(?=$|[\s?!.,:])/i;
 const OVERRIDE_RE = /(?<![\p{L}\p{N}_])(продолжай|дальше|без\s+пауз|игнорируй|continue|proceed|keep\s+going|ignore|override)(?![\p{L}\p{N}_])/iu;
@@ -44,38 +42,10 @@ const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|tiff?|heic)$/i;
 const TEXT_EXT_RE = /\.(txt|log|json|jsonl|csv|tsv|md|xml|ya?ml|sql|html?|css|js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|cs|cpp|c|h|sh|ps1|bat|ini|cfg|conf|env|toml)$/i;
 
 function loadModelPricingInfo(modelId) {
-  const defaults = { tieredThreshold: DEFAULT_TIERED_THRESHOLD, tieredMultiplier: 2 };
-  try {
-    if (!fs.existsSync(PRICING_FILE)) return defaults;
-    const pricing = JSON.parse(fs.readFileSync(PRICING_FILE, 'utf8').replace(/^\uFEFF/, ''));
-    const fallbackThreshold = Number(pricing?.tieredThreshold || DEFAULT_TIERED_THRESHOLD);
-    const fallback = {
-      tieredThreshold: fallbackThreshold,
-      tieredMultiplier: Number(pricing?.defaultModel?.tieredMultiplier || 1),
-    };
-    if (!modelId || !pricing?.models || typeof pricing.models !== 'object') return fallback;
-    const key = String(modelId).trim();
-    const pick = (v) => {
-      const mult = Number(v?.tieredMultiplier) > 0 ? Number(v.tieredMultiplier) : 1;
-      const thr =
-        Number(v?.tieredThreshold) > 0
-          ? Number(v.tieredThreshold)
-          : mult <= 1
-            ? FLAT_RATE_THRESHOLD
-            : fallbackThreshold;
-      return { tieredThreshold: thr, tieredMultiplier: mult };
-    };
-    if (pricing.models[key]) return pick(pricing.models[key]);
-    const lower = key.toLowerCase();
-    for (const [k, v] of Object.entries(pricing.models)) {
-      if (k.toLowerCase() === lower || lower.startsWith(k.toLowerCase())) {
-        return pick(v);
-      }
-    }
-    return fallback;
-  } catch {
-    return defaults;
-  }
+  return getModelPricingInfo(modelId, {
+    defaultThreshold: DEFAULT_TIERED_THRESHOLD,
+    flatRateThreshold: FLAT_RATE_THRESHOLD,
+  });
 }
 
 function respond(payload) {
@@ -138,12 +108,14 @@ function readTranscriptStats(transcriptPath) {
   const empty = {
     currentWindow: 0,
     totalProcessed: 0,
+    compactCount: 0,
     plannerCallsSinceCompact: 0,
     stepsSinceCompact: 0,
     lastCheckpointStep: -1,
     lastUserStep: -1,
     endedWithBurnCapError: false,
     isFreshUserTurn: false,
+    predictedTurnDelta: 0,
     lastModel: '',
   };
   if (!transcriptPath) return empty;
@@ -152,6 +124,7 @@ function readTranscriptStats(transcriptPath) {
     const lines = raw.split('\n');
     let currentWindow = 0;
     let totalProcessed = 0;
+    let compactCount = 0;
     let plannerCallsSinceCompact = 0;
     let lastCheckpointStep = -1;
     let lastUserStep = -1;
@@ -159,6 +132,8 @@ function readTranscriptStats(transcriptPath) {
     let lastModel = '';
     let lastType = '';
     let lastError = '';
+    let turnStartWin = null;
+    const turnDeltas = [];
 
     for (const line of lines) {
       if (!line) continue;
@@ -171,12 +146,19 @@ function readTranscriptStats(transcriptPath) {
         lastError = String(obj.error || obj.message || obj.text || obj.system_message || '');
 
         if (obj.type === 'USER_INPUT' && Number.isFinite(idx)) {
+          if (turnStartWin !== null && turnStartWin > 0 && currentWindow > turnStartWin) {
+            turnDeltas.push(currentWindow - turnStartWin);
+          }
+          turnStartWin = currentWindow;
           lastUserStep = idx;
         } else if (obj.type === 'CHECKPOINT') {
           if (Number.isFinite(idx)) lastCheckpointStep = idx;
+          compactCount += 1;
           // /compact resets the active context window and step counter
           currentWindow = 0;
           plannerCallsSinceCompact = 0;
+          turnStartWin = null;
+          turnDeltas.length = 0;
         } else if (obj.type === 'PLANNER_RESPONSE') {
           const inp = Number(obj.input_tokens || 0);
           const cache = Number(obj.cache_read_tokens || 0);
@@ -199,16 +181,20 @@ function readTranscriptStats(transcriptPath) {
       (lastType === 'ERROR_MESSAGE' || lastType === 'SYSTEM_MESSAGE') && lastError.includes('BurnCap');
     // True only when the conversation's latest step is a fresh USER_INPUT (not a background task / subagent wakeup)
     const isFreshUserTurn = lastType === 'USER_INPUT';
+    const recentDeltas = turnDeltas.slice(-3).sort((a, b) => a - b);
+    const predictedTurnDelta = recentDeltas.length > 0 ? recentDeltas[Math.floor(recentDeltas.length / 2)] : 0;
 
     return {
       currentWindow,
       totalProcessed,
+      compactCount,
       plannerCallsSinceCompact,
       stepsSinceCompact,
       lastCheckpointStep,
       lastUserStep,
       endedWithBurnCapError,
       isFreshUserTurn,
+      predictedTurnDelta,
       lastModel,
     };
   } catch {
@@ -357,11 +343,13 @@ try {
   const {
     currentWindow,
     totalProcessed,
+    compactCount,
     stepsSinceCompact,
     lastCheckpointStep,
     lastUserStep,
     endedWithBurnCapError,
     isFreshUserTurn,
+    predictedTurnDelta,
     lastModel,
   } = readTranscriptStats(transcriptPath);
 
@@ -394,9 +382,10 @@ try {
     process.exit(0);
   }
 
+  const burncapSettings = loadBurnCapSettings();
+
   // Large user file upload / paste guard: fires on turn start (invocationNum === 0) even in a fresh chat
   if (invocationNum === 0 && !OVERRIDE_RE.test(userText)) {
-    const burncapSettings = loadBurnCapSettings();
     const payloadBanner = checkLargeUserPayload(String(input?.lastUserInput || ''), userText, burncapSettings);
     if (payloadBanner) {
       state[convId] = {
@@ -424,9 +413,9 @@ try {
   const isHeavyModel = /carbon|argon|neon|opus/i.test(lastModel);
   const isCarbon = /carbon|opus/i.test(lastModel);
   const { tieredThreshold: modelThreshold, tieredMultiplier } = loadModelPricingInfo(lastModel);
-  const yellowWindow = Math.round(modelThreshold * YELLOW_RATIO);
-  const redWindow = Math.round(modelThreshold * RED_RATIO);
-  const hardStopWindow = modelThreshold;
+  const hardStopWindow = tieredMultiplier > 1 ? modelThreshold : FLAT_RATE_THRESHOLD;
+  const yellowWindow = Math.round(hardStopWindow * YELLOW_RATIO);
+  const redWindow = Math.round(hardStopWindow * RED_RATIO);
   const hardStopSteps = isHeavyModel ? HARD_STOP_STEPS_HEAVY : HARD_STOP_STEPS_LIGHT;
 
   // Soft brake: if the previous user turn hit hard_stop, any next fresh user message
@@ -448,13 +437,24 @@ try {
     (prev.snoozeWin > 0 && currentWindow > 0 && currentWindow < prev.snoozeWin) ||
     (currentWindow === 0 && prev.snoozeSteps > 0 && effectiveSteps < prev.snoozeSteps);
 
+  const sessionReset = evaluateSessionReset({ totalProcessed, compactCount, settings: burncapSettings });
+  const preferNewChat = sessionReset.shouldStartNewChat;
+  const compactNote = compactCount >= 2 ? `, сжатий: ${compactCount}` : '';
+
   // Hard-stop only on a fresh user message (invocationNum === 0 && isFreshUserTurn) and never twice on the same user turn.
-  // Use token thresholds from model-pricing.json whenever token data is available; fall back to step limits only if currentWindow === 0.
+  // Trigger strictly after currentWindow actually crosses the model's price-tier threshold (or 300K default for flat-rate models).
   const canHardStop = invocationNum === 0 && isFreshUserTurn && !sameUserTurnAsLastHardStop;
   const overHardCap = currentWindow > 0 ? currentWindow >= hardStopWindow : effectiveSteps >= hardStopSteps;
   const isHardStop = canHardStop && !snoozed && overHardCap;
   const isRed = !isHardStop && (overHardCap || (currentWindow > 0 ? currentWindow >= redWindow : effectiveSteps >= RED_STEPS));
-  const isYellow = !isHardStop && !isRed && (currentWindow > 0 ? currentWindow >= yellowWindow : effectiveSteps >= YELLOW_STEPS);
+  const fatiguedYellow =
+    preferNewChat &&
+    (currentWindow >= Math.round(hardStopWindow * 0.5) ||
+      (totalProcessed >= Math.round(sessionReset.thresholdTokens * 1.5) && currentWindow >= 50_000));
+  const isYellow =
+    !isHardStop &&
+    !isRed &&
+    (fatiguedYellow || (currentWindow > 0 ? currentWindow >= yellowWindow : effectiveSteps >= YELLOW_STEPS));
 
   // If user ran /compact and window shrank below Yellow, reset tier & snooze
   if (!isHardStop && !isRed && !isYellow) {
@@ -487,6 +487,16 @@ try {
       ? ' Для рутинных правок/тестов можно переключиться на Hydrogen (Med).'
       : '';
 
+  const thresholdLabel = fmtTokens(hardStopWindow);
+  const snoozeK = Math.round(SNOOZE_WINDOW_DELTA / 1000);
+  const isSevereFatigue = totalProcessed >= 10_000_000;
+  const compactOrd = compactCount === 0 ? '1-й ' : '';
+  const winShort = currentWindow > 0 ? fmtTokens(currentWindow) : `${effectiveSteps} шагов`;
+  const totalShort = totalProcessed > 0 ? fmtTokens(totalProcessed) : '';
+  const compactPrefix = compactCount >= 2 ? `сжатий: ${compactCount}, ` : '';
+  const stopRateLabel = tieredMultiplier > 1 ? `x${tieredMultiplier}` : thresholdLabel;
+  const stopRateParen = tieredMultiplier > 1 ? ` (x${tieredMultiplier})` : '';
+
   // Hard-stop terminates immediately on turn start (with 0 LLM tokens spent)
   // NOTE: Uses errorMessage (no metadata map) to avoid Antigravity ScrubInternalFields protojson panic on metadata.user_markdown.
   if (isHardStop) {
@@ -501,18 +511,19 @@ try {
     };
     saveState(state);
 
-    const thresholdLabel = fmtTokens(hardStopWindow);
-    const headline =
-      currentWindow >= hardStopWindow
-        ? tieredMultiplier > 1
-          ? `🔥🔥🔥 BurnCap: окно ${fmtTokens(currentWindow)} (порог ${thresholdLabel}), токен считается как x${tieredMultiplier} — сделай /compact.`
-          : `🔥🔥🔥 BurnCap: окно ${fmtTokens(currentWindow)} — каждый шаг сжигает ~в ${multiplier} раз больше токенов — сделай /compact.`
-        : `🔥🔥🔥 BurnCap: лимит шагов (${effectiveSteps}) превышен — сделай /compact.`;
+    const stopSaveReason =
+      tieredMultiplier > 1 ? 'вернёт обычный тариф' : `снизит расход (~${multiplier}× от старта)`;
+    const totalParen = totalShort ? ` (${totalShort} токенов)` : '';
+    const totalHeadlinePart = totalShort ? ` и ${totalShort} за чат` : compactCount >= 2 ? ` (${compactCount} сжатия)` : '';
 
-    const stopBanner =
-      `${headline}\n` +
-      `Пауза до вызова модели (0 токенов • ${statsSuffix} • ~${multiplier}x старта). ` +
-      `Нажми /compact, открой новый чат или отправь любое сообщение ещё раз (+${Math.round(SNOOZE_WINDOW_DELTA / 1000)}K).${modelHint}`;
+    const stopBanner = preferNewChat
+      ? isSevereFatigue
+        ? `🔥🔥🔥 Пауза: окно ${winShort}${stopRateParen}${totalHeadlinePart} — срочно новый чат\n` +
+          `После 10M КПД падает до ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»). Перенеси итог в новый чат или отправь сообщение ещё раз (+${snoozeK}K).${modelHint}`
+        : `🔥🔥🔥 Пауза: окно ${winShort}${stopRateParen}${totalHeadlinePart} — нужен новый чат вместо /compact\n` +
+          `На этом объёме КПД падает вдвое (~42), ошибок в 5× больше — повторный /compact только усилит «испорченный телефон». Перенеси итог в новый чат или отправь сообщение ещё раз (+${snoozeK}K).${modelHint}`
+      : `🔥🔥🔥 Пауза: окно ${winShort} перешло порог ${stopRateLabel} — сделай /compact (потрачено 0 токенов)\n` +
+        `Чат ещё свежий${totalParen}: ${compactOrd}/compact сохранит качество и ${stopSaveReason}. Либо отправь сообщение ещё раз, чтобы продолжить (+${snoozeK}K).${modelHint}`;
 
     respond({
       injectSteps: [
@@ -541,18 +552,28 @@ try {
   state[convId] = { ...prev, tier: targetTier, steps: effectiveSteps, window: currentWindow, lastCheckpointStep };
   saveState(state);
 
-  const thresholdLabel = fmtTokens(hardStopWindow);
   const pct = currentWindow > 0 ? Math.round((currentWindow / hardStopWindow) * 100) : 0;
   const pctLabel = pct > 0 ? `${pct}% от ${thresholdLabel}` : `${effectiveSteps} шагов`;
+  const untilRateNote = tieredMultiplier > 1 ? ` (до x${tieredMultiplier})` : ` (~${multiplier}× старта)`;
+  const redThresholdText = tieredMultiplier > 1 ? `порога x${tieredMultiplier}` : `лимита ${thresholdLabel}`;
+  const redSaveText =
+    tieredMultiplier > 1 ? 'спасёт от двойного тарифа' : `уберёт перерасход (~${multiplier}× от старта)`;
+  const totalIntro = totalShort ? `Всего прошло ${totalShort} — ` : '';
+  const totalPassedText = totalShort
+    ? `Через чат прошло ${totalShort} токенов (${compactPrefix}окно ${winShort})`
+    : `В чате уже ${compactCount} сжатия (окно ${winShort})`;
 
-  const redLine =
-    tieredMultiplier > 1
-      ? `🔥🔥 BurnCap: окно ${winLabel} (${pctLabel}, скоро x${tieredMultiplier}) — перед следующим шагом сделай /compact или открой новый чат.${modelHint}`
-      : `🔥🔥 BurnCap: окно ${winLabel} — каждый шаг сжигает ~в ${multiplier} раз больше токенов, чем на старте. Перед следующим шагом лучше сделать /compact или открыть новый чат.${modelHint}`;
-  const yellowLine =
-    tieredMultiplier > 1
-      ? `🔥 BurnCap: окно ${winLabel} (${pctLabel} до x${tieredMultiplier}) — перед следующей задачей выгодно сделать /compact.${modelHint}`
-      : `🔥 BurnCap: окно ${winLabel} — каждый шаг сжигает ~в ${multiplier} раз больше токенов, чем на старте. Перед следующей задачей выгодно сделать /compact.${modelHint}`;
+  const redLine = preferNewChat
+    ? isSevereFatigue
+      ? `🔥🔥 ${totalPassedText} — /compact уже не поможет, нужен новый чат. После 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${modelHint}`
+      : `🔥🔥 ${totalPassedText} — нужен новый чат вместо /compact. После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${modelHint}`
+    : `🔥🔥 Контекст ${winShort} — на грани ${redThresholdText}. Сделай /compact перед следующим шагом: пока чат свежий, сжатие не режет качество и ${redSaveText}.${modelHint}`;
+
+  const yellowLine = preferNewChat
+    ? isSevereFatigue
+      ? `🔥🔥 ${totalPassedText} — /compact уже не поможет, нужен новый чат. После 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${modelHint}`
+      : `🔥 ${totalPassedText} — лучше начать новый чат вместо /compact. После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${modelHint}`
+    : `🔥 Контекст ${winShort} из ${thresholdLabel}${untilRateNote}. ${totalIntro}чат чистый (КПД 61–83, ошибок почти нет), поэтому ${compactOrd}/compact сейчас выгоден и удержит темп.${modelHint}`;
 
   const agentInstruction =
     targetTier === 'red'

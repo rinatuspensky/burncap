@@ -8,5 +8,15 @@
         "timeout": 5
       }
     ]
+  },
+  "context-hygiene-watchdog": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node \"C:/Users/Rinat/.gemini/config/plugins/chat-cost-hud/hooks/context-watchdog.mjs\"",
+        "timeout": 5
+      }
+    ]
   }
 }

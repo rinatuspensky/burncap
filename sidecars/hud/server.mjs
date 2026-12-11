@@ -12,6 +12,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOOKS_DIR = path.resolve(__dirname, '..', '..', 'hooks');
 const CORE_DIR = path.resolve(__dirname, '..', '..', 'core');
 const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
+const ANNOTATIONS_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'annotations');
 const CONFIG_JSON_PATH = path.join(os.homedir(), '.gemini', 'config', 'config.json');
 const APP_STORAGE_PATH = path.join(
   process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
@@ -29,27 +30,20 @@ const {
   DEFAULT_SETTINGS,
   syncPricingFromOpenRouter,
   loadPricing,
+  getModelPricingInfo,
+  evaluateSessionReset,
+  getLocalDateStr,
+  getDict,
 } = await import(
   pathToFileURL(path.join(CORE_DIR, 'index.mjs')).href
 );
 
 const PORT = parseInt(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || '8765', 10);
 const BIND_HOST = '127.0.0.1';
-const UI_TOKEN =
-  process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN ||
-  process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN ||
-  process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN ||
-  '';
+const SAFE_CONV_ID_RE = /^[a-zA-Z0-9_-]{4,128}$/;
 
-function getMoscowDateStr(date = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Moscow',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
-  const m = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  return `${m.year}-${m.month}-${m.day}`;
+export function isValidConvId(id) {
+  return typeof id === 'string' && SAFE_CONV_ID_RE.test(id);
 }
 
 function loadPricingSafe() {
@@ -61,6 +55,33 @@ let themeCache = { cfgMtime: 0, appMtime: 0, value: null };
 function normalizeHex(val) {
   const s = String(val || '').trim();
   return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s) ? s : '';
+}
+
+const THEME_PRESET_SEEDS = {
+  'antigravity dark': { bg: '#1e1e24', fg: '#f2f2f6', accent: '#a78bfa' },
+  'default dark': { bg: '#1e1e24', fg: '#f2f2f6', accent: '#a78bfa' },
+  'antigravity light': { bg: '#f5f5f7', fg: '#1c1d22', accent: '#7c3aed' },
+  'default light': { bg: '#f5f5f7', fg: '#1c1d22', accent: '#7c3aed' },
+  dracula: { bg: '#282a36', fg: '#f8f8f2', accent: '#bd93f9' },
+  'tokyo night': { bg: '#1a1b26', fg: '#c0caf5', accent: '#7aa2f7' },
+  'one dark': { bg: '#282c34', fg: '#abb2bf', accent: '#61afef' },
+  'one dark pro': { bg: '#282c34', fg: '#abb2bf', accent: '#61afef' },
+  monokai: { bg: '#272822', fg: '#f8f8f2', accent: '#a6e22e' },
+  nord: { bg: '#2e3440', fg: '#eceff4', accent: '#88c0d0' },
+  'gruvbox dark': { bg: '#282828', fg: '#ebdbb2', accent: '#fe8019' },
+  'solarized dark': { bg: '#002b36', fg: '#eee8d5', accent: '#268bd2' },
+  'solarized light': { bg: '#fdf6e3', fg: '#073642', accent: '#268bd2' },
+  'github light': { bg: '#ffffff', fg: '#1f2328', accent: '#0969da' },
+};
+
+function resolvePresetSeed(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return null;
+  if (THEME_PRESET_SEEDS[key]) return THEME_PRESET_SEEDS[key];
+  for (const [k, seed] of Object.entries(THEME_PRESET_SEEDS)) {
+    if (key.includes(k) || k.includes(key)) return seed;
+  }
+  return null;
 }
 
 function readAntigravityTheme() {
@@ -75,6 +96,7 @@ function readAntigravityTheme() {
     let light = null;
     let presetDark = '';
     let presetLight = '';
+    let hubBg = '';
 
     if (cfgMtime > 0) {
       const cfg = JSON.parse(fs.readFileSync(CONFIG_JSON_PATH, 'utf8'));
@@ -99,7 +121,12 @@ function readAntigravityTheme() {
       const app = JSON.parse(fs.readFileSync(APP_STORAGE_PATH, 'utf8'));
       presetDark = String(app?.['theme-preset-dark'] || '');
       presetLight = String(app?.['theme-preset-light'] || '');
+      hubBg = normalizeHex(app?.hubSurfaceBackgroundColor || '');
     }
+
+    if (!dark && presetDark) dark = resolvePresetSeed(presetDark);
+    if (!dark && hubBg) dark = { bg: hubBg, fg: '', accent: '' };
+    if (!light && presetLight) light = resolvePresetSeed(presetLight);
 
     const value = { dark, light, presetDark, presetLight };
     themeCache = { cfgMtime, appMtime, value };
@@ -109,7 +136,28 @@ function readAntigravityTheme() {
   }
 }
 
+function readAnnotationTitle(convId) {
+  try {
+    const annPath = path.join(ANNOTATIONS_DIR, `${convId}.pbtxt`);
+    const raw = fs.readFileSync(annPath, 'utf8');
+    const m = raw.match(/(?:^|\s)title:"((?:\\.|[^"\\])*)"/);
+    if (!m) return '';
+    const unescaped = m[1]
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, '\\')
+      .replace(/\\n/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!unescaped) return '';
+    return unescaped.length > 52 ? `${unescaped.slice(0, 52)}…` : unescaped;
+  } catch {
+    return '';
+  }
+}
+
 function extractChatTitle(transcriptPath, fallbackId) {
+  const liveTitle = readAnnotationTitle(fallbackId);
+  if (liveTitle) return liveTitle;
   try {
     const fd = fs.openSync(transcriptPath, 'r');
     const buf = Buffer.alloc(4096);
@@ -202,8 +250,17 @@ function listRecentConversations(limit = 15) {
   }));
 }
 
+const todayConvCache = new Map(); // convId -> { mtimeMs, size, pricingKey, chatRow, steps7d }
+let todayResultCache = { at: 0, value: null };
+
 function getTodayData() {
+  const nowMs = Date.now();
+  if (todayResultCache.value && nowMs - todayResultCache.at < 2500) {
+    return todayResultCache.value;
+  }
+
   const pricing = loadPricingSafe();
+  const pricingKey = String(pricing?.syncedAt || 'default');
   const quotaLimits = {
     window5h: Number(pricing?.quotaLimits?.window5h || 150),
     window7d: Number(pricing?.quotaLimits?.window7d || 1000),
@@ -211,7 +268,7 @@ function getTodayData() {
 
   if (!fs.existsSync(BRAIN_DIR)) {
     return {
-      date: getMoscowDateStr(),
+      date: getLocalDateStr(),
       count: 0,
       topChats: [],
       totalCost: 0,
@@ -227,10 +284,9 @@ function getTodayData() {
     };
   }
 
-  const nowMs = Date.now();
   const cutoff5h = nowMs - 5 * 3600 * 1000;
   const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
-  const todayStr = getMoscowDateStr();
+  const todayStr = getLocalDateStr();
   const chats = [];
 
   const map5h = new Map();
@@ -258,17 +314,25 @@ function getTodayData() {
     try {
       // Stat transcript.jsonl directly so resumed conversations in older brain/ dirs are never skipped
       const st = fs.statSync(tf);
-      const isToday = getMoscowDateStr(st.mtime) === todayStr;
+      const isToday = getLocalDateStr(st.mtime) === todayStr;
       const isWithin7d = st.mtimeMs >= cutoff7d;
       if (!isToday && !isWithin7d) continue;
 
-      const noRecurse = new Set();
-      for (let i = 0; i < 16; i += 1) noRecurse.add(`skip-${i}`);
-      const stats = analyzeConversation(d.name, tf, pricing, noRecurse);
-      if (!stats || stats.plannerSteps === 0) continue;
-
-      if (isToday) {
-        chats.push({
+      let cached = todayConvCache.get(d.name);
+      if (
+        !cached ||
+        cached.mtimeMs !== st.mtimeMs ||
+        cached.size !== st.size ||
+        cached.pricingKey !== pricingKey
+      ) {
+        const noRecurse = new Set();
+        for (let i = 0; i < 16; i += 1) noRecurse.add(`skip-${i}`);
+        const stats = analyzeConversation(d.name, tf, pricing, noRecurse);
+        if (!stats || stats.plannerSteps === 0) {
+          todayConvCache.set(d.name, { mtimeMs: st.mtimeMs, size: st.size, pricingKey, chatRow: null, steps7d: [] });
+          continue;
+        }
+        const chatRow = {
           id: d.name,
           shortId: d.name.slice(0, 8),
           title: extractChatTitle(tf, d.name),
@@ -278,20 +342,44 @@ function getTodayData() {
           score: stats.score,
           grade: stats.grade,
           cost: stats.ownCost,
-          savings: stats.routingSavingsUsd,
+          savings: stats.totalSavingsUsd ?? stats.routingSavingsUsd,
+          routingSavings: stats.routingSavingsUsd || 0,
+          compactSavings: stats.compactSavingsUsd || 0,
+          compactCount: stats.compactCount || 0,
+          hookBlocks: stats.hookBlocks || 0,
           tokens: stats.totalInp + stats.totalCache + stats.totalOut,
-        });
+        };
+        const steps7d = [];
+        if (Array.isArray(stats.timeline)) {
+          for (const p of stats.timeline) {
+            const stepMs = p.ts ? Date.parse(p.ts) : NaN;
+            const effMs = Number.isFinite(stepMs) ? stepMs : st.mtimeMs;
+            if (effMs < cutoff7d) continue;
+            steps7d.push({
+              effMs,
+              baseModel: p.baseModel || getBaseModelName(p.model),
+              stepQuota: p.stepQuota || 0,
+              stepCost: p.stepCost || 0,
+              inp: p.inp || 0,
+              cache: p.cache || 0,
+              out: p.out || 0,
+            });
+          }
+        }
+        cached = { mtimeMs: st.mtimeMs, size: st.size, pricingKey, chatRow, steps7d };
+        if (todayConvCache.size > 600) todayConvCache.clear();
+        todayConvCache.set(d.name, cached);
       }
 
-      if (isWithin7d && Array.isArray(stats.timeline)) {
-        for (const p of stats.timeline) {
-          const stepMs = p.ts ? Date.parse(p.ts) : NaN;
-          const effMs = Number.isFinite(stepMs) ? stepMs : st.mtimeMs;
-          if (effMs < cutoff7d) continue;
-          const baseModel = p.baseModel || getBaseModelName(p.model);
-          addModelQuota(map7d, baseModel, p);
-          if (effMs >= cutoff5h) {
-            addModelQuota(map5h, baseModel, p);
+      if (!cached.chatRow) continue;
+      if (isToday) chats.push(cached.chatRow);
+
+      if (isWithin7d && cached.steps7d.length > 0) {
+        for (const p of cached.steps7d) {
+          if (p.effMs < cutoff7d) continue;
+          addModelQuota(map7d, p.baseModel, p);
+          if (p.effMs >= cutoff5h) {
+            addModelQuota(map5h, p.baseModel, p);
           }
         }
       }
@@ -316,15 +404,23 @@ function getTodayData() {
   const totalSteps = chats.reduce((s, c) => s + c.steps, 0);
   const totalTokens = chats.reduce((s, c) => s + c.tokens, 0);
   const totalSavings = chats.reduce((s, c) => s + c.savings, 0);
+  const totalRoutingSavings = chats.reduce((s, c) => s + (c.routingSavings || 0), 0);
+  const totalCompactSavings = chats.reduce((s, c) => s + (c.compactSavings || 0), 0);
+  const totalCompactCount = chats.reduce((s, c) => s + (c.compactCount || 0), 0);
+  const totalHookBlocks = chats.reduce((s, c) => s + (c.hookBlocks || 0), 0);
   const avgScore = chats.length > 0 ? Math.round(chats.reduce((s, c) => s + c.score, 0) / chats.length) : 0;
 
-  return {
+  const result = {
     date: todayStr,
     count: chats.length,
     totalCost,
     totalSteps,
     totalTokens,
     totalSavings,
+    totalRoutingSavings,
+    totalCompactSavings,
+    totalCompactCount,
+    totalHookBlocks,
     avgScore,
     topChats: chats.slice(0, 8),
     quotaLimits,
@@ -333,6 +429,8 @@ function getTodayData() {
       window7d: finalizeWindow(map7d),
     },
   };
+  todayResultCache = { at: Date.now(), value: result };
+  return result;
 }
 
 function sendJson(res, obj, status = 200) {
@@ -343,157 +441,229 @@ function sendJson(res, obj, status = 200) {
   res.end(JSON.stringify(obj));
 }
 
-function isAuthorized(req, urlObj) {
-  if (!UI_TOKEN) return true;
-  const h = req.headers['x-sidecar-token'];
-  const q = urlObj.searchParams.get('token');
-  return h === UI_TOKEN || q === UI_TOKEN;
-}
+export function createHudServer(options = {}) {
+  const port = Number(options.port ?? PORT);
+  const settingsPath = options.settingsPath || undefined;
+  const allowNoAuth = options.allowNoAuth === true;
+  const envToken =
+    process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN ||
+    process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN ||
+    process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN ||
+    '';
+  const uiToken = allowNoAuth ? '' : (options.uiToken ?? envToken);
 
-const server = http.createServer((req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token');
-
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204);
-    res.end();
-    return;
+  function isAuthorized(req, urlObj) {
+    if (!uiToken) return true;
+    const h = req.headers['x-sidecar-token'];
+    const q = urlObj.searchParams.get('token');
+    return h === uiToken || q === uiToken;
   }
 
-  const urlObj = new URL(req.url || '/', `http://${BIND_HOST}:${PORT}`);
-  const pathname = urlObj.pathname;
-
-  if (pathname === '/' || pathname === '/ui.html') {
+  function isAllowedOrigin(origin) {
+    if (!origin || origin === 'null') return true;
     try {
-      const html = fs.readFileSync(UI_HTML_PATH, 'utf8');
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(html);
-    } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end(`Failed to load ui.html: ${err.message}`);
+      const parsed = new URL(origin);
+      if (parsed.protocol === 'vscode-webview:' || parsed.protocol === 'antigravity:' || parsed.protocol === 'file:') {
+        return true;
+      }
+      const isLocal = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]';
+      return isLocal && (parsed.protocol === 'http:' || parsed.protocol === 'https:');
+    } catch {
+      return false;
     }
-    return;
   }
 
-  if (pathname === '/healthz') {
-    sendJson(res, { ok: true, port: PORT });
-    return;
-  }
+  const server = http.createServer((req, res) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      if (!isAllowedOrigin(origin)) {
+        sendJson(res, { error: 'forbidden_origin' }, 403);
+        return;
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token');
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
 
-  if (!isAuthorized(req, urlObj)) {
-    sendJson(res, { error: 'unauthorized' }, 401);
-    return;
-  }
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
 
-  if (pathname === '/api/chat') {
-    const recent = listRecentConversations(15);
-    const requestedId = (urlObj.searchParams.get('convId') || '').trim();
-    const isAuto = !requestedId || requestedId === 'auto';
-    const targetId = isAuto ? (recent[0]?.id || '') : requestedId;
+    const urlObj = new URL(req.url || '/', `http://${BIND_HOST}:${port}`);
+    const pathname = urlObj.pathname;
 
-    const pricing = loadPricingSafe();
-    const stats = targetId ? analyzeConversation(targetId, '', pricing) : null;
-    const meta = recent.find((r) => r.id === targetId);
+    if (pathname === '/' || pathname === '/ui.html') {
+      try {
+        let html = fs.readFileSync(UI_HTML_PATH, 'utf8');
+        if (uiToken) {
+          const inject = `<script>window.__BURNCAP_TOKEN__=${JSON.stringify(uiToken)};</script>`;
+          html = html.replace('</head>', `${inject}\n</head>`);
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(html);
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(`Failed to load ui.html: ${err.message}`);
+      }
+      return;
+    }
 
-    sendJson(res, {
-      mode: isAuto ? 'auto' : 'manual',
-      activeId: targetId,
-      activeTitle: meta?.title || (targetId ? targetId.slice(0, 8) : 'Нет активных чатов'),
-      recent,
-      stats,
-      theme: readAntigravityTheme(),
-      updatedAt: new Date().toISOString(),
-    });
-    return;
-  }
+    if (pathname === '/healthz') {
+      sendJson(res, { ok: true, port });
+      return;
+    }
 
-  if (pathname === '/api/today') {
-    sendJson(res, { ...getTodayData(), theme: readAntigravityTheme() });
-    return;
-  }
+    if (!isAuthorized(req, urlObj)) {
+      sendJson(res, { error: 'unauthorized' }, 401);
+      return;
+    }
 
-  if (pathname === '/api/theme') {
-    sendJson(res, readAntigravityTheme());
-    return;
-  }
+    if (pathname === '/api/chat') {
+      const recent = listRecentConversations(15);
+      const requestedId = (urlObj.searchParams.get('convId') || '').trim();
+      const isAuto = !requestedId || requestedId === 'auto';
+      if (!isAuto && !isValidConvId(requestedId)) {
+        sendJson(res, { error: 'invalid_conv_id' }, 400);
+        return;
+      }
+      const targetId = isAuto ? (recent[0]?.id || '') : requestedId;
 
-  if (pathname === '/api/settings') {
-    if (req.method === 'GET') {
+      const settings = loadBurnCapSettings(settingsPath);
+      const dict = getDict(settings.lang);
       const pricing = loadPricingSafe();
-      sendJson(res, {
-        settings: loadBurnCapSettings(),
-        defaults: DEFAULT_SETTINGS,
-        pricingMeta: {
-          syncedAt: pricing?.syncedAt || null,
-          syncedFrom: pricing?.syncedFrom || null,
-          modelsCount: Object.keys(pricing?.models || {}).length,
-        },
-        theme: readAntigravityTheme(),
-      });
-      return;
-    }
-    if (req.method === 'POST') {
-      let body = '';
-      let tooLarge = false;
-      req.on('data', (chunk) => {
-        body += chunk;
-        if (body.length > 8192) {
-          tooLarge = true;
-          req.destroy();
-        }
-      });
-      req.on('end', () => {
-        if (tooLarge) {
-          sendJson(res, { error: 'payload_too_large' }, 413);
-          return;
-        }
-        try {
-          const parsed = body ? JSON.parse(body) : {};
-          const saved = saveBurnCapSettings(parsed);
-          sendJson(res, { ok: true, settings: saved });
-        } catch {
-          sendJson(res, { error: 'invalid_json' }, 400);
-        }
-      });
-      return;
-    }
-    sendJson(res, { error: 'method_not_allowed' }, 405);
-    return;
-  }
+      const stats = targetId ? analyzeConversation(targetId, '', pricing) : null;
+      const meta = recent.find((r) => r.id === targetId);
+      const activeModelId = stats?.timeline?.length ? String(stats.timeline[stats.timeline.length - 1].model || '') : '';
+      const tierInfo = getModelPricingInfo(activeModelId, { flatRateThreshold: 150_000 });
+      const modelThreshold = tierInfo.tieredMultiplier > 1 ? tierInfo.tieredThreshold : 150_000;
+      const modelTieredMult = tierInfo.tieredMultiplier;
+      const sessionReset = stats
+        ? evaluateSessionReset({
+            totalProcessed: stats.totalProcessed ?? (stats.totalInp + stats.totalCache + stats.totalOut),
+            compactCount: stats.compactCount || 0,
+            settings,
+          })
+        : null;
 
-  if (pathname === '/api/sync-pricing') {
-    if (req.method !== 'POST') {
+      sendJson(res, {
+        mode: isAuto ? 'auto' : 'manual',
+        activeId: targetId,
+        activeTitle: meta?.title || (targetId ? targetId.slice(0, 8) : dict.noActiveChats),
+        recent,
+        stats,
+        sessionReset,
+        modelThreshold,
+        modelTieredMult,
+        theme: readAntigravityTheme(),
+        updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    if (pathname === '/api/today') {
+      sendJson(res, { ...getTodayData(), theme: readAntigravityTheme() });
+      return;
+    }
+
+    if (pathname === '/api/theme') {
+      sendJson(res, readAntigravityTheme());
+      return;
+    }
+
+    if (pathname === '/api/settings') {
+      if (req.method === 'GET') {
+        const pricing = loadPricingSafe();
+        sendJson(res, {
+          settings: loadBurnCapSettings(settingsPath),
+          defaults: DEFAULT_SETTINGS,
+          pricingMeta: {
+            syncedAt: pricing?.syncedAt || null,
+            syncedFrom: pricing?.syncedFrom || null,
+            modelsCount: Object.keys(pricing?.models || {}).length,
+          },
+          theme: readAntigravityTheme(),
+        });
+        return;
+      }
+      if (req.method === 'POST') {
+        let body = '';
+        let tooLarge = false;
+        req.on('data', (chunk) => {
+          body += chunk;
+          if (body.length > 8192) {
+            tooLarge = true;
+            req.destroy();
+          }
+        });
+        req.on('end', () => {
+          if (tooLarge) {
+            sendJson(res, { error: 'payload_too_large' }, 413);
+            return;
+          }
+          try {
+            const parsed = body ? JSON.parse(body) : {};
+            const saved = saveBurnCapSettings(parsed, settingsPath);
+            sendJson(res, { ok: true, settings: saved });
+          } catch {
+            sendJson(res, { error: 'invalid_json' }, 400);
+          }
+        });
+        return;
+      }
       sendJson(res, { error: 'method_not_allowed' }, 405);
       return;
     }
-    syncPricingFromOpenRouter()
-      .then((result) => {
-        sendJson(res, {
-          ok: true,
-          updatedCount: result.updated.length,
-          skippedCount: result.skipped.length,
-          tieredUpdated: result.tieredUpdated || 0,
-          syncedAt: result.syncedAt,
-          updated: result.updated,
+
+    if (pathname === '/api/sync-pricing') {
+      if (req.method !== 'POST') {
+        sendJson(res, { error: 'method_not_allowed' }, 405);
+        return;
+      }
+      syncPricingFromOpenRouter()
+        .then((result) => {
+          sendJson(res, {
+            ok: true,
+            updatedCount: result.updated.length,
+            skippedCount: result.skipped.length,
+            tieredUpdated: result.tieredUpdated || 0,
+            syncedAt: result.syncedAt,
+            updated: result.updated,
+          });
+        })
+        .catch((err) => {
+          sendJson(res, { ok: false, error: String(err?.message || 'sync_failed') }, 502);
         });
-      })
-      .catch((err) => {
-        sendJson(res, { ok: false, error: String(err?.message || 'sync_failed') }, 502);
-      });
-    return;
-  }
+      return;
+    }
 
-  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end('Not Found');
-});
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+  });
 
-server.listen(PORT, BIND_HOST, () => {
-  console.log(`[chat-cost-hud] listening on http://${BIND_HOST}:${PORT}`);
-});
-
-function shutdown() {
-  server.close(() => process.exit(0));
+  return server;
 }
-process.once('SIGINT', shutdown);
-process.once('SIGTERM', shutdown);
+
+const resolvedArgv1 = process.argv[1] ? path.resolve(process.argv[1]) : '';
+const resolvedSelf = path.resolve(fileURLToPath(import.meta.url));
+const isDirectRun = Boolean(
+  resolvedArgv1 &&
+    (process.platform === 'win32'
+      ? resolvedArgv1.toLowerCase() === resolvedSelf.toLowerCase()
+      : resolvedArgv1 === resolvedSelf),
+);
+if (isDirectRun) {
+  const server = createHudServer({ port: PORT });
+  server.listen(PORT, BIND_HOST, () => {
+    console.log(`[chat-cost-hud] listening on http://${BIND_HOST}:${PORT}`);
+  });
+
+  function shutdown() {
+    server.close(() => process.exit(0));
+  }
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+}

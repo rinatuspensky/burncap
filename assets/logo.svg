@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="cap" x1="8" y1="6" x2="56" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C4B5FD"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="32" y1="18" x2="32" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="52%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#FB7185"/>
+    </linearGradient>
+  </defs>
+  <!-- Bold cap / limiter arc filling top edge -->
+  <path d="M8 24C8 12.5 18.5 5 32 5C45.5 5 56 12.5 56 24" stroke="url(#cap)" stroke-width="6.5" stroke-linecap="round"/>
+  <path d="M12 24H52" stroke="#A78BFA" stroke-opacity="0.55" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- Large flame filling center-bottom -->
+  <path d="M33 17C33 17 47 27.5 47 41.2C47 51.2 40 59 31.8 59C22.8 59 17 51.8 17 42.6C17 35.4 21.3 29.6 24.7 26.6C24 31.3 26.7 34 29.1 34C27.7 28 29.6 22 33 17Z" fill="url(#flame)"/>
+  <path d="M32.2 36.5C32.2 36.5 39 41.8 39 47.8C39 52.5 35.8 56 32 56C28.2 56 25.3 52.7 25.3 48.5C25.3 44.3 28.6 40.5 32.2 36.5Z" fill="#FEF3C7"/>
+</svg>
