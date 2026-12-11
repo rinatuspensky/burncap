@@ -519,9 +519,9 @@ try {
     const stopBanner = preferNewChat
       ? isSevereFatigue
         ? `🔥🔥🔥 Пауза: окно ${winShort}${stopRateParen}${totalHeadlinePart} — срочно новый чат\n` +
-          `После 10M КПД падает до ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»). Перенеси итог в новый чат или отправь сообщение ещё раз (+${snoozeK}K).${modelHint}`
+          `После 10M КПД падает до ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»). Нажми «✨ Новый чат» в правом верхнем углу панели BurnCap (скопирует эстафету) и вставь в новый чат, либо отправь сообщение ещё раз (+${snoozeK}K).${modelHint}`
         : `🔥🔥🔥 Пауза: окно ${winShort}${stopRateParen}${totalHeadlinePart} — нужен новый чат вместо /compact\n` +
-          `На этом объёме КПД падает вдвое (~42), ошибок в 5× больше — повторный /compact только усилит «испорченный телефон». Перенеси итог в новый чат или отправь сообщение ещё раз (+${snoozeK}K).${modelHint}`
+          `На этом объёме КПД падает вдвое (~42), ошибок в 5× больше — повторный /compact только усилит «испорченный телефон». Нажми «✨ Новый чат» в правом верхнем углу панели BurnCap (скопирует эстафету) и вставь в новый чат, либо отправь сообщение ещё раз (+${snoozeK}K).${modelHint}`
       : `🔥🔥🔥 Пауза: окно ${winShort} перешло порог ${stopRateLabel} — сделай /compact (потрачено 0 токенов)\n` +
         `Чат ещё свежий${totalParen}: ${compactOrd}/compact сохранит качество и ${stopSaveReason}. Либо отправь сообщение ещё раз, чтобы продолжить (+${snoozeK}K).${modelHint}`;
 
@@ -563,16 +563,19 @@ try {
     ? `Через чат прошло ${totalShort} токенов (${compactPrefix}окно ${winShort})`
     : `В чате уже ${compactCount} сжатия (окно ${winShort})`;
 
+  const handoffHint =
+    ' Нажми «✨ Новый чат» в правом верхнем углу [🔥 BurnCap](sidecar://chat-cost-hud/hud/) — скопирует эстафету, просто вставь в новый чат.';
+
   const redLine = preferNewChat
     ? isSevereFatigue
-      ? `🔥🔥 ${totalPassedText} — /compact уже не поможет, нужен новый чат. После 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${modelHint}`
-      : `🔥🔥 ${totalPassedText} — нужен новый чат вместо /compact. После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${modelHint}`
+      ? `🔥🔥 ${totalPassedText} — /compact уже не поможет, нужен новый чат. После 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${handoffHint}${modelHint}`
+      : `🔥🔥 ${totalPassedText} — нужен новый чат вместо /compact. После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${handoffHint}${modelHint}`
     : `🔥🔥 Контекст ${winShort} — на грани ${redThresholdText}. Сделай /compact перед следующим шагом: пока чат свежий, сжатие не режет качество и ${redSaveText}.${modelHint}`;
 
   const yellowLine = preferNewChat
     ? isSevereFatigue
-      ? `🔥🔥 ${totalPassedText} — /compact уже не поможет, нужен новый чат. После 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${modelHint}`
-      : `🔥 ${totalPassedText} — лучше начать новый чат вместо /compact. После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${modelHint}`
+      ? `🔥🔥 ${totalPassedText} — /compact уже не поможет, нужен новый чат. После 10M КПД ~26, в среднем 6–7 ошибок и повторных правок («испорченный телефон»).${handoffHint}${modelHint}`
+      : `🔥 ${totalPassedText} — лучше начать новый чат вместо /compact. После ${sessionReset.thresholdM}M КПД падает вдвое (~42), а ошибок в 5× больше из-за накопленного шума.${handoffHint}${modelHint}`
     : `🔥 Контекст ${winShort} из ${thresholdLabel}${untilRateNote}. ${totalIntro}чат чистый (КПД 61–83, ошибок почти нет), поэтому ${compactOrd}/compact сейчас выгоден и удержит темп.${modelHint}`;
 
   const agentInstruction =

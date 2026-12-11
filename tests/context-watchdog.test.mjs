@@ -77,6 +77,7 @@ test('context-watchdog: recommends /compact below 4M tokens and new chat at >=4M
   assert.match(fatiguedMsg, /начать новый чат вместо \/compact/);
   assert.match(fatiguedMsg, /прошло 4\.5M токенов/);
   assert.match(fatiguedMsg, /КПД падает вдвое/);
+  assert.match(fatiguedMsg, /sidecar:\/\/chat-cost-hud\/hud\//);
 
   // 3) Hard-stop on fatigued session (>= 200K window & >= 4M processed): stop banner recommends new chat
   const stopLines = [
@@ -107,6 +108,7 @@ test('context-watchdog: recommends /compact below 4M tokens and new chat at >=4M
   const stopMsg = resStop?.injectSteps?.[0]?.errorMessage?.userMessage || '';
   assert.match(stopMsg, /нужен новый чат вместо \/compact/);
   assert.match(stopMsg, /испорченный телефон/);
+  assert.match(stopMsg, /в правом верхнем углу панели BurnCap/);
 
   // 4) 2+ compactions with lower totalProcessed (~2M) still triggers new chat recommendation
   const compactedLines = [
