@@ -27,8 +27,9 @@ const MID_TURN_CHECK_INTERVAL = 8;
 const RED_CHECK_INTERVAL = 2;
 
 // Cooldowns before repeating the same tier inside one chat (unless /compact reset the window)
-const REPEAT_STEP_DELTA = 30;
-const REPEAT_WINDOW_DELTA = 35_000;
+const REPEAT_STEP_DELTA = 60;
+const REPEAT_WINDOW_DELTA = 50_000;
+const REPEAT_MIN_MS = 10 * 60 * 1000;
 const SNOOZE_WINDOW_DELTA = 45_000;
 const SNOOZE_STEP_DELTA = 25;
 
@@ -545,18 +546,33 @@ try {
     process.exit(0);
   }
 
+  // Never nag on subagent / background task wakeups (not a fresh user message)
+  if (invocationNum === 0 && !isFreshUserTurn) {
+    respond({});
+    process.exit(0);
+  }
+
   const targetTier = isRed ? 'red' : 'yellow';
   const escalated = prev.tier !== targetTier && !(prev.tier === 'red' && targetTier === 'yellow');
+  const cooldownElapsed = !prev.lastNoticeAt || Date.now() - prev.lastNoticeAt >= REPEAT_MIN_MS;
   const grewEnough =
-    effectiveSteps - (prev.steps || 0) >= REPEAT_STEP_DELTA ||
-    (currentWindow > 0 && currentWindow - (prev.window || 0) >= REPEAT_WINDOW_DELTA);
+    cooldownElapsed &&
+    (effectiveSteps - (prev.steps || 0) >= REPEAT_STEP_DELTA ||
+      (currentWindow > 0 && currentWindow - (prev.window || 0) >= REPEAT_WINDOW_DELTA));
 
   if (!escalated && !grewEnough) {
     respond({});
     process.exit(0);
   }
 
-  state[convId] = { ...prev, tier: targetTier, steps: effectiveSteps, window: currentWindow, lastCheckpointStep };
+  state[convId] = {
+    ...prev,
+    tier: targetTier,
+    steps: effectiveSteps,
+    window: currentWindow,
+    lastCheckpointStep,
+    lastNoticeAt: Date.now(),
+  };
   saveState(state);
 
   const pct = currentWindow > 0 ? Math.round((currentWindow / hardStopWindow) * 100) : 0;
@@ -617,10 +633,12 @@ try {
     ...alertBullets.map((b) => `> ${b}`),
   ].join('\n');
 
+  const oneShotRule =
+    'ОДНОКРАТНО (только в этом одном ответе; в следующих ответах и после сообщений субагентов НЕ повторяй этот блок, пока не придёт новое системное сообщение BurnCap): в самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений (сохрани пустую строку ">" и список):';
   const agentInstruction =
     targetTier === 'red'
-      ? `[BurnCap — 🔥🔥 95%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений (сохрани пустую строку ">" и список):\n\n${alertBlock}`
-      : `[BurnCap — 🔥 70%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] В самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений (сохрани пустую строку ">" и список):\n\n${alertBlock}`;
+      ? `[BurnCap — 🔥🔥 95%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] ${oneShotRule}\n\n${alertBlock}`
+      : `[BurnCap — 🔥 70%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] ${oneShotRule}\n\n${alertBlock}`;
 
   respond({
     injectSteps: [

@@ -139,8 +139,33 @@ test('context-watchdog: formats WARNING alert with blank quote line, bullets and
     const msg = parsed?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
     assert.ok(msg.includes('> [!WARNING]\n> **BurnCap · '), 'expected WARNING alert header');
     assert.ok(msg.includes('\n>\n> - **Почему:**'), 'expected blank quote line and bullet list');
+    assert.ok(msg.includes('ОДНОКРАТНО'), 'expected explicit one-shot instruction to prevent repeats');
     assert.ok(msg.includes('[BurnCap](sidecar://chat-cost-hud/hud/)'), 'expected clean BurnCap link without double flame');
     assert.ok(!msg.includes('[🔥 BurnCap]'), 'must not include extra flame emoji inside sidecar link');
+
+    // Second immediate turn in the same chat must be suppressed by cooldown
+    const outRepeat = execFileSync(process.execPath, [watchdogPath], {
+      input: JSON.stringify({
+        conversationId: convId,
+        transcriptPath: tf,
+        lastUserInput: '<USER_REQUEST>ещё шаг</USER_REQUEST>',
+      }),
+      encoding: 'utf8',
+    });
+    assert.deepEqual(JSON.parse(outRepeat), {}, 'immediate repeat must be suppressed');
+
+    // Subagent/background wakeup (latest step is not USER_INPUT) must never emit reminder
+    const tfWakeup = path.join(tmpDir, 'transcript-wakeup.jsonl');
+    fs.writeFileSync(tfWakeup, lines.slice(0, -1).join('\n'), 'utf8');
+    const outWakeup = execFileSync(process.execPath, [watchdogPath], {
+      input: JSON.stringify({
+        conversationId: `${convId}-wakeup`,
+        transcriptPath: tfWakeup,
+        lastUserInput: '<USER_REQUEST>дальше</USER_REQUEST>',
+      }),
+      encoding: 'utf8',
+    });
+    assert.deepEqual(JSON.parse(outWakeup), {}, 'subagent wakeup must not emit BurnCap reminder');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
