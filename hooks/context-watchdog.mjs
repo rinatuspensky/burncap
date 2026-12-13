@@ -11,6 +11,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadBurnCapSettings, getModelPricingInfo, evaluateSessionReset } from '../core/index.mjs';
+import { resolveTranscriptPath, readTranscriptStats } from './watchdog/transcript-stats.mjs';
+import { checkLargeUserPayload } from './watchdog/payload-guard.mjs';
+import { buildHardStopBanner, buildAlertInstruction } from './watchdog/messages.mjs';
 
 const YELLOW_RATIO = 0.7;
 const RED_RATIO = 0.95;
@@ -37,10 +40,6 @@ const STATE_FILE = path.join(os.tmpdir(), 'agy_context_watchdog_state.json');
 
 const PASS_THROUGH_CMD_RE = /^(\/)?(compact|new|clear|цена|cena|cost)(?=$|[\s?!.,:])/i;
 const OVERRIDE_RE = /(?<![\p{L}\p{N}_])(продолжай|дальше|без\s+пауз|игнорируй|continue|proceed|keep\s+going|ignore|override)(?![\p{L}\p{N}_])/iu;
-
-const PDF_DOC_EXT_RE = /\.(pdf|docx?|xlsx?|pptx?)$/i;
-const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|tiff?|heic)$/i;
-const TEXT_EXT_RE = /\.(txt|log|json|jsonl|csv|tsv|md|xml|ya?ml|sql|html?|css|js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|cs|cpp|c|h|sh|ps1|bat|ini|cfg|conf|env|toml)$/i;
 
 function loadModelPricingInfo(modelId) {
   return getModelPricingInfo(modelId, {
@@ -83,230 +82,6 @@ function extractUserText(input) {
   const m = text.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
   if (m) text = m[1].trim();
   return text;
-}
-
-function resolveTranscriptPath(input, convId) {
-  if (typeof input?.transcriptPath === 'string' && fs.existsSync(input.transcriptPath)) {
-    return input.transcriptPath;
-  }
-  if (convId && convId !== 'unknown') {
-    const fallback = path.join(
-      os.homedir(),
-      '.gemini',
-      'antigravity',
-      'brain',
-      convId,
-      '.system_generated',
-      'logs',
-      'transcript.jsonl',
-    );
-    if (fs.existsSync(fallback)) return fallback;
-  }
-  return '';
-}
-
-function readTranscriptStats(transcriptPath) {
-  const empty = {
-    currentWindow: 0,
-    totalProcessed: 0,
-    compactCount: 0,
-    plannerCallsSinceCompact: 0,
-    stepsSinceCompact: 0,
-    lastCheckpointStep: -1,
-    lastUserStep: -1,
-    endedWithBurnCapError: false,
-    isFreshUserTurn: false,
-    predictedTurnDelta: 0,
-    lastModel: '',
-  };
-  if (!transcriptPath) return empty;
-  try {
-    const raw = fs.readFileSync(transcriptPath, 'utf8');
-    const lines = raw.split('\n');
-    let currentWindow = 0;
-    let totalProcessed = 0;
-    let compactCount = 0;
-    let plannerCallsSinceCompact = 0;
-    let lastCheckpointStep = -1;
-    let lastUserStep = -1;
-    let firstStepIndex = -1;
-    let lastStepIndex = 0;
-    let lastModel = '';
-    let lastType = '';
-    let lastError = '';
-    let turnStartWin = null;
-    const turnDeltas = [];
-
-    for (const line of lines) {
-      if (!line) continue;
-      try {
-        const obj = JSON.parse(line);
-        if (!obj || typeof obj !== 'object') continue;
-        const idx = Number(obj.step_index);
-        if (Number.isFinite(idx)) {
-          if (firstStepIndex < 0) firstStepIndex = idx;
-          lastStepIndex = idx;
-        }
-        lastType = String(obj.type || '');
-        lastError = String(obj.error || obj.message || obj.text || obj.system_message || '');
-
-        if (obj.type === 'USER_INPUT' && Number.isFinite(idx)) {
-          if (turnStartWin !== null && turnStartWin > 0 && currentWindow > turnStartWin) {
-            turnDeltas.push(currentWindow - turnStartWin);
-          }
-          turnStartWin = currentWindow;
-          lastUserStep = idx;
-        } else if (obj.type === 'CHECKPOINT') {
-          if (Number.isFinite(idx)) lastCheckpointStep = idx;
-          compactCount += 1;
-          // /compact resets the active context window and step counter
-          currentWindow = 0;
-          plannerCallsSinceCompact = 0;
-          turnStartWin = null;
-          turnDeltas.length = 0;
-        } else if (obj.type === 'PLANNER_RESPONSE') {
-          const inp = Number(obj.input_tokens || 0);
-          const cache = Number(obj.cache_read_tokens || 0);
-          const out = Number(obj.output_tokens || 0);
-          const think = Number(obj.thinking_tokens || 0);
-          const win = inp + cache;
-          if (win > 0) currentWindow = win;
-          if (obj.model) lastModel = String(obj.model);
-          totalProcessed += win + out + think;
-          plannerCallsSinceCompact += 1;
-        }
-      } catch {
-        // Ignore malformed line
-      }
-    }
-
-    const stepsSinceCompact =
-      lastCheckpointStep >= 0
-        ? Math.max(0, lastStepIndex - lastCheckpointStep)
-        : firstStepIndex >= 0
-          ? Math.max(0, lastStepIndex - firstStepIndex)
-          : 0;
-    const endedWithBurnCapError =
-      (lastType === 'ERROR_MESSAGE' || lastType === 'SYSTEM_MESSAGE') && lastError.includes('BurnCap');
-    // True only when the conversation's latest step is a fresh USER_INPUT (not a background task / subagent wakeup)
-    const isFreshUserTurn = lastType === 'USER_INPUT';
-    const recentDeltas = turnDeltas.slice(-3).sort((a, b) => a - b);
-    const predictedTurnDelta = recentDeltas.length > 0 ? recentDeltas[Math.floor(recentDeltas.length / 2)] : 0;
-
-    return {
-      currentWindow,
-      totalProcessed,
-      compactCount,
-      plannerCallsSinceCompact,
-      stepsSinceCompact,
-      lastCheckpointStep,
-      lastUserStep,
-      endedWithBurnCapError,
-      isFreshUserTurn,
-      predictedTurnDelta,
-      lastModel,
-    };
-  } catch {
-    return empty;
-  }
-}
-
-function fmtTokens(n) {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  return `${Math.round(n / 1_000)}K`;
-}
-
-function fmtBytes(bytes) {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
-  return `${Math.max(1, Math.round(bytes / 1024))} КБ`;
-}
-
-function extractAttachedFilePaths(rawLastInput) {
-  const found = new Set();
-  if (!rawLastInput) return [];
-
-  const metaMatch = rawLastInput.match(/<ADDITIONAL_METADATA>([\s\S]*?)<\/ADDITIONAL_METADATA>/i);
-  const metaText = metaMatch ? metaMatch[1] : '';
-
-  for (const line of metaText.split(/\r?\n/)) {
-    const bullet = line.match(/^\s*-\s+((?:[A-Za-z]:[\\/]|\/)[^\r\n]+?)\s*$/);
-    if (bullet) {
-      const candidate = bullet[1].replace(/^["']|["']$/g, '').trim();
-      if (candidate) found.add(candidate);
-    }
-  }
-
-  // Fallback: catch any .user_uploaded/ path anywhere in lastUserInput
-  const uploadMatches = rawLastInput.matchAll(/(?:[A-Za-z]:[\\/]|\/)[^\s"'<>|]+?[\\/]\.user_uploaded[\\/][^\s"'<>|]+/gi);
-  for (const m of uploadMatches) {
-    found.add(m[0]);
-  }
-
-  return [...found];
-}
-
-function checkLargeUserPayload(rawLastInput, userText, settings) {
-  if (!settings?.fileGuardEnabled) return null;
-
-  const maxTextBytes = Math.round((settings.maxTextKb || 40) * 1024);
-  const maxPdfBytes = Math.round((settings.maxPdfMb || 2) * 1024 * 1024);
-  const maxMediaBytes = Math.round((settings.maxMediaMb || 5) * 1024 * 1024);
-  const maxImageCount = Math.round(settings.maxImageCount || 4);
-
-  const reasons = [];
-
-  const textBytes = Buffer.byteLength(userText || '', 'utf8');
-  if (textBytes > maxTextBytes) {
-    reasons.push(`вставленный текст (${fmtBytes(textBytes)}, ~${fmtTokens(Math.round(textBytes / 3.5))} токенов)`);
-  }
-
-  const paths = extractAttachedFilePaths(rawLastInput);
-  let totalBytes = 0;
-  let imageCount = 0;
-  let fileCount = 0;
-  let hasIndividualSizeReason = false;
-
-  for (const fp of paths) {
-    try {
-      if (!fs.existsSync(fp)) continue;
-      const stat = fs.statSync(fp);
-      if (!stat.isFile()) continue;
-      fileCount += 1;
-      totalBytes += stat.size;
-      const base = path.basename(fp);
-      if (IMAGE_EXT_RE.test(base)) imageCount += 1;
-
-      if (TEXT_EXT_RE.test(base) && stat.size > maxTextBytes) {
-        reasons.push(`файл ${base} (${fmtBytes(stat.size)}, ~${fmtTokens(Math.round(stat.size / 3.5))} токенов)`);
-        hasIndividualSizeReason = true;
-      } else if (PDF_DOC_EXT_RE.test(base) && stat.size > maxPdfBytes) {
-        reasons.push(`документ ${base} (${fmtBytes(stat.size)})`);
-        hasIndividualSizeReason = true;
-      } else if (stat.size > maxMediaBytes) {
-        reasons.push(`файл ${base} (${fmtBytes(stat.size)})`);
-        hasIndividualSizeReason = true;
-      }
-    } catch {
-      // Ignore unreadable paths
-    }
-  }
-
-  if (imageCount > maxImageCount) {
-    reasons.push(`${imageCount} изображений за раз (лимит ${maxImageCount})`);
-  }
-
-  if (fileCount > 1 && totalBytes > maxMediaBytes && !hasIndividualSizeReason) {
-    reasons.push(`суммарно ${fileCount} файлов (${fmtBytes(totalBytes)})`);
-  }
-
-  if (reasons.length === 0) return null;
-
-  return (
-    `⛔ BurnCap остановил отправку (0 токенов): слишком большой файл — ${reasons.join('; ')}.\n` +
-    `Он раздует контекст и сделает дороже каждый следующий шаг.\n` +
-    `• Удали сообщение и передай путь к файлу — агент прочитает нужные части.\n` +
-    `• Или напиши «продолжай», чтобы отправить целиком.`
-  );
 }
 
 try {
@@ -360,7 +135,6 @@ try {
     lastUserStep,
     endedWithBurnCapError,
     isFreshUserTurn,
-    predictedTurnDelta,
     lastModel,
   } = readTranscriptStats(transcriptPath);
 
@@ -408,13 +182,7 @@ try {
       saveState(state);
 
       respond({
-        injectSteps: [
-          {
-            errorMessage: {
-              userMessage: payloadBanner,
-            },
-          },
-        ],
+        injectSteps: [{ errorMessage: { userMessage: payloadBanner } }],
         terminationBehavior: 'terminate',
       });
       process.exit(0);
@@ -450,7 +218,6 @@ try {
 
   const sessionReset = evaluateSessionReset({ totalProcessed, compactCount, settings: burncapSettings });
   const preferNewChat = sessionReset.shouldStartNewChat;
-  const compactNote = compactCount >= 2 ? `, сжатий: ${compactCount}` : '';
 
   // Hard-stop only on a fresh user message (invocationNum === 0 && isFreshUserTurn) and never twice on the same user turn.
   // Trigger strictly after currentWindow actually crosses the model's price-tier threshold (or 300K default for flat-rate models).
@@ -492,27 +259,20 @@ try {
     process.exit(0);
   }
 
-  const winLabel = currentWindow > 0 ? `${fmtTokens(currentWindow)} токенов` : `${effectiveSteps} шагов`;
-  const statsSuffix =
-    totalProcessed > 0
-      ? `шаг ${effectiveSteps} • накоплено за чат: ${fmtTokens(totalProcessed)}`
-      : `шаг ${effectiveSteps}`;
-  const multiplier = Math.max(2, Math.round((currentWindow || redWindow) / 20_000));
-  const modelHint = isCarbon
-    ? ' Переключи модель на Hydrogen (Med) или Neon (Low) для рутинных шагов.'
-    : isHeavyModel
-      ? ' Для рутинных правок/тестов можно переключиться на Hydrogen (Med).'
-      : '';
-
-  const thresholdLabel = fmtTokens(hardStopWindow);
-  const snoozeK = Math.round(SNOOZE_WINDOW_DELTA / 1000);
-  const isSevereFatigue = totalProcessed >= 10_000_000;
-  const compactOrd = compactCount === 0 ? '1-й ' : '';
-  const winShort = currentWindow > 0 ? fmtTokens(currentWindow) : `${effectiveSteps} шагов`;
-  const totalShort = totalProcessed > 0 ? fmtTokens(totalProcessed) : '';
-  const compactPrefix = compactCount >= 2 ? `сжатий: ${compactCount}, ` : '';
-  const stopRateLabel = tieredMultiplier > 1 ? `x${tieredMultiplier}` : thresholdLabel;
-  const stopRateParen = tieredMultiplier > 1 ? ` (x${tieredMultiplier})` : '';
+  const msgOpts = {
+    currentWindow,
+    effectiveSteps,
+    totalProcessed,
+    compactCount,
+    hardStopWindow,
+    redWindow,
+    tieredMultiplier,
+    snoozeWindowDelta: SNOOZE_WINDOW_DELTA,
+    isHeavyModel,
+    isCarbon,
+    preferNewChat,
+    sessionReset,
+  };
 
   // Hard-stop terminates immediately on turn start (with 0 LLM tokens spent)
   // NOTE: Uses errorMessage (no metadata map) to avoid Antigravity ScrubInternalFields protojson panic on metadata.user_markdown.
@@ -528,34 +288,8 @@ try {
     };
     saveState(state);
 
-    const stopSaveReason =
-      tieredMultiplier > 1 ? 'вернёт обычный тариф' : `снизит расход (~${multiplier}× от старта)`;
-    const totalParen = totalShort ? ` (${totalShort} токенов)` : '';
-    const totalHeadlinePart = totalShort ? ` и ${totalShort} за чат` : compactCount >= 2 ? ` (${compactCount} сжатия)` : '';
-
-    const stopBanner = preferNewChat
-      ? isSevereFatigue
-        ? `🛑 Пауза (0 токенов): ${totalShort || `${compactCount} сжатия`} за чат, окно ${winShort}${stopRateParen} — нужен новый чат\n` +
-          `После 10M КПД падает до ~26, модель ошибается в 6–7 раз чаще.\n` +
-          `• Нажми «Новый чат» в BurnCap — промпт скопируется сам.\n` +
-          `• Или отправь сообщение ещё раз (+${snoozeK}K к лимиту).${modelHint}`
-        : `🛑 Пауза (0 токенов): ${totalShort || `${compactCount} сжатия`} за чат, окно ${winShort}${stopRateParen} — нужен новый чат\n` +
-          `После ${sessionReset.thresholdM}M КПД падает вдвое (~42), ошибок в 5× больше. Повторный /compact уже не поможет.\n` +
-          `• Нажми «Новый чат» в BurnCap — промпт скопируется сам.\n` +
-          `• Или отправь сообщение ещё раз (+${snoozeK}K к лимиту).${modelHint}`
-      : `🛑 Пауза (0 токенов): окно ${winShort} — тариф вырос до ${stopRateLabel}\n` +
-        `Чат свежий${totalParen}: ${compactOrd}/compact ${stopSaveReason} без потери качества.\n` +
-        `• Напиши /compact, чтобы сжать историю.\n` +
-        `• Или отправь сообщение ещё раз (+${snoozeK}K к лимиту).${modelHint}`;
-
     respond({
-      injectSteps: [
-        {
-          errorMessage: {
-            userMessage: stopBanner,
-          },
-        },
-      ],
+      injectSteps: [{ errorMessage: { userMessage: buildHardStopBanner(msgOpts) } }],
       terminationBehavior: 'terminate',
     });
     process.exit(0);
@@ -590,79 +324,9 @@ try {
   };
   saveState(state);
 
-  const pct = currentWindow > 0 ? Math.round((currentWindow / hardStopWindow) * 100) : 0;
-  const pctLabel = pct > 0 ? `${pct}% от ${thresholdLabel}` : `${effectiveSteps} шагов`;
-  const rateBadge = tieredMultiplier > 1 ? `\`до x${tieredMultiplier}\`` : `\`~${multiplier}× старта\``;
-  const redRateTitle = tieredMultiplier > 1 ? `тарифа \`x${tieredMultiplier}\`` : `лимита \`${thresholdLabel}\``;
-  const redSaveText =
-    tieredMultiplier > 1 ? 'спасёт от двойного тарифа' : `уберёт перерасход (\`~${multiplier}×\` от старта)`;
-  const totalBadge = totalShort ? `\`${totalShort} за чат\`` : `\`${compactCount} сжатия\``;
-  const winBadge = `\`окно ${winShort}\``;
-  const winOfBadge = `\`окно ${winShort} / ${thresholdLabel}\``;
-
-  const modelBullet = isCarbon
-    ? '- **Экономия:** для рутинных шагов переключись на `Hydrogen (Med)` или `Neon (Low)`.'
-    : isHeavyModel
-      ? '- **Экономия:** для рутинных правок и тестов переключись на `Hydrogen (Med)`.'
-      : '';
-
-  const handoffBullet =
-    '- **Что сделать:** нажми **«Новый чат»** в [BurnCap](sidecar://chat-cost-hud/hud/) — промпт скопируется сам, просто вставь в новый чат.';
-
-  let alertHeadline = '';
-  const alertBullets = [];
-
-  if (preferNewChat) {
-    const actionTitle = isSevereFatigue
-      ? 'Срочно открой новый чат'
-      : targetTier === 'red'
-        ? 'Нужен новый чат вместо `/compact`'
-        : 'Пора открыть новый чат';
-    alertHeadline = `**BurnCap · ${actionTitle}** · ${totalBadge} · ${winBadge}`;
-    alertBullets.push(
-      isSevereFatigue
-        ? '- **Почему:** после `10M` `/compact` уже не помогает — КПД падает до `~26`, модель ошибается в `6–7` раз чаще.'
-        : `- **Почему:** после \`${sessionReset.thresholdM}M\` КПД падает вдвое (\`~42\`), а ошибок в \`5×\` больше.`,
-    );
-    alertBullets.push(handoffBullet);
-  } else if (targetTier === 'red') {
-    alertHeadline = `**BurnCap · На грани ${redRateTitle}** · ${winOfBadge}`;
-    alertBullets.push(
-      `- **Что сделать:** запусти \`/compact\` перед следующим шагом — чат свежий, сжатие ${redSaveText} без потери качества.`,
-    );
-  } else {
-    alertHeadline = `**BurnCap · Выгодно сделать \`/compact\`** · ${winOfBadge} · ${rateBadge}`;
-    const cleanLead = totalShort ? `прошло \`${totalShort}\` — ` : '';
-    alertBullets.push(
-      `- **Почему:** ${cleanLead}чат свежий (КПД \`61–83\`), ${compactOrd}\`/compact\` снизит цену шагов без потери качества.`,
-    );
-  }
-
-  if (modelBullet) alertBullets.push(modelBullet);
-
-  const alertType = targetTier === 'red' || isSevereFatigue ? 'CAUTION' : 'WARNING';
-  const alertBlock = [
-    `> [!${alertType}]`,
-    `> ${alertHeadline}`,
-    '>',
-    ...alertBullets.map((b) => `> ${b}`),
-  ].join('\n');
-
-  const oneShotRule =
-    'ОДНОКРАТНО (только в этом одном ответе; в следующих ответах и после сообщений субагентов НЕ повторяй этот блок, пока не придёт новое системное сообщение BurnCap): в самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений (сохрани пустую строку ">" и список):';
-  const agentInstruction =
-    targetTier === 'red'
-      ? `[BurnCap — 🔥🔥 95%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] ${oneShotRule}\n\n${alertBlock}`
-      : `[BurnCap — 🔥 70%+ порога модели: ${winLabel} (${pctLabel}), ${statsSuffix}] ${oneShotRule}\n\n${alertBlock}`;
-
+  const agentInstruction = buildAlertInstruction({ ...msgOpts, targetTier });
   respond({
-    injectSteps: [
-      {
-        systemMessage: {
-          systemMessage: agentInstruction,
-        },
-      },
-    ],
+    injectSteps: [{ systemMessage: { systemMessage: agentInstruction } }],
   });
 } catch {
   respond({});
