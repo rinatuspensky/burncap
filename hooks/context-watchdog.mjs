@@ -129,6 +129,7 @@ function readTranscriptStats(transcriptPath) {
     let plannerCallsSinceCompact = 0;
     let lastCheckpointStep = -1;
     let lastUserStep = -1;
+    let firstStepIndex = -1;
     let lastStepIndex = 0;
     let lastModel = '';
     let lastType = '';
@@ -142,7 +143,10 @@ function readTranscriptStats(transcriptPath) {
         const obj = JSON.parse(line);
         if (!obj || typeof obj !== 'object') continue;
         const idx = Number(obj.step_index);
-        if (Number.isFinite(idx)) lastStepIndex = idx;
+        if (Number.isFinite(idx)) {
+          if (firstStepIndex < 0) firstStepIndex = idx;
+          lastStepIndex = idx;
+        }
         lastType = String(obj.type || '');
         lastError = String(obj.error || obj.message || obj.text || obj.system_message || '');
 
@@ -177,7 +181,11 @@ function readTranscriptStats(transcriptPath) {
     }
 
     const stepsSinceCompact =
-      lastCheckpointStep >= 0 ? Math.max(0, lastStepIndex - lastCheckpointStep) : lastStepIndex;
+      lastCheckpointStep >= 0
+        ? Math.max(0, lastStepIndex - lastCheckpointStep)
+        : firstStepIndex >= 0
+          ? Math.max(0, lastStepIndex - firstStepIndex)
+          : 0;
     const endedWithBurnCapError =
       (lastType === 'ERROR_MESSAGE' || lastType === 'SYSTEM_MESSAGE') && lastError.includes('BurnCap');
     // True only when the conversation's latest step is a fresh USER_INPUT (not a background task / subagent wakeup)
@@ -346,6 +354,7 @@ try {
     currentWindow,
     totalProcessed,
     compactCount,
+    plannerCallsSinceCompact,
     stepsSinceCompact,
     lastCheckpointStep,
     lastUserStep,
@@ -445,10 +454,15 @@ try {
 
   // Hard-stop only on a fresh user message (invocationNum === 0 && isFreshUserTurn) and never twice on the same user turn.
   // Trigger strictly after currentWindow actually crosses the model's price-tier threshold (or 300K default for flat-rate models).
+  // Never trigger step-based fallback before any PLANNER_RESPONSE exists (e.g. Side Question / btw forked at parent step_index >= 95).
+  const allowStepFallback = currentWindow === 0 && (!transcriptPath || plannerCallsSinceCompact > 0);
   const canHardStop = invocationNum === 0 && isFreshUserTurn && !sameUserTurnAsLastHardStop;
-  const overHardCap = currentWindow > 0 ? currentWindow >= hardStopWindow : effectiveSteps >= hardStopSteps;
+  const overHardCap =
+    currentWindow > 0 ? currentWindow >= hardStopWindow : allowStepFallback && effectiveSteps >= hardStopSteps;
   const isHardStop = canHardStop && !snoozed && overHardCap;
-  const isRed = !isHardStop && (overHardCap || (currentWindow > 0 ? currentWindow >= redWindow : effectiveSteps >= RED_STEPS));
+  const isRed =
+    !isHardStop &&
+    (overHardCap || (currentWindow > 0 ? currentWindow >= redWindow : allowStepFallback && effectiveSteps >= RED_STEPS));
   const fatiguedYellow =
     preferNewChat &&
     (currentWindow >= Math.round(hardStopWindow * 0.5) ||
@@ -456,7 +470,8 @@ try {
   const isYellow =
     !isHardStop &&
     !isRed &&
-    (fatiguedYellow || (currentWindow > 0 ? currentWindow >= yellowWindow : effectiveSteps >= YELLOW_STEPS));
+    (fatiguedYellow ||
+      (currentWindow > 0 ? currentWindow >= yellowWindow : allowStepFallback && effectiveSteps >= YELLOW_STEPS));
 
   // If user ran /compact and window shrank below Yellow, reset tier & snooze
   if (!isHardStop && !isRed && !isYellow) {

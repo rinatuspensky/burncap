@@ -100,6 +100,18 @@ test('analyzeConversation: tracks manual commands, auto-skills and triggerBreakd
   }
 });
 
+test('analyzeConversation: detects subagent when invoke_subagent runs in parallel with another tool', () => {
+  const res = analyzeConversation('769e6434-5224-463a-907e-43c3792edf68');
+  if (!res) return; // skip on machines without local transcript
+  assert.ok(res.subagents.length >= 1, 'expected subagent to be detected after parallel update_focus');
+  const sub = res.subagents.find((s) => s.convId === '688ef0ab-a4f7-40c3-96e6-eae9d1afb39a');
+  assert.ok(sub, 'expected child subagent 688ef0ab-a4f7-40c3-96e6-eae9d1afb39a');
+  assert.equal(sub.role, 'Escalations Diagnostician');
+  assert.equal(sub.typeName, 'self');
+  assert.equal(sub.requestedModel, 'inherit');
+  assert.ok(res.bgTimeline.some((p) => p.convId === '688ef0ab-a4f7-40c3-96e6-eae9d1afb39a'));
+});
+
 test('context-watchdog: formats WARNING alert with blank quote line, bullets and clean BurnCap link', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-wd-'));
   const tf = path.join(tmpDir, 'transcript.jsonl');
@@ -166,6 +178,28 @@ test('context-watchdog: formats WARNING alert with blank quote line, bullets and
       encoding: 'utf8',
     });
     assert.deepEqual(JSON.parse(outWakeup), {}, 'subagent wakeup must not emit BurnCap reminder');
+
+    // Side Question (btw) forked at parent step_index >= 95 with no PLANNER_RESPONSE yet must never hard-stop
+    const tfSide = path.join(tmpDir, 'transcript-side-question.jsonl');
+    fs.writeFileSync(
+      tfSide,
+      JSON.stringify({
+        step_index: 95,
+        type: 'USER_INPUT',
+        content: '<USER_REQUEST>Почему не сработала serena?</USER_REQUEST>',
+      }),
+      'utf8',
+    );
+    const outSide = execFileSync(process.execPath, [watchdogPath], {
+      input: JSON.stringify({
+        conversationId: `${convId}-side`,
+        transcriptPath: tfSide,
+        initialNumSteps: 96,
+        lastUserInput: '<USER_REQUEST>Почему не сработала serena?</USER_REQUEST>',
+      }),
+      encoding: 'utf8',
+    });
+    assert.deepEqual(JSON.parse(outSide), {}, 'Side Question starting at high parent step_index must not hard-stop');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
