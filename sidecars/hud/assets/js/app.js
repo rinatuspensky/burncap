@@ -1,0 +1,294 @@
+import { ui, apiUrl, persistServerPrefs, syncPoolCalFromToday } from './state.js';
+import { UI_I18N, tr, applyStaticI18n } from './i18n.js';
+import { applyHostTheme } from './theme.js';
+import { showBgHoverTip, hideBgHoverTip } from './chart-helpers.js';
+import { copyCompactCommand } from './chat-widgets.js';
+import { renderChat } from './render-chat.js';
+import { renderToday } from './render-today.js';
+
+export function fillSettingsForm(s) {
+  if (!s) return;
+  document.getElementById('cfg-file-guard').checked = Boolean(s.fileGuardEnabled);
+  document.getElementById('cfg-max-text-kb').value = s.maxTextKb;
+  document.getElementById('cfg-max-pdf-mb').value = s.maxPdfMb;
+  document.getElementById('cfg-max-media-mb').value = s.maxMediaMb;
+  document.getElementById('cfg-max-images').value = s.maxImageCount;
+  const ncEl = document.getElementById('cfg-new-chat-m');
+  if (ncEl) ncEl.value = s.newChatThresholdM ?? ui.settingsDefaults.newChatThresholdM;
+
+  if (s.poolCalibration && Object.keys(s.poolCalibration).length > 0) {
+    ui.memoryPoolCal = s.poolCalibration;
+    try { localStorage.setItem('chat_cost_hud_pool_cal_v1', JSON.stringify(s.poolCalibration)); } catch {}
+  }
+  if (s.quotaLimits && Number(s.quotaLimits.window5h) > 0 && Number(s.quotaLimits.window7d) > 0) {
+    ui.memoryQuotaLimits = s.quotaLimits;
+    try { localStorage.setItem('chat_cost_hud_quota_limits_v1', JSON.stringify(s.quotaLimits)); } catch {}
+  }
+  if (s.hudThemeMode && s.hudThemeMode !== ui.themeMode) {
+    ui.themeMode = s.hudThemeMode;
+    try { localStorage.setItem('chat_cost_hud_theme_v1', ui.themeMode); } catch {}
+    const sel = document.getElementById('cfg-theme-mode');
+    if (sel) sel.value = ui.themeMode;
+    applyHostTheme(ui.lastHostTheme);
+  }
+  if (s.heroUnitMode && s.heroUnitMode !== ui.heroUnitMode) {
+    ui.heroUnitMode = s.heroUnitMode;
+    try { localStorage.setItem('chat_cost_hud_hero_unit_v1', ui.heroUnitMode); } catch {}
+  }
+  if (s.uiMode && (s.uiMode === 'minimal' || s.uiMode === 'detailed') && s.uiMode !== ui.uiMode) {
+    ui.uiMode = s.uiMode;
+    try { localStorage.setItem('chat_cost_hud_ui_mode_v1', ui.uiMode); } catch {}
+    const umSel = document.getElementById('cfg-ui-mode');
+    if (umSel) umSel.value = ui.uiMode;
+  }
+  if (s.lang && UI_I18N[s.lang] && s.lang !== ui.currentLang) {
+    ui.currentLang = s.lang;
+    try { localStorage.setItem('chat_cost_hud_lang_v1', ui.currentLang); } catch {}
+    applyStaticI18n();
+    applyHostTheme(ui.lastHostTheme);
+  }
+  if (s.collapsedCards && Object.keys(s.collapsedCards).length > 0) {
+    Object.assign(ui.collapsedCards, s.collapsedCards);
+    try { localStorage.setItem('chat_cost_hud_collapsed_v1', JSON.stringify(ui.collapsedCards)); } catch {}
+  }
+}
+
+export async function loadSettings() {
+  const st = document.getElementById('cfg-status');
+  try {
+    const res = await fetch(apiUrl('/api/settings'));
+    const data = await res.json();
+    if (data?.theme) applyHostTheme(data.theme);
+    if (data?.defaults) ui.settingsDefaults = data.defaults;
+    if (data?.settings) fillSettingsForm(data.settings);
+    const pm = document.getElementById('pricing-meta');
+    if (pm && data?.pricingMeta) {
+      const dt = data.pricingMeta.syncedAt
+        ? new Date(data.pricingMeta.syncedAt).toLocaleString(tr('locale'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+        : tr('pricingNever');
+      pm.textContent = tr('pricingModelsCount', dt, data.pricingMeta.modelsCount || 0);
+    }
+    if (st) st.textContent = '';
+  } catch {
+    if (st) st.textContent = tr('loadErr');
+  }
+}
+
+export async function syncPricingNow() {
+  const btn = document.getElementById('btn-sync-pricing');
+  const st = document.getElementById('pricing-sync-status');
+  if (btn) btn.disabled = true;
+  if (st) st.textContent = tr('pricingSyncing');
+  try {
+    const res = await fetch(apiUrl('/api/sync-pricing'), { method: 'POST' });
+    const data = await res.json();
+    if (data?.ok) {
+      const tierNote = data.tieredUpdated ? tr('pricingTierNote', data.tieredUpdated) : '';
+      if (st) st.textContent = tr('pricingSynced', data.updatedCount, tierNote, data.skippedCount);
+      await loadSettings();
+    } else if (st) {
+      st.textContent = tr('pricingSyncErr', data?.error);
+    }
+  } catch {
+    if (st) st.textContent = tr('pricingConnErr');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+export async function saveSettings(overrideObj) {
+  const st = document.getElementById('cfg-status');
+  const payload = overrideObj || {
+    fileGuardEnabled: document.getElementById('cfg-file-guard').checked,
+    maxTextKb: Number(document.getElementById('cfg-max-text-kb').value),
+    maxPdfMb: Number(document.getElementById('cfg-max-pdf-mb').value),
+    maxMediaMb: Number(document.getElementById('cfg-max-media-mb').value),
+    maxImageCount: Number(document.getElementById('cfg-max-images').value),
+    newChatThresholdM: Number(document.getElementById('cfg-new-chat-m')?.value ?? ui.settingsDefaults.newChatThresholdM),
+  };
+  try {
+    const res = await fetch(apiUrl('/api/settings'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data?.ok && data?.settings) {
+      fillSettingsForm(data.settings);
+      if (st) st.textContent = tr('savedOk');
+      setTimeout(() => { if (st && st.textContent === tr('savedOk')) st.textContent = ''; }, 2500);
+    } else if (st) {
+      st.textContent = tr('saveErr');
+    }
+  } catch {
+    if (st) st.textContent = tr('netErr');
+  }
+}
+
+export function switchTab(tab) {
+  ui.activeTab = tab;
+  document.getElementById('tab-chat').classList.toggle('active', tab === 'chat');
+  document.getElementById('tab-today').classList.toggle('active', tab === 'today');
+  document.getElementById('tab-settings').classList.toggle('active', tab === 'settings');
+  document.getElementById('view-chat').classList.toggle('hidden', tab !== 'chat');
+  document.getElementById('view-today').classList.toggle('hidden', tab !== 'today');
+  document.getElementById('view-settings').classList.toggle('hidden', tab !== 'settings');
+}
+
+export async function refresh() {
+  try {
+    if (ui.activeTab === 'settings') return;
+    if (ui.activeTab === 'chat') {
+      if (!ui.todayInFlight) {
+        ui.todayInFlight = true;
+        fetch(apiUrl('/api/today'))
+          .then((r) => r.json())
+          .then((todayData) => {
+            if (todayData && !todayData.error) {
+              ui.lastTodayData = todayData;
+              syncPoolCalFromToday(todayData);
+              if (ui.activeTab === 'chat' && ui.lastChatData && !ui.showLimitCfg) renderChat(ui.lastChatData);
+            }
+          })
+          .catch(() => {})
+          .finally(() => { ui.todayInFlight = false; });
+      }
+      const chatRes = await fetch(apiUrl('/api/chat', { convId: ui.selectedConv }));
+      const data = await chatRes.json();
+      if (data?.theme) applyHostTheme(data.theme);
+      if (ui.showLimitCfg) ui.lastChatData = data;
+      else renderChat(data);
+    } else {
+      const res = await fetch(apiUrl('/api/today'));
+      const data = await res.json();
+      if (data?.theme) applyHostTheme(data.theme);
+      syncPoolCalFromToday(data);
+      if (ui.showLimitCfg) ui.lastTodayData = data;
+      else renderToday(data);
+    }
+    const now = new Date();
+    document.getElementById('sync-time').textContent =
+      now.toLocaleTimeString(tr('locale'), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch {
+    document.getElementById('sync-time').textContent = tr('errShort');
+  }
+}
+
+ui.onRefresh = refresh;
+ui.onRenderChat = renderChat;
+ui.onRenderToday = renderToday;
+ui.onSwitchTab = switchTab;
+
+document.getElementById('compact-alert').addEventListener('click', copyCompactCommand);
+document.getElementById('tab-chat').addEventListener('click', () => { switchTab('chat'); refresh(); });
+document.getElementById('tab-today').addEventListener('click', () => { switchTab('today'); refresh(); });
+document.getElementById('tab-settings').addEventListener('click', () => { switchTab('settings'); loadSettings(); });
+
+const uiModeSelectEl = document.getElementById('cfg-ui-mode');
+if (uiModeSelectEl) {
+  uiModeSelectEl.value = ui.uiMode;
+  uiModeSelectEl.addEventListener('change', () => {
+    ui.uiMode = uiModeSelectEl.value === 'detailed' ? 'detailed' : 'minimal';
+    try { localStorage.setItem('chat_cost_hud_ui_mode_v1', ui.uiMode); } catch {}
+    persistServerPrefs({ uiMode: ui.uiMode });
+    if (ui.lastChatData) renderChat(ui.lastChatData);
+    if (ui.lastTodayData) renderToday(ui.lastTodayData);
+  });
+}
+
+const langSelectEl = document.getElementById('cfg-lang');
+if (langSelectEl) {
+  langSelectEl.value = ui.currentLang;
+  langSelectEl.addEventListener('change', () => {
+    ui.currentLang = UI_I18N[langSelectEl.value] ? langSelectEl.value : 'ru';
+    try { localStorage.setItem('chat_cost_hud_lang_v1', ui.currentLang); } catch {}
+    persistServerPrefs({ lang: ui.currentLang });
+    applyStaticI18n();
+    applyHostTheme(ui.lastHostTheme);
+    if (ui.lastChatData) renderChat(ui.lastChatData);
+    if (ui.lastTodayData) renderToday(ui.lastTodayData);
+  });
+}
+
+const themeSelectEl = document.getElementById('cfg-theme-mode');
+if (themeSelectEl) {
+  themeSelectEl.value = ui.themeMode;
+  themeSelectEl.addEventListener('change', () => {
+    ui.themeMode = themeSelectEl.value || 'auto';
+    try { localStorage.setItem('chat_cost_hud_theme_v1', ui.themeMode); } catch {}
+    persistServerPrefs({ hudThemeMode: ui.themeMode });
+    applyHostTheme(ui.lastHostTheme);
+  });
+}
+
+document.getElementById('cfg-save').addEventListener('click', () => saveSettings(null));
+document.getElementById('cfg-reset').addEventListener('click', () => saveSettings({
+  fileGuardEnabled: ui.settingsDefaults.fileGuardEnabled,
+  maxTextKb: ui.settingsDefaults.maxTextKb,
+  maxPdfMb: ui.settingsDefaults.maxPdfMb,
+  maxMediaMb: ui.settingsDefaults.maxMediaMb,
+  maxImageCount: ui.settingsDefaults.maxImageCount,
+  newChatThresholdM: ui.settingsDefaults.newChatThresholdM,
+}));
+document.getElementById('btn-sync-pricing').addEventListener('click', syncPricingNow);
+document.getElementById('conv-select').addEventListener('change', (e) => {
+  ui.selectedConv = e.target.value;
+  refresh();
+});
+
+document.addEventListener('click', (e) => {
+  const collapseBtn = e.target?.closest?.('[data-collapse]');
+  if (collapseBtn) {
+    const id = collapseBtn.getAttribute('data-collapse');
+    const card = collapseBtn.closest('.card');
+    if (!id || !card) return;
+    const next = !card.classList.contains('is-collapsed');
+    card.classList.toggle('is-collapsed', next);
+    ui.collapsedCards[id] = next;
+    collapseBtn.textContent = next ? '▸' : '▾';
+    collapseBtn.title = next ? tr('expandBlock') : tr('collapseBlock');
+    try { localStorage.setItem('chat_cost_hud_collapsed_v1', JSON.stringify(ui.collapsedCards)); } catch {}
+    persistServerPrefs({ collapsedCards: ui.collapsedCards });
+    return;
+  }
+  const exItem = e.target?.closest?.('.trig-ex-item[data-conv]');
+  if (exItem) {
+    ui.selectedConv = exItem.getAttribute('data-conv');
+    switchTab('chat');
+    refresh();
+    return;
+  }
+  const trigRow = e.target?.closest?.('.trig-row[data-trig-key]');
+  if (trigRow) {
+    const key = trigRow.getAttribute('data-trig-key');
+    if (ui.expandedTriggerKeys.has(key)) ui.expandedTriggerKeys.delete(key);
+    else ui.expandedTriggerKeys.add(key);
+    if (ui.activeTab === 'today' && ui.lastTodayData) renderToday(ui.lastTodayData);
+    else if (ui.activeTab === 'chat' && ui.lastChatData) renderChat(ui.lastChatData);
+  }
+});
+
+document.addEventListener('pointerover', (e) => {
+  const seg = e.target?.closest?.('.bg-seg[data-bg-idx]');
+  if (seg) showBgHoverTip(seg);
+});
+document.addEventListener('pointerout', (e) => {
+  if (!ui.activeBgSeg) return;
+  if (!e.relatedTarget?.closest?.('.bg-seg[data-bg-idx]')) hideBgHoverTip();
+});
+document.addEventListener('focusin', (e) => {
+  const seg = e.target?.closest?.('.bg-seg[data-bg-idx]');
+  if (seg) showBgHoverTip(seg);
+});
+document.addEventListener('focusout', (e) => {
+  if (ui.activeBgSeg && !e.relatedTarget?.closest?.('.bg-seg[data-bg-idx]')) hideBgHoverTip();
+});
+
+applyStaticI18n();
+applyHostTheme(null);
+loadSettings().then(() => {
+  if (ui.activeTab === 'chat' && ui.lastChatData && !ui.showLimitCfg) renderChat(ui.lastChatData);
+  else if (ui.activeTab === 'today' && ui.lastTodayData && !ui.showLimitCfg) renderToday(ui.lastTodayData);
+});
+refresh();
+setInterval(refresh, 3000);

@@ -1,0 +1,220 @@
+const params = new URLSearchParams(window.location.search);
+
+export const TOKEN = window.__BURNCAP_TOKEN__ || params.get('token') || '';
+export const INIT_CONV = params.get('conversationId') || '';
+
+function readStorage(key, fallback) {
+  try {
+    return localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readJsonStorage(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key) || 'null') || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+let savedLang = readStorage('chat_cost_hud_lang_v1', 'ru');
+if (savedLang !== 'en' && savedLang !== 'ru') savedLang = 'ru';
+
+let savedUiMode = readStorage('chat_cost_hud_ui_mode_v1', 'minimal');
+if (savedUiMode !== 'detailed') savedUiMode = 'minimal';
+
+let savedView = readStorage('chat_cost_hud_view_v1', 'overview');
+if (savedView !== 'overview' && savedView !== 'tokens' && savedView !== 'cache') savedView = 'overview';
+
+let savedMode = readStorage('chat_cost_hud_mode', 'cum');
+if (savedMode !== 'step' && savedMode !== 'cum' && savedMode !== 'win') savedMode = 'cum';
+
+export const TOKEN_CATS = [
+  { key: 'inpDocs',  dir: 'in',  i18n: 'catDocs',  color: '#fbbf24' },
+  { key: 'inpCode',  dir: 'in',  i18n: 'catCode',  color: '#22d3ee' },
+  { key: 'inpTerm',  dir: 'in',  i18n: 'catTerm',  color: '#fb923c' },
+  { key: 'inpUser',  dir: 'in',  i18n: 'catUser',  color: '#a3e635' },
+  { key: 'outText',  dir: 'out', i18n: 'catText',  color: '#e879f9' },
+  { key: 'outTools', dir: 'out', i18n: 'catTools', color: '#34d399' },
+  { key: 'outThink', dir: 'out', i18n: 'catThink', color: '#818cf8' },
+];
+
+export const ui = {
+  currentLang: savedLang,
+  uiMode: savedUiMode,
+  activeTab: 'chat',
+  heroUnitMode: readStorage('chat_cost_hud_hero_unit_v1', 'usd'),
+  selectedConv: INIT_CONV || 'auto',
+  lastChatData: null,
+  lastTodayData: null,
+  lastHostTheme: null,
+  lastThemeSig: '',
+  themeMode: readStorage('chat_cost_hud_theme_v1', 'auto'),
+  chartView: savedView,
+  chartMode: savedMode,
+  showLimitCfg: false,
+  memoryQuotaLimits: null,
+  memoryPoolCal: null,
+  compactCopiedUntil: 0,
+  compactCopiedMode: 'compact',
+  settingsDefaults: { fileGuardEnabled: true, maxTextKb: 40, maxPdfMb: 2, maxMediaMb: 5, maxImageCount: 4, newChatThresholdM: 4 },
+  todayInFlight: false,
+  activeBgSeg: null,
+  expandedTriggerKeys: new Set(),
+  collapsedCards: readJsonStorage('chat_cost_hud_collapsed_v1', {}),
+  visibleCats: (() => {
+    const def = {};
+    for (const c of TOKEN_CATS) def[c.key] = true;
+    const parsed = readJsonStorage('chat_cost_hud_series_v3', null);
+    if (parsed) {
+      for (const c of TOKEN_CATS) {
+        if (typeof parsed[c.key] === 'boolean') def[c.key] = parsed[c.key];
+      }
+    }
+    return def;
+  })(),
+  onRefresh: () => {},
+  onRenderChat: () => {},
+  onRenderToday: () => {},
+  onSwitchTab: () => {},
+};
+
+export function apiUrl(path, extra = {}) {
+  const u = new URL(path, window.location.origin);
+  if (TOKEN) u.searchParams.set('token', TOKEN);
+  for (const [k, v] of Object.entries(extra)) {
+    if (v) u.searchParams.set(k, v);
+  }
+  return u.toString();
+}
+
+export function persistServerPrefs(patch) {
+  if (!patch || typeof patch !== 'object') return Promise.resolve();
+  return fetch(apiUrl('/api/settings'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  }).catch(() => {});
+}
+
+export function isCardCollapsed(id) {
+  return Boolean(ui.collapsedCards[id]);
+}
+
+export function saveVisibleCats() {
+  try { localStorage.setItem('chat_cost_hud_series_v3', JSON.stringify(ui.visibleCats)); } catch {}
+}
+
+export function getQuotaLimits(defaults) {
+  const def5 = Number(defaults?.window5h || 150);
+  const def7 = Number(defaults?.window7d || 1000);
+  if (ui.memoryQuotaLimits && Number(ui.memoryQuotaLimits.window5h) > 0 && Number(ui.memoryQuotaLimits.window7d) > 0) {
+    return ui.memoryQuotaLimits;
+  }
+  const p = readJsonStorage('chat_cost_hud_quota_limits_v1', null);
+  if (p) {
+    return {
+      window5h: Number(p.window5h) > 0 ? Number(p.window5h) : def5,
+      window7d: Number(p.window7d) > 0 ? Number(p.window7d) : def7,
+    };
+  }
+  return { window5h: def5, window7d: def7 };
+}
+
+export function getModelPool(name) {
+  const s = String(name || '').toLowerCase();
+  return (s.includes('gemini') || s.includes('neon') || s.includes('hydrogen') || s.includes('carbon')) ? 'gemini' : 'claude';
+}
+
+export function getPoolCal() {
+  if (ui.memoryPoolCal && Object.keys(ui.memoryPoolCal).length > 0) return ui.memoryPoolCal;
+  return readJsonStorage('chat_cost_hud_pool_cal_v1', {});
+}
+
+export function savePoolCal(cal) {
+  ui.memoryPoolCal = cal;
+  try { localStorage.setItem('chat_cost_hud_pool_cal_v1', JSON.stringify(cal)); } catch {}
+  if (ui.lastTodayData?.limits) ui.lastTodayData.limits.pools = null;
+  persistServerPrefs({ poolCalibration: cal }).then(() => ui.onRefresh());
+}
+
+export function syncPoolCalFromToday(todayData) {
+  if (todayData?.poolCalibration && Object.keys(todayData.poolCalibration).length > 0) {
+    ui.memoryPoolCal = todayData.poolCalibration;
+    try { localStorage.setItem('chat_cost_hud_pool_cal_v1', JSON.stringify(todayData.poolCalibration)); } catch {}
+  }
+}
+
+export function fmtQuota(n) {
+  if (!n) return '0';
+  if (n < 0.1) return n.toFixed(2);
+  if (n < 10) return n.toFixed(1);
+  return String(Math.round(n));
+}
+
+export function limitBarColor(pct) {
+  if (pct >= 85) return 'var(--red)';
+  if (pct >= 60) return 'var(--yellow)';
+  return 'var(--green)';
+}
+
+export function fmtTokens(n) {
+  if (!n) return '0';
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+  if (n >= 1e4) return (n / 1e3).toFixed(1) + 'K';
+  if (n >= 1e3) return (n / 1e3).toFixed(2) + 'K';
+  return String(Math.round(n));
+}
+
+export function fmtUsd(n) {
+  if (!n) return '$0.00';
+  if (n < 0.01) return '$' + n.toFixed(4);
+  if (n < 0.1) return '$' + n.toFixed(3);
+  return '$' + n.toFixed(2);
+}
+
+export function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+export function kpiClass(score) {
+  if (score >= 78) return 'kpi-good';
+  if (score >= 58) return 'kpi-mid';
+  return 'kpi-bad';
+}
+
+export function getContextCap(data, stats) {
+  const mult = Number(data?.modelTieredMult ?? stats?.modelTierMult ?? 1);
+  const thr = Number(data?.modelThreshold || stats?.modelTierThreshold || 0);
+  const hasTier = mult > 1 && thr > 0;
+  const cap = hasTier ? thr : 150000;
+  return { cap, yellow: Math.round(cap * 0.7), red: Math.round(cap * 0.95), hasTier, mult: hasTier ? mult : 1 };
+}
+
+export function windowColor(win, capInfo) {
+  const c = capInfo || { yellow: 105000, red: 142500 };
+  if (win >= c.red) return 'var(--red)';
+  if (win >= c.yellow) return 'var(--yellow)';
+  return 'var(--green)';
+}
+
+export function shortModelLabel(label) {
+  return String(label || 'Model')
+    .replace(/^Gemini\s+\d+(?:\.\d+)?\s+/i, '')
+    .replace(/^Claude\s+/i, '')
+    .replace(/[()]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function modelBandColor(shortLabel) {
+  const s = shortLabel.toLowerCase();
+  if (s.includes('carbon') || s.includes('flash') || s.includes('lite')) return '#38bdf8';
+  if (s.includes('neon')) return '#8b5cf6';
+  if (s.includes('hydrogen')) return '#6366f1';
+  if (s.includes('sonnet')) return '#ec4899';
+  if (s.includes('pro') || s.includes('opus') || s.includes('ultra') || s.includes('high')) return '#f59e0b';
+  return '#64748b';
+}

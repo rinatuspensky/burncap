@@ -77,11 +77,15 @@ test('core/pricing: resolves x2 tier threshold by key or label, falls back to 15
   assert.equal(flat.tieredMultiplier <= 1 ? 150_000 : flat.tieredThreshold, 150_000);
 });
 
-test('ui.html: embedded JavaScript parses without syntax errors', () => {
+test('ui.html: references external styles/app module and all JS modules pass syntax check', async () => {
   const html = fs.readFileSync(UI_HTML_PATH, 'utf8');
-  const match = html.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(match && match[1], 'expected inline <script> block in ui.html');
-  assert.doesNotThrow(() => new Function(match[1]));
+  assert.match(html, /<link rel="stylesheet" href="\/assets\/styles\/base\.css"/);
+  assert.match(html, /<script type="module" src="\/assets\/js\/app\.js"><\/script>/);
+  const jsDir = path.resolve(path.dirname(UI_HTML_PATH), 'assets', 'js');
+  const { execFileSync } = await import('node:child_process');
+  for (const file of fs.readdirSync(jsDir).filter((f) => f.endsWith('.js'))) {
+    execFileSync(process.execPath, ['--check', path.join(jsDir, file)], { stdio: 'pipe' });
+  }
 });
 
 test('server: security, CORS, convId validation, and settings persistence', async (t) => {

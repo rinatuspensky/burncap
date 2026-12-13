@@ -1,0 +1,95 @@
+import { RU_DICT } from './i18n-ru.js';
+import { EN_DICT } from './i18n-en.js';
+import { ui, esc, isCardCollapsed, fmtTokens } from './state.js';
+
+export const UI_I18N = { ru: RU_DICT, en: EN_DICT };
+
+export function tr(key, ...args) {
+  const d = UI_I18N[ui.currentLang] || UI_I18N.ru;
+  const v = d[key] !== undefined ? d[key] : UI_I18N.ru[key];
+  return typeof v === 'function' ? v(...args) : (v ?? key);
+}
+
+export function catLabel(c) {
+  return tr(c.i18n);
+}
+
+export function collapseBtnHtml(id) {
+  const c = isCardCollapsed(id);
+  return `<button type="button" class="collapse-btn" data-collapse="${id}" title="${esc(c ? tr('expandBlock') : tr('collapseBlock'))}">${c ? '▸' : '▾'}</button>`;
+}
+
+export function fmtTime(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleTimeString(tr('locale'), { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+export function buildTip(s, capInfo, sessionReset) {
+  const c = capInfo || { cap: 150000, yellow: 105000, red: 142500 };
+  const sr = sessionReset || s?.sessionReset;
+  if (sr?.shouldStartNewChat) {
+    const proc = fmtTokens(sr.totalProcessed || s.totalProcessed || s.grandTotalTokens || 0);
+    const thrM = sr.thresholdM || 4;
+    const compacts = sr.compactCount ?? s.compactCount ?? 0;
+    if (s.currentWindow >= c.red) {
+      return { cls: 'crit', text: tr('tipNewChatUrgent', proc, thrM, compacts) };
+    }
+    return { cls: 'warn', text: tr('tipNewChat', proc, thrM, compacts) };
+  }
+  if (s.currentWindow >= c.red) return { cls: 'crit', text: tr('tipRed', fmtTokens(c.cap)) };
+  if (s.currentWindow >= c.yellow) return { cls: 'warn', text: tr('tipYellow', fmtTokens(c.yellow)) };
+  if (s.flagshipRoutineSteps >= 4) return { cls: 'warn', text: tr('tipFlagship') };
+  if (s.truncatedToolOutputs >= 2 || s.largeSpikeSteps >= 1) return { cls: 'warn', text: tr('tipBloat') };
+  return { cls: 'good', text: tr('tipGood') };
+}
+
+export function applyStaticI18n() {
+  document.documentElement.lang = ui.currentLang;
+  const setText = (id, key) => { const el = document.getElementById(id); if (el) el.textContent = tr(key); };
+  setText('tab-chat', 'tabChat');
+  setText('tab-today', 'tabToday');
+  const setTab = document.getElementById('tab-settings');
+  if (setTab) setTab.title = tr('tabSettingsTitle');
+  const cpBtn = document.getElementById('compact-alert');
+  if (cpBtn) cpBtn.title = tr('compactBtnTitle');
+  setText('cfg-display-title', 'displayTitle');
+  setText('cfg-uimode-label', 'uiModeLabel');
+  setText('cfg-uimode-hint', 'uiModeHint');
+  setText('cfg-lang-label', 'langLabel');
+  setText('cfg-lang-hint', 'langHint');
+  setText('cfg-theme-label', 'themeLabel');
+  const umSel = document.getElementById('cfg-ui-mode');
+  if (umSel && umSel.options.length >= 2) {
+    umSel.options[0].textContent = tr('uiModeMinimal');
+    umSel.options[1].textContent = tr('uiModeDetailed');
+    umSel.value = ui.uiMode;
+  }
+  const lSel = document.getElementById('cfg-lang');
+  if (lSel) lSel.value = ui.currentLang;
+  const thSel = document.getElementById('cfg-theme-mode');
+  if (thSel && thSel.options.length > 0) thSel.options[0].textContent = tr('themeAutoOpt');
+  setText('cfg-guard-title', 'guardTitle');
+  setText('cfg-guard-desc', 'guardDesc');
+  setText('cfg-guard-enable-lbl', 'guardEnableLbl');
+  setText('cfg-guard-enable-hint', 'guardEnableHint');
+  setText('cfg-text-lbl', 'textLbl');
+  setText('cfg-text-hint', 'textHint');
+  setText('cfg-pdf-lbl', 'pdfLbl');
+  setText('cfg-pdf-hint', 'pdfHint');
+  setText('cfg-media-lbl', 'mediaLbl');
+  setText('cfg-media-hint', 'mediaHint');
+  setText('cfg-img-lbl', 'imgLbl');
+  setText('cfg-img-hint', 'imgHint');
+  setText('cfg-newchat-lbl', 'newChatLbl');
+  setText('cfg-newchat-hint', 'newChatHint');
+  setText('cfg-save', 'btnSave');
+  setText('cfg-reset', 'btnReset');
+  setText('cfg-pricing-title', 'pricingTitle');
+  setText('cfg-pricing-desc', 'pricingDesc');
+  setText('cfg-pricing-last-lbl', 'pricingLastLbl');
+  setText('btn-sync-pricing', 'btnSyncPricing');
+}

@@ -1,0 +1,286 @@
+import { ui, TOKEN_CATS, fmtTokens, fmtUsd, esc, shortModelLabel, modelBandColor } from './state.js';
+import { tr, catLabel, fmtTime } from './i18n.js';
+
+export function buildPlotPoints(timeline, mode) {
+  if (mode === 'step' || mode === false) return timeline;
+  const acc = { win: 0, cache: 0, inpCacheRebuild: 0, inpCode: 0, inpDocs: 0, inpTerm: 0, inpUser: 0, outAnswer: 0, outText: 0, outTools: 0, outThink: 0 };
+  if (mode === 'win') {
+    const winKeys = ['inpCode', 'inpDocs', 'inpTerm', 'inpUser', 'outText', 'outTools', 'outThink'];
+    let prevWin = 0;
+    return timeline.map((p) => {
+      const curWin = Number(p.win || 0);
+      if (p.compacted && prevWin > 0) {
+        const ratio = curWin > 0 ? Math.min(1, curWin / prevWin) : 0;
+        for (const k of winKeys) acc[k] = Math.round(acc[k] * ratio);
+      }
+      for (const k of winKeys) acc[k] += Number(p[k] || 0);
+      if (curWin > 0) {
+        const sum = winKeys.reduce((s, k) => s + acc[k], 0);
+        if (sum > curWin) {
+          const scale = curWin / sum;
+          for (const k of winKeys) acc[k] = Math.round(acc[k] * scale);
+        }
+      }
+      if (curWin > 0) prevWin = curWin;
+      return { ...p, ...acc, win: curWin, cache: Number(p.cache || 0), inpCacheRebuild: Number(p.inpCacheRebuild || 0), _step: p };
+    });
+  }
+  return timeline.map((p) => {
+    for (const k of Object.keys(acc)) acc[k] += Number(p[k] || 0);
+    return { ...p, ...acc, _step: p };
+  });
+}
+
+export function getModelTieredInfo(modelId) {
+  if (Number(ui.lastChatData?.modelThreshold) > 0 && ui.lastChatData?.modelTieredMult !== undefined) {
+    return { threshold: Number(ui.lastChatData.modelThreshold), mult: Number(ui.lastChatData.modelTieredMult || 1) };
+  }
+  const m = String(modelId || '').toLowerCase();
+  if (/haiku-5[-.]5/.test(m)) return { threshold: 100000, mult: 5 };
+  if (/gpt-5|codex/.test(m)) return { threshold: 272000, mult: 2 };
+  if (/qwen-plus/.test(m)) return { threshold: 256000, mult: 2 };
+  if (/neon|argon|carbon|3\.1-pro|sonnet-4[-.]5|grok/.test(m)) return { threshold: 200000, mult: 2 };
+  return { threshold: 300000, mult: 1 };
+}
+
+function layoutAbsTicks(ticks, minGap = 11) {
+  ticks.sort((a, b) => a.pct - b.pct);
+  for (let i = 1; i < ticks.length; i++) {
+    if (ticks[i].pct - ticks[i - 1].pct < minGap) ticks[i].pct = ticks[i - 1].pct + minGap;
+  }
+  if (ticks.length > 0 && ticks[ticks.length - 1].pct > 94) {
+    ticks[ticks.length - 1].pct = 94;
+    for (let i = ticks.length - 2; i >= 0; i--) {
+      if (ticks[i + 1].pct - ticks[i].pct < minGap) ticks[i].pct = ticks[i + 1].pct - minGap;
+    }
+  }
+  return ticks.map((t) =>
+    `<span class="y-tick-abs" style="top:${Math.max(6, Math.min(94, t.pct)).toFixed(1)}%;color:${t.color}" title="${esc(t.title)}">${esc(t.label)}</span>`
+  ).join('');
+}
+
+function buildBgRibbonHtml(pts, bgTimeline) {
+  window.__bgSpanTips = [];
+  if (!Array.isArray(bgTimeline) || bgTimeline.length === 0) return '';
+  const tTimes = pts.map((p) => (p.ts ? Date.parse(p.ts) : NaN)).filter(Number.isFinite);
+  const tMin = tTimes.length ? Math.min(...tTimes) : 0;
+  const tMax = tTimes.length ? Math.max(...tTimes) : 1;
+  const span = Math.max(1000, tMax - tMin);
+
+  const bgSpans = [];
+  for (const b of bgTimeline) {
+    const ms = b.ts ? Date.parse(b.ts) : tMax;
+    const lbl = shortModelLabel(b.model);
+    const groupKey = `${b.source || 'subagent'}|${b.convId || ''}|${b.model || lbl}`;
+    const last = bgSpans[bgSpans.length - 1];
+    if (last && last.groupKey === groupKey && Math.abs(ms - last.endMs) <= 20000) {
+      last.endMs = Math.max(last.endMs, ms);
+      last.steps += 1;
+      last.cost += b.stepCost || 0;
+      last.inp += (b.inp || 0) + (b.cache || 0);
+      last.out += b.out || 0;
+      if (!last.role && b.role) last.role = b.role;
+      if (!last.typeName && b.typeName) last.typeName = b.typeName;
+      if (!last.task && b.task) last.task = b.task;
+      if (!last.spawnedBy && b.spawnedBy) last.spawnedBy = b.spawnedBy;
+      if (!last.callerModel && b.callerModel) last.callerModel = b.callerModel;
+      if (!last.toolSummary && b.toolSummary) last.toolSummary = b.toolSummary;
+      if ((!last.touchedFiles || !last.touchedFiles.length) && Array.isArray(b.touchedFiles)) last.touchedFiles = b.touchedFiles;
+      if (!last.trigger && b.trigger) last.trigger = b.trigger;
+    } else {
+      bgSpans.push({
+        groupKey, label: lbl, fullModel: b.model || lbl, source: b.source || 'subagent',
+        role: b.role || '', typeName: b.typeName || '', requestedModel: b.requestedModel || '',
+        task: b.task || '', spawnedBy: b.spawnedBy || '', callerModel: b.callerModel || '',
+        toolSummary: b.toolSummary || '', touchedFiles: Array.isArray(b.touchedFiles) ? b.touchedFiles : [],
+        trigger: b.trigger || null, startMs: ms, endMs: ms, steps: 1,
+        cost: b.stepCost || 0, inp: (b.inp || 0) + (b.cache || 0), out: b.out || 0,
+      });
+    }
+  }
+
+  const segsHtml = bgSpans.map((sp, idx) => {
+    const leftPct = Math.max(0, Math.min(96, ((sp.startMs - tMin) / span) * 100));
+    const widthPct = Math.max(2.5, Math.min(100 - leftPct, ((sp.endMs - sp.startMs) / span) * 100 + 2.5));
+    const col = modelBandColor(sp.label);
+    const barText = sp.typeName || sp.role || sp.label;
+    window.__bgSpanTips[idx] = sp;
+    return `<div class="bg-seg" tabindex="0" data-bg-idx="${idx}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${col}38;border:1px solid ${col}88">${widthPct >= 14 ? esc(barText) : ''}</div>`;
+  }).join('');
+
+  return `<div class="bg-ribbon" aria-label="${esc(tr('bgRibbonTitle'))}"><span class="bg-ribbon-lbl">${esc(tr('bgTag'))}</span><div class="bg-ribbon-track">${segsHtml}</div></div>`;
+}
+
+export function buildChartBlock(timeline, bgTimeline = []) {
+  if (!Array.isArray(timeline) || timeline.length < 2) {
+    return `<div class="muted" style="font-size:11.5px">${esc(tr('need2Steps'))}</div>`;
+  }
+
+  const effMode = ui.chartView === 'overview'
+    ? 'step'
+    : (ui.chartView === 'tokens' && ui.chartMode === 'step' ? 'cum' : (ui.chartView === 'cache' && ui.chartMode === 'win' ? 'step' : ui.chartMode));
+  const pts = buildPlotPoints(timeline, effMode);
+  const n = pts.length;
+  const VW = 1000, VH = 300, padT = 18, padB = 10;
+  const plotH = VH - padT - padB;
+  const xAt = (i) => (n === 1 ? VW / 2 : (i / (n - 1)) * VW);
+  const xPct = (i) => (n === 1 ? 50 : (i / (n - 1)) * 100);
+
+  let series = [], leftMax = 1000, rightMax = 0, rightType = null, rightColor = '#34d399', showThresholds = false;
+  const tieredInfo = getModelTieredInfo(pts[n - 1]?.model || '');
+
+  if (ui.chartView === 'overview') {
+    const rawWin = Math.max(0, ...pts.map((p) => p.win || 0));
+    leftMax = Math.max(tieredInfo.mult > 1 ? tieredInfo.threshold * 1.08 : 50000, Math.ceil(rawWin * 1.08));
+    rightMax = Math.max(0.02, ...pts.map((p) => p.cumCost || 0));
+    rightType = 'usd';
+    showThresholds = tieredInfo.mult > 1;
+    series = [
+      { key: 'win', label: tr('seriesWin'), color: '#38bdf8', width: 2.2, area: 'winGrad', axis: 'left', get: (p) => p.win || 0 },
+      { key: 'cost', label: tr('seriesCost'), color: '#34d399', width: 2.0, dash: '5,4', axis: 'right', get: (p) => p.cumCost || 0 },
+    ];
+  } else if (ui.chartView === 'cache') {
+    leftMax = Math.max(10000, Math.ceil(Math.max(0, ...pts.map((p) => p.cache || 0)) * 1.12));
+    rightMax = Math.max(1000, Math.ceil(Math.max(0, ...pts.map((p) => p.inpCacheRebuild || 0)) * 1.12));
+    rightType = 'tokens';
+    rightColor = '#f59e0b';
+    series = [
+      { key: 'cache', label: tr('seriesCache'), color: '#38bdf8', width: 2.0, area: 'cacheGrad', axis: 'left', get: (p) => p.cache || 0 },
+      { key: 'inpCacheRebuild', label: tr('seriesRebuild'), color: '#f59e0b', width: 2.5, area: 'rebuildGrad', axis: 'right', get: (p) => p.inpCacheRebuild || 0 },
+    ];
+  } else {
+    const activeCats = TOKEN_CATS.filter((c) => ui.visibleCats[c.key]);
+    let rawMax = 0;
+    for (const p of pts) for (const c of activeCats) rawMax = Math.max(rawMax, Number(p[c.key] || 0));
+    leftMax = Math.max(1000, Math.ceil(rawMax * 1.12));
+    series = activeCats.map((c) => ({ key: c.key, label: catLabel(c), color: c.color, width: 1.9, axis: 'left', get: (p) => p[c.key] || 0 }));
+  }
+
+  const yLeft = (v) => padT + plotH - (Math.max(0, v) / leftMax) * plotH;
+  const yRight = (v) => padT + plotH - (Math.max(0, v) / (rightMax || 1)) * plotH;
+  const makePath = (getter, yFn) => pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yFn(getter(p)).toFixed(1)}`).join(' ');
+
+  const hGridSvg = ui.chartView === 'overview' ? '' : [0.25, 0.5, 0.75].map((r) =>
+    `<line x1="0" y1="${(padT + plotH * r).toFixed(1)}" x2="${VW}" y2="${(padT + plotH * r).toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-width="1" vector-effect="non-scaling-stroke" />`
+  ).join('');
+
+  let threshSvg = '';
+  const peakWin = ui.chartView === 'overview' ? Math.max(0, ...pts.map((p) => p.win || 0)) : 0;
+  const curWinVal = ui.chartView === 'overview' ? (pts[n - 1]?.win || 0) : 0;
+  const showPeakLine = ui.chartView === 'overview' && peakWin > 0 && Math.abs(yLeft(peakWin) - yLeft(curWinVal)) > 6;
+  if (ui.chartView === 'overview') {
+    if (showThresholds && tieredInfo.threshold <= leftMax) {
+      const y = yLeft(tieredInfo.threshold);
+      threshSvg += `<line x1="0" y1="${y.toFixed(1)}" x2="${VW}" y2="${y.toFixed(1)}" stroke="#ef4444" stroke-opacity="0.7" stroke-width="1.2" stroke-dasharray="5,4" vector-effect="non-scaling-stroke" />`;
+    }
+    if (showPeakLine) {
+      const yPeak = yLeft(peakWin);
+      threshSvg += `<line x1="0" y1="${yPeak.toFixed(1)}" x2="${VW}" y2="${yPeak.toFixed(1)}" stroke="#94a3b8" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="4,4" vector-effect="non-scaling-stroke" />`;
+    }
+    if (curWinVal > 0) {
+      const yCur = yLeft(curWinVal);
+      threshSvg += `<line x1="0" y1="${yCur.toFixed(1)}" x2="${VW}" y2="${yCur.toFixed(1)}" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="4,4" vector-effect="non-scaling-stroke" />`;
+    }
+  }
+
+  let eventLinesSvg = '', eventTagsHtml = '';
+  pts.forEach((p, i) => {
+    if (!p.switched && !p.compacted) return;
+    const x = xAt(i).toFixed(1), pct = xPct(i).toFixed(2);
+    if (p.switched) {
+      eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#c084fc" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
+      eventTagsHtml += `<span class="event-tag sw" style="left:${pct}%">⚡</span>`;
+    }
+    if (p.compacted) {
+      const prevWin = i > 0 ? (timeline[i - 1]?.win || 0) : 0;
+      const curWin = timeline[i]?.win || 0;
+      const savedWin = prevWin > curWin ? prevWin - curWin : 0;
+      const cpTitle = savedWin > 0 ? `/compact: ${fmtTokens(prevWin)} → ${fmtTokens(curWin)} (−${fmtTokens(savedWin)})` : '/compact';
+      eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#2dd4bf" stroke-opacity="0.6" stroke-width="1.2" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
+      eventTagsHtml += `<span class="event-tag cp" style="left:${pct}%" title="${cpTitle}">✂</span>`;
+    }
+  });
+
+  let pathsSvg = '';
+  for (const s of series) {
+    const d = makePath(s.get, s.axis === 'right' ? yRight : yLeft);
+    if (s.area) {
+      pathsSvg += `<path d="${d} L${xAt(n - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z" fill="url(#${s.area})" />`;
+    }
+    const dash = s.dash ? ` stroke-dasharray="${s.dash}"` : '';
+    pathsSvg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width}" stroke-linecap="round" stroke-linejoin="round"${dash} vector-effect="non-scaling-stroke" />`;
+  }
+
+  let legendHtml = '', legendClass = 'chart-legend';
+  if (ui.chartView === 'tokens') {
+    legendClass = 'chart-legend grouped';
+    const inSum = timeline.reduce((s, p) => s + Number(p.inp || 0), 0);
+    const outSum = timeline.reduce((s, p) => s + Number(p.out || 0), 0);
+    const mkBtn = (c) => `<button type="button" class="leg-btn${ui.visibleCats[c.key] ? '' : ' off'}" data-cat="${c.key}"><span class="leg-line" style="background:${c.color}"></span>${esc(catLabel(c))}</button>`;
+    legendHtml =
+      `<div class="legend-row"><span class="legend-row-lbl">${esc(tr('legIn'))} · ${fmtTokens(inSum)}</span>${TOKEN_CATS.filter((c) => c.dir === 'in').map(mkBtn).join('')}</div>` +
+      `<div class="legend-row"><span class="legend-row-lbl">${esc(tr('legOut'))} · ${fmtTokens(outSum)}</span>${TOKEN_CATS.filter((c) => c.dir === 'out').map(mkBtn).join('')}</div>`;
+  } else {
+    legendHtml = series.map((s) => `<span class="leg-static"><span class="leg-line" style="background:${s.color}"></span>${esc(s.label)}</span>`).join('') +
+      `<span class="leg-static" style="color:#c084fc">${esc(tr('legSwitch'))}</span><span class="leg-static" style="color:#2dd4bf">${esc(tr('legCompact'))}</span>`;
+  }
+
+  const segments = [];
+  for (let i = 0; i < n; i++) {
+    const lbl = shortModelLabel(pts[i].model);
+    if (segments.length > 0 && segments[segments.length - 1].label === lbl) {
+      segments[segments.length - 1].count++; segments[segments.length - 1].end = i;
+    } else segments.push({ label: lbl, start: i, end: i, count: 1 });
+  }
+  const ribbonHtml = segments.map((seg) => {
+    const pct = (seg.count / n) * 100, col = modelBandColor(seg.label);
+    return `<div class="ribbon-seg" style="width:${pct.toFixed(2)}%;background:${col}28;border:1px solid ${col}66" title="${esc(tr('ribbonTip', seg.label, seg.start + 1, seg.end + 1))}">${pct >= 14 ? esc(seg.label) : ''}</div>`;
+  }).join('');
+
+  let leftAxisHtml = '';
+  if (ui.chartView === 'overview') {
+    const leftTicks = [{ label: fmtTokens(curWinVal), pct: Math.max(6, Math.min(94, (yLeft(curWinVal) / VH) * 100)), color: '#38bdf8', title: tr('tickCurWin') }];
+    if (showPeakLine) leftTicks.push({ label: fmtTokens(peakWin), pct: Math.max(6, Math.min(94, (yLeft(peakWin) / VH) * 100)), color: '#94a3b8', title: tr('tickPeakWin') });
+    if (showThresholds && tieredInfo.threshold <= leftMax) leftTicks.push({ label: fmtTokens(tieredInfo.threshold), pct: Math.max(6, Math.min(94, (yLeft(tieredInfo.threshold) / VH) * 100)), color: '#ef4444', title: tr('tickTier', tieredInfo.mult) });
+    leftAxisHtml = `<div class="y-axis left">${layoutAbsTicks(leftTicks)}</div>`;
+  } else {
+    leftAxisHtml = `<div class="y-axis left"><span>${fmtTokens(leftMax)}</span><span>${fmtTokens(leftMax / 2)}</span><span>0</span></div>`;
+  }
+
+  const curCost = pts[n - 1]?.cumCost || 0;
+  const rightTicks = rightType && ui.chartView === 'overview' ? [{ label: fmtUsd(curCost), pct: Math.max(6, Math.min(94, (yRight(curCost) / VH) * 100)), color: rightColor, title: tr('tickCurCost') }] : [];
+  if (ui.chartView === 'overview' && showThresholds && tieredInfo.threshold <= leftMax) {
+    rightTicks.push({ label: `x${tieredInfo.mult}`, pct: Math.max(6, Math.min(94, (yLeft(tieredInfo.threshold) / VH) * 100)), color: '#ef4444', title: tr('tickMult', fmtTokens(tieredInfo.threshold)) });
+  }
+  const rightAxisHtml = rightType
+    ? ui.chartView === 'overview'
+      ? `<div class="y-axis right">${layoutAbsTicks(rightTicks)}</div>`
+      : `<div class="y-axis right"><span style="color:${rightColor};font-weight:600">${rightType === 'usd' ? fmtUsd(rightMax) : fmtTokens(rightMax)}</span><span>${rightType === 'usd' ? fmtUsd(rightMax / 2) : fmtTokens(rightMax / 2)}</span><span>0</span></div>`
+    : '';
+
+  return `
+    <div class="${legendClass}">${legendHtml}</div>
+    <div class="chart-shell">
+      ${leftAxisHtml}
+      <div class="plot-col">
+        <div class="plot-box" id="plot-box">
+          <svg class="plot-svg" viewBox="0 0 ${VW} ${VH}" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="winGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22" /><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.01" /></linearGradient>
+              <linearGradient id="cacheGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.20" /><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.01" /></linearGradient>
+              <linearGradient id="rebuildGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f59e0b" stop-opacity="0.28" /><stop offset="100%" stop-color="#f59e0b" stop-opacity="0.02" /></linearGradient>
+            </defs>
+            ${hGridSvg}${threshSvg}${eventLinesSvg}${pathsSvg}
+          </svg>
+          <div class="event-layer">${eventTagsHtml}</div>
+          <div class="hover-cursor" id="hover-cursor"></div>
+        </div>
+        <div class="model-ribbon">${ribbonHtml}</div>
+        ${buildBgRibbonHtml(pts, bgTimeline)}
+        <div class="x-axis"><span>${esc(fmtTime(pts[0].ts) || '#1')}</span><span>${esc(fmtTime(pts[Math.floor(n / 2)].ts) || `#${Math.floor(n / 2) + 1}`)}</span><span>${esc(fmtTime(pts[n - 1].ts) || `#${n}`)}</span></div>
+      </div>
+      ${rightAxisHtml}
+    </div>
+    <div class="chart-tip" id="chart-tip"${ui.uiMode === 'minimal' ? ' style="display:none"' : ''}>${ui.uiMode === 'minimal' ? '' : esc(tr('chartHoverHint'))}</div>
+  `;
+}
