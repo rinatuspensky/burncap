@@ -23,9 +23,8 @@
     "bin/",
     "core/",
     "adapters/",
-    "hooks/calc-chat-cost.mjs",
-    "sidecars/hud/server.mjs",
-    "sidecars/hud/ui.html",
+    "hooks/",
+    "sidecars/hud/",
     "README.md",
     "INVARIANTS.md"
   ],
