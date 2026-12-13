@@ -1,0 +1,327 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { extractChatTitle } from './conversations.mjs';
+
+const __dirname = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+const HOOKS_DIR = path.resolve(__dirname, '..', '..', 'hooks');
+const CORE_DIR = path.resolve(__dirname, '..', '..', 'core');
+
+const { analyzeConversation, getBaseModelName } = await import(
+  pathToFileURL(path.join(HOOKS_DIR, 'calc-chat-cost.mjs')).href
+);
+const {
+  loadBurnCapSettings,
+  saveBurnCapSettings,
+  loadPricing,
+  resolvePoolWindows,
+  getLocalDateStr,
+} = await import(
+  pathToFileURL(path.join(CORE_DIR, 'index.mjs')).href
+);
+
+const todayConvCache = new Map();
+let todayResultCache = { at: 0, settingsKey: '', value: null };
+
+export function invalidateTodayCache() {
+  todayResultCache = { at: 0, settingsKey: '', value: null };
+}
+
+function addModelQuota(map, baseModel, step) {
+  const prev = map.get(baseModel) || { model: baseModel, quotaUnits: 0, cost: 0, steps: 0, tokens: 0 };
+  prev.quotaUnits += Number(step.stepQuota || 0);
+  prev.cost += Number(step.stepCost || 0);
+  prev.steps += 1;
+  prev.tokens += Number(step.inp || 0) + Number(step.cache || 0) + Number(step.out || 0);
+  map.set(baseModel, prev);
+}
+
+function finalizeWindow(map) {
+  const byModel = [...map.values()].sort((a, b) => b.quotaUnits - a.quotaUnits);
+  return {
+    totalQuota: byModel.reduce((s, m) => s + m.quotaUnits, 0),
+    totalCost: byModel.reduce((s, m) => s + m.cost, 0),
+    totalSteps: byModel.reduce((s, m) => s + m.steps, 0),
+    totalTokens: byModel.reduce((s, m) => s + m.tokens, 0),
+    byModel,
+  };
+}
+
+function aggregateDayTriggers(chats) {
+  const chatById = new Map(chats.map((c) => [c.id, c]));
+  const dayTriggerMap = new Map();
+
+  function mergeDayTrigger(t) {
+    if (!t || !t.key) return null;
+    const prev = dayTriggerMap.get(t.key) || {
+      key: t.key, label: t.label, kind: t.kind, mode: t.mode || 'auto',
+      hits: 0, directSteps: 0, directCost: 0, subagentCount: 0, subagentSteps: 0, subagentCost: 0,
+      examplesMap: new Map(),
+    };
+    if (prev.kind === 'command' && prev.mode !== 'manual' && t.mode === 'manual') prev.mode = 'manual';
+    dayTriggerMap.set(t.key, prev);
+    return prev;
+  }
+
+  function touchExample(bucket, chat) {
+    if (!bucket || !chat) return null;
+    let ex = bucket.examplesMap.get(chat.id);
+    if (!ex) {
+      ex = { convId: chat.id, title: chat.title || chat.shortId, cost: 0, subagents: 0, subCost: 0, roles: [] };
+      bucket.examplesMap.set(chat.id, ex);
+    }
+    return ex;
+  }
+
+  const attributedSubs = new Set();
+  for (const c of chats) {
+    for (const t of c.triggers || []) {
+      const b = mergeDayTrigger(t);
+      if (!b) continue;
+      b.hits += t.hits || 0;
+      b.directSteps += t.directSteps || 0;
+      b.directCost += t.directCost || 0;
+      const ex = touchExample(b, c);
+      if (ex) ex.cost += t.directCost || 0;
+    }
+    for (const st of c.subagentTriggers || []) {
+      if (!st?.subId || attributedSubs.has(st.subId)) continue;
+      const child = chatById.get(st.subId);
+      if (!child) continue;
+      attributedSubs.add(st.subId);
+      const tr = st.trigger || { key: 'model:subagent', label: 'subagent', kind: 'model', mode: 'auto' };
+      const b = mergeDayTrigger(tr);
+      if (!b) continue;
+      if (tr.kind === 'model') b.hits += 1;
+      b.subagentCount += 1;
+      b.subagentSteps += child.steps || 0;
+      b.subagentCost += child.cost || 0;
+      const ex = touchExample(b, c);
+      if (ex) {
+        ex.cost += child.cost || 0;
+        ex.subagents += 1;
+        ex.subCost += child.cost || 0;
+        if (st.role && ex.roles.length < 3 && !ex.roles.includes(st.role)) ex.roles.push(st.role);
+      }
+    }
+  }
+
+  const raw = [...dayTriggerMap.values()]
+    .map(({ examplesMap, ...t }) => {
+      const totalCost = (t.directCost || 0) + (t.subagentCost || 0);
+      const runs = Math.max(1, t.hits || t.subagentCount || 1);
+      const examples = [...examplesMap.values()]
+        .filter((x) => x.cost > 0 || x.subagents > 0)
+        .sort((a, b) => b.cost - a.cost)
+        .slice(0, 5);
+      return { ...t, totalCost, avgCost: totalCost / runs, examples };
+    })
+    .filter((t) => t.hits > 0 || t.subagentCount > 0 || t.totalCost > 0)
+    .sort((a, b) => b.totalCost - a.totalCost || b.subagentCount - a.subagentCount || b.hits - a.hits);
+
+  const dayTrigSum = raw.reduce((s, t) => s + t.totalCost, 0);
+  return raw.map((t) => ({
+    ...t,
+    sharePct: dayTrigSum > 0 ? Math.min(100, Math.round((t.totalCost / dayTrigSum) * 100)) : 0,
+  }));
+}
+
+export function getTodayData(brainDir, annotationsDir, settingsPath) {
+  const nowMs = Date.now();
+  const settingsKey = String(settingsPath || '');
+  if (todayResultCache.value && todayResultCache.settingsKey === settingsKey && nowMs - todayResultCache.at < 2500) {
+    return todayResultCache.value;
+  }
+
+  const settings = loadBurnCapSettings(settingsPath);
+  const pricing = loadPricing() || undefined;
+  const pricingKey = String(pricing?.syncedAt || 'default');
+  const quotaLimits = {
+    window5h: Number(settings?.quotaLimits?.window5h || pricing?.quotaLimits?.window5h || 150),
+    window7d: Number(settings?.quotaLimits?.window7d || pricing?.quotaLimits?.window7d || 1000),
+  };
+
+  if (!fs.existsSync(brainDir)) {
+    const resolvedEmpty = resolvePoolWindows({ steps: [], poolCalibration: settings.poolCalibration, quotaLimits, nowMs });
+    if (resolvedEmpty.calibrationChanged) {
+      try { saveBurnCapSettings({ poolCalibration: resolvedEmpty.updatedCalibration }, settingsPath); } catch { /* Non-critical */ }
+    }
+    return {
+      date: getLocalDateStr(), count: 0, topChats: [], totalCost: 0, totalSteps: 0, totalTokens: 0, totalSavings: 0, avgScore: 0,
+      quotaLimits,
+      poolCalibration: resolvedEmpty.calibrationChanged ? resolvedEmpty.updatedCalibration : settings.poolCalibration,
+      limits: {
+        window5h: { totalQuota: 0, totalCost: 0, totalSteps: 0, totalTokens: 0, byModel: [] },
+        window7d: { totalQuota: 0, totalCost: 0, totalSteps: 0, totalTokens: 0, byModel: [] },
+        pools: resolvedEmpty.pools, computedAt: nowMs,
+      },
+    };
+  }
+
+  const cutoff5h = nowMs - 5 * 3600 * 1000;
+  const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
+  const todayStr = getLocalDateStr();
+  const chats = [];
+  const map5h = new Map();
+  const map7d = new Map();
+  const allSteps7d = [];
+
+  for (const d of fs.readdirSync(brainDir, { withFileTypes: true })) {
+    if (!d.isDirectory()) continue;
+    const tf = path.join(brainDir, d.name, '.system_generated', 'logs', 'transcript.jsonl');
+    try {
+      const st = fs.statSync(tf);
+      const isToday = getLocalDateStr(st.mtime) === todayStr;
+      const isWithin7d = st.mtimeMs >= cutoff7d;
+      if (!isToday && !isWithin7d) continue;
+
+      let cached = todayConvCache.get(d.name);
+      if (!cached || cached.mtimeMs !== st.mtimeMs || cached.size !== st.size || cached.pricingKey !== pricingKey) {
+        const stats = analyzeConversation(d.name, tf, pricing, new Set(), 3);
+        if (!stats || stats.plannerSteps === 0) {
+          todayConvCache.set(d.name, { mtimeMs: st.mtimeMs, size: st.size, pricingKey, chatRow: null, steps7d: [] });
+          continue;
+        }
+        const chatRow = {
+          id: d.name, shortId: d.name.slice(0, 8), title: extractChatTitle(tf, d.name, annotationsDir),
+          steps: stats.plannerSteps, maxWindow: stats.maxWindow, editedFiles: stats.editedFilesCount,
+          score: stats.score, grade: stats.grade, cost: stats.ownCost,
+          savings: stats.totalSavingsUsd ?? stats.routingSavingsUsd,
+          routingSavings: stats.routingSavingsUsd || 0, compactSavings: stats.compactSavingsUsd || 0,
+          compactCount: stats.compactCount || 0, hookBlocks: stats.hookBlocks || 0,
+          tokens: stats.totalInp + stats.totalCache + stats.totalOut,
+          triggers: Array.isArray(stats.triggerBreakdown) ? stats.triggerBreakdown : [],
+          subagentTriggers: Array.isArray(stats.subagentTriggers) ? stats.subagentTriggers : [],
+        };
+        const steps7d = [];
+        for (const p of stats.timeline || []) {
+          const stepMs = p.ts ? Date.parse(p.ts) : NaN;
+          const effMs = Number.isFinite(stepMs) ? stepMs : st.mtimeMs;
+          if (effMs < cutoff7d) continue;
+          steps7d.push({
+            effMs, baseModel: p.baseModel || getBaseModelName(p.model),
+            stepQuota: p.stepQuota || 0, stepCost: p.stepCost || 0, inp: p.inp || 0, cache: p.cache || 0, out: p.out || 0,
+          });
+        }
+        cached = { mtimeMs: st.mtimeMs, size: st.size, pricingKey, chatRow, steps7d };
+        if (todayConvCache.size > 600) todayConvCache.clear();
+        todayConvCache.set(d.name, cached);
+      }
+
+      if (!cached.chatRow) continue;
+      if (isToday) chats.push(cached.chatRow);
+
+      if (isWithin7d && cached.steps7d.length > 0) {
+        for (const p of cached.steps7d) {
+          if (p.effMs < cutoff7d) continue;
+          allSteps7d.push(p);
+          addModelQuota(map7d, p.baseModel, p);
+          if (p.effMs >= cutoff5h) addModelQuota(map5h, p.baseModel, p);
+        }
+      }
+    } catch { /* skip */ }
+  }
+
+  chats.sort((a, b) => b.cost - a.cost);
+  const resolved = resolvePoolWindows({ steps: allSteps7d, poolCalibration: settings.poolCalibration, quotaLimits, nowMs });
+  if (resolved.calibrationChanged) {
+    try { saveBurnCapSettings({ poolCalibration: resolved.updatedCalibration }, settingsPath); } catch { /* Non-critical */ }
+  }
+
+  const result = {
+    date: todayStr,
+    count: chats.length,
+    totalCost: chats.reduce((s, c) => s + c.cost, 0),
+    totalSteps: chats.reduce((s, c) => s + c.steps, 0),
+    totalTokens: chats.reduce((s, c) => s + c.tokens, 0),
+    totalSavings: chats.reduce((s, c) => s + c.savings, 0),
+    totalRoutingSavings: chats.reduce((s, c) => s + (c.routingSavings || 0), 0),
+    totalCompactSavings: chats.reduce((s, c) => s + (c.compactSavings || 0), 0),
+    totalCompactCount: chats.reduce((s, c) => s + (c.compactCount || 0), 0),
+    totalHookBlocks: chats.reduce((s, c) => s + (c.hookBlocks || 0), 0),
+    avgScore: chats.length > 0 ? Math.round(chats.reduce((s, c) => s + c.score, 0) / chats.length) : 0,
+    triggerBreakdown: aggregateDayTriggers(chats),
+    topChats: chats.slice(0, 8).map(({ triggers, subagentTriggers, ...rest }) => rest),
+    quotaLimits,
+    poolCalibration: resolved.calibrationChanged ? resolved.updatedCalibration : settings.poolCalibration,
+    limits: { window5h: finalizeWindow(map5h), window7d: finalizeWindow(map7d), pools: resolved.pools, computedAt: nowMs },
+  };
+  todayResultCache = { at: Date.now(), settingsKey, value: result };
+  return result;
+}
+
+export function getTodayDataForCodex(codexAdapter, settingsPath) {
+  const nowMs = Date.now();
+  const pricing = loadPricing() || undefined;
+  const settings = loadBurnCapSettings(settingsPath);
+  const quotaLimits = pricing?.quotaLimits || { window5h: 150, window7d: 1000 };
+  const cutoff5h = nowMs - 5 * 3600 * 1000;
+  const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
+  const todayStr = getLocalDateStr();
+
+  const recent7d = codexAdapter.listRecentSessions({ sinceMs: cutoff7d, limit: 200 });
+  const chats = [];
+  const map5h = new Map();
+  const map7d = new Map();
+  const allSteps7d = [];
+  let latestCodexRateLimits = null;
+
+  for (const sess of recent7d) {
+    try {
+      const stats = codexAdapter.analyzeSession(sess.id, pricing, sess.filePath);
+      if (!stats || stats.plannerSteps === 0) continue;
+      if (!latestCodexRateLimits && stats.codexRateLimits) latestCodexRateLimits = stats.codexRateLimits;
+      if (getLocalDateStr(new Date(sess.mtimeMs)) === todayStr) {
+        chats.push({
+          id: sess.id, shortId: sess.id.slice(0, 8), title: codexAdapter.getSessionTitle(sess.id, sess.filePath),
+          steps: stats.plannerSteps, maxWindow: stats.maxWindow, editedFiles: stats.editedFilesCount,
+          score: stats.score, grade: stats.grade, cost: stats.ownCost, savings: stats.totalSavingsUsd || 0,
+          routingSavings: 0, compactSavings: 0, compactCount: stats.compactCount || 0, hookBlocks: 0,
+          tokens: stats.totalInp + stats.totalCache + stats.totalOut, triggers: [], subagentTriggers: [],
+        });
+      }
+      for (const p of stats.timeline || []) {
+        const stepMs = p.ts ? Date.parse(p.ts) : NaN;
+        const effMs = Number.isFinite(stepMs) ? stepMs : sess.mtimeMs;
+        if (effMs < cutoff7d) continue;
+        const row = {
+          effMs, baseModel: p.baseModel || p.model || 'gpt-5.3-codex',
+          stepQuota: p.stepQuota || 0, stepCost: p.stepCost || 0, inp: p.inp || 0, cache: p.cache || 0, out: p.out || 0,
+        };
+        allSteps7d.push(row);
+        addModelQuota(map7d, row.baseModel, row);
+        if (effMs >= cutoff5h) addModelQuota(map5h, row.baseModel, row);
+      }
+    } catch { /* skip corrupted rollout */ }
+  }
+
+  const resolvedPools = resolvePoolWindows({ steps: allSteps7d, poolCalibration: settings.poolCalibration || {}, quotaLimits, nowMs });
+  if (latestCodexRateLimits?.window5h) {
+    resolvedPools.pools.claude['5h'] = {
+      ...(resolvedPools.pools.claude['5h'] || {}),
+      usedPct: latestCodexRateLimits.window5h.usedPct,
+      resetAt: latestCodexRateLimits.window5h.resetsAt || resolvedPools.pools.claude['5h']?.resetAt || 0,
+      calibrated: true,
+    };
+  }
+  if (latestCodexRateLimits?.window7d) {
+    resolvedPools.pools.claude['7d'] = {
+      ...(resolvedPools.pools.claude['7d'] || {}),
+      usedPct: latestCodexRateLimits.window7d.usedPct,
+      resetAt: latestCodexRateLimits.window7d.resetsAt || resolvedPools.pools.claude['7d']?.resetAt || 0,
+      calibrated: true,
+    };
+  }
+
+  chats.sort((a, b) => b.cost - a.cost);
+  return {
+    agent: 'codex', date: todayStr, count: chats.length, topChats: chats.slice(0, 10),
+    totalCost: chats.reduce((s, c) => s + c.cost, 0),
+    totalSteps: chats.reduce((s, c) => s + c.steps, 0),
+    totalTokens: chats.reduce((s, c) => s + c.tokens, 0),
+    totalSavings: chats.reduce((s, c) => s + (c.savings || 0), 0),
+    avgScore: chats.length > 0 ? Math.round(chats.reduce((s, c) => s + c.score, 0) / chats.length) : 0,
+    quotaLimits, poolCalibration: settings.poolCalibration || {}, codexRateLimits: latestCodexRateLimits,
+    limits: { window5h: finalizeWindow(map5h), window7d: finalizeWindow(map7d), pools: resolvedPools.pools, computedAt: nowMs },
+  };
+}

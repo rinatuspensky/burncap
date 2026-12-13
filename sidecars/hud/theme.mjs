@@ -1,0 +1,87 @@
+import fs from 'node:fs';
+
+const THEME_PRESET_SEEDS = {
+  'antigravity dark': { bg: '#1e1e24', fg: '#f2f2f6', accent: '#a78bfa' },
+  'default dark': { bg: '#1e1e24', fg: '#f2f2f6', accent: '#a78bfa' },
+  'antigravity light': { bg: '#f5f5f7', fg: '#1c1d22', accent: '#7c3aed' },
+  'default light': { bg: '#f5f5f7', fg: '#1c1d22', accent: '#7c3aed' },
+  dracula: { bg: '#282a36', fg: '#f8f8f2', accent: '#bd93f9' },
+  'tokyo night': { bg: '#1a1b26', fg: '#c0caf5', accent: '#7aa2f7' },
+  'one dark': { bg: '#282c34', fg: '#abb2bf', accent: '#61afef' },
+  'one dark pro': { bg: '#282c34', fg: '#abb2bf', accent: '#61afef' },
+  monokai: { bg: '#272822', fg: '#f8f8f2', accent: '#a6e22e' },
+  nord: { bg: '#2e3440', fg: '#eceff4', accent: '#88c0d0' },
+  'gruvbox dark': { bg: '#282828', fg: '#ebdbb2', accent: '#fe8019' },
+  'solarized dark': { bg: '#002b36', fg: '#eee8d5', accent: '#268bd2' },
+  'solarized light': { bg: '#fdf6e3', fg: '#073642', accent: '#268bd2' },
+  'github light': { bg: '#ffffff', fg: '#1f2328', accent: '#0969da' },
+};
+
+let themeCache = { cfgMtime: 0, appMtime: 0, value: null };
+
+export function normalizeHex(val) {
+  const s = String(val || '').trim();
+  return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s) ? s : '';
+}
+
+export function resolvePresetSeed(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return null;
+  if (THEME_PRESET_SEEDS[key]) return THEME_PRESET_SEEDS[key];
+  for (const [k, seed] of Object.entries(THEME_PRESET_SEEDS)) {
+    if (key.includes(k) || k.includes(key)) return seed;
+  }
+  return null;
+}
+
+export function readAntigravityTheme(configJsonPath, appStoragePath) {
+  try {
+    const cfgMtime = fs.existsSync(configJsonPath) ? fs.statSync(configJsonPath).mtimeMs : 0;
+    const appMtime = fs.existsSync(appStoragePath) ? fs.statSync(appStoragePath).mtimeMs : 0;
+    if (themeCache.value && themeCache.cfgMtime === cfgMtime && themeCache.appMtime === appMtime) {
+      return themeCache.value;
+    }
+
+    let dark = null;
+    let light = null;
+    let presetDark = '';
+    let presetLight = '';
+    let hubBg = '';
+
+    if (cfgMtime > 0) {
+      const cfg = JSON.parse(fs.readFileSync(configJsonPath, 'utf8'));
+      const us = cfg?.userSettings || {};
+      const d = us.customThemeSeedsDark;
+      if (d && typeof d === 'object') {
+        const bg = normalizeHex(d.background);
+        const fg = normalizeHex(d.foregroundOverride || d.foreground);
+        const accent = normalizeHex(d.primary || d.accent);
+        if (bg || fg || accent) dark = { bg, fg, accent };
+      }
+      const l = us.customThemeSeedsLight;
+      if (l && typeof l === 'object') {
+        const bg = normalizeHex(l.background);
+        const fg = normalizeHex(l.foregroundOverride || l.foreground);
+        const accent = normalizeHex(l.primary || l.accent);
+        if (bg || fg || accent) light = { bg, fg, accent };
+      }
+    }
+
+    if (appMtime > 0) {
+      const app = JSON.parse(fs.readFileSync(appStoragePath, 'utf8'));
+      presetDark = String(app?.['theme-preset-dark'] || '');
+      presetLight = String(app?.['theme-preset-light'] || '');
+      hubBg = normalizeHex(app?.hubSurfaceBackgroundColor || '');
+    }
+
+    if (!dark && presetDark) dark = resolvePresetSeed(presetDark);
+    if (!dark && hubBg) dark = { bg: hubBg, fg: '', accent: '' };
+    if (!light && presetLight) light = resolvePresetSeed(presetLight);
+
+    const value = { dark, light, presetDark, presetLight };
+    themeCache = { cfgMtime, appMtime, value };
+    return value;
+  } catch {
+    return { dark: null, light: null, presetDark: '', presetLight: '' };
+  }
+}

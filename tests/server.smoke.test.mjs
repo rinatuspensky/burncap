@@ -187,3 +187,21 @@ test('server: buildHandoffPrompt extracts requests, edited files, artifacts and 
   assert.match(res.prompt, /implementation_plan\.md/);
   assert.match(res.prompt, /Готово — кнопка копирует эстафету/);
 });
+
+test('server: /assets/* blocks path traversal and non-whitelisted extensions', async (t) => {
+  const srv = createHudServer({ port: 0, allowNoAuth: true });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  t.after(() => srv.close());
+
+  const { port } = srv.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  const r1 = await fetch(`${base}/assets/%2e%2e/server.mjs`);
+  assert.ok(r1.status === 403 || r1.status === 404, `expected 403/404 for encoded traversal, got ${r1.status}`);
+
+  const r2 = await fetch(`${base}/assets/../server.mjs`);
+  assert.ok(r2.status === 403 || r2.status === 404, `expected 403/404 for traversal, got ${r2.status}`);
+
+  const r3 = await fetch(`${base}/assets/secret.json`);
+  assert.ok(r3.status === 403 || r3.status === 404, `expected 403/404 for .json asset, got ${r3.status}`);
+});
