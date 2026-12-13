@@ -11,14 +11,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOOKS_DIR = path.resolve(__dirname, '..', '..', 'hooks');
 const CORE_DIR = path.resolve(__dirname, '..', '..', 'core');
-const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
-const ANNOTATIONS_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'annotations');
-const CONFIG_JSON_PATH = path.join(os.homedir(), '.gemini', 'config', 'config.json');
-const APP_STORAGE_PATH = path.join(
-  process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
-  'Antigravity',
-  'app_storage.json',
+const ADAPTERS_DIR = path.resolve(__dirname, '..', '..', 'adapters');
+
+const { getOsAdapter } = await import(
+  pathToFileURL(path.join(ADAPTERS_DIR, 'os', 'index.mjs')).href
 );
+const { resolveAgentAdapter } = await import(
+  pathToFileURL(path.join(ADAPTERS_DIR, 'agents', 'index.mjs')).href
+);
+
+const DEFAULT_OS = getOsAdapter();
+const BRAIN_DIR = path.join(DEFAULT_OS.getAntigravityHome(), 'brain');
+const ANNOTATIONS_DIR = path.join(DEFAULT_OS.getAntigravityHome(), 'annotations');
+const CONFIG_JSON_PATH = path.join(DEFAULT_OS.getGeminiConfigDir(), 'config.json');
+const APP_STORAGE_PATH = path.join(DEFAULT_OS.getConfigDir('Antigravity'), 'app_storage.json');
 const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 
 const { analyzeConversation, getBaseModelName } = await import(
@@ -32,6 +38,7 @@ const {
   loadPricing,
   getModelPricingInfo,
   evaluateSessionReset,
+  resolvePoolWindows,
   getLocalDateStr,
   getDict,
 } = await import(
@@ -251,22 +258,37 @@ function listRecentConversations(limit = 15) {
 }
 
 const todayConvCache = new Map(); // convId -> { mtimeMs, size, pricingKey, chatRow, steps7d }
-let todayResultCache = { at: 0, value: null };
+let todayResultCache = { at: 0, settingsKey: '', value: null };
 
-function getTodayData() {
+function getTodayData(settingsPath) {
   const nowMs = Date.now();
-  if (todayResultCache.value && nowMs - todayResultCache.at < 2500) {
+  const settingsKey = String(settingsPath || '');
+  if (todayResultCache.value && todayResultCache.settingsKey === settingsKey && nowMs - todayResultCache.at < 2500) {
     return todayResultCache.value;
   }
 
+  const settings = loadBurnCapSettings(settingsPath);
   const pricing = loadPricingSafe();
   const pricingKey = String(pricing?.syncedAt || 'default');
   const quotaLimits = {
-    window5h: Number(pricing?.quotaLimits?.window5h || 150),
-    window7d: Number(pricing?.quotaLimits?.window7d || 1000),
+    window5h: Number(settings?.quotaLimits?.window5h || pricing?.quotaLimits?.window5h || 150),
+    window7d: Number(settings?.quotaLimits?.window7d || pricing?.quotaLimits?.window7d || 1000),
   };
 
   if (!fs.existsSync(BRAIN_DIR)) {
+    const resolvedEmpty = resolvePoolWindows({
+      steps: [],
+      poolCalibration: settings.poolCalibration,
+      quotaLimits,
+      nowMs,
+    });
+    if (resolvedEmpty.calibrationChanged) {
+      try {
+        saveBurnCapSettings({ poolCalibration: resolvedEmpty.updatedCalibration }, settingsPath);
+      } catch {
+        // Non-critical
+      }
+    }
     return {
       date: getLocalDateStr(),
       count: 0,
@@ -277,9 +299,12 @@ function getTodayData() {
       totalSavings: 0,
       avgScore: 0,
       quotaLimits,
+      poolCalibration: resolvedEmpty.calibrationChanged ? resolvedEmpty.updatedCalibration : settings.poolCalibration,
       limits: {
         window5h: { totalQuota: 0, totalCost: 0, totalSteps: 0, totalTokens: 0, byModel: [] },
         window7d: { totalQuota: 0, totalCost: 0, totalSteps: 0, totalTokens: 0, byModel: [] },
+        pools: resolvedEmpty.pools,
+        computedAt: nowMs,
       },
     };
   }
@@ -291,6 +316,7 @@ function getTodayData() {
 
   const map5h = new Map();
   const map7d = new Map();
+  const allSteps7d = [];
 
   function addModelQuota(map, baseModel, step) {
     const prev = map.get(baseModel) || {
@@ -377,6 +403,7 @@ function getTodayData() {
       if (isWithin7d && cached.steps7d.length > 0) {
         for (const p of cached.steps7d) {
           if (p.effMs < cutoff7d) continue;
+          allSteps7d.push(p);
           addModelQuota(map7d, p.baseModel, p);
           if (p.effMs >= cutoff5h) {
             addModelQuota(map5h, p.baseModel, p);
@@ -504,6 +531,20 @@ function getTodayData() {
     sharePct: dayTrigSum > 0 ? Math.min(100, Math.round((t.totalCost / dayTrigSum) * 100)) : 0,
   }));
 
+  const resolved = resolvePoolWindows({
+    steps: allSteps7d,
+    poolCalibration: settings.poolCalibration,
+    quotaLimits,
+    nowMs,
+  });
+  if (resolved.calibrationChanged) {
+    try {
+      saveBurnCapSettings({ poolCalibration: resolved.updatedCalibration }, settingsPath);
+    } catch {
+      // Non-critical
+    }
+  }
+
   const result = {
     date: todayStr,
     count: chats.length,
@@ -519,12 +560,15 @@ function getTodayData() {
     triggerBreakdown,
     topChats: chats.slice(0, 8).map(({ triggers, subagentTriggers, ...rest }) => rest),
     quotaLimits,
+    poolCalibration: resolved.calibrationChanged ? resolved.updatedCalibration : settings.poolCalibration,
     limits: {
       window5h: finalizeWindow(map5h),
       window7d: finalizeWindow(map7d),
+      pools: resolved.pools,
+      computedAt: nowMs,
     },
   };
-  todayResultCache = { at: Date.now(), value: result };
+  todayResultCache = { at: Date.now(), settingsKey, value: result };
   return result;
 }
 
@@ -699,10 +743,158 @@ export function buildHandoffPrompt(convId, opts = {}) {
   };
 }
 
+function getTodayDataForCodex(codexAdapter, settingsPath) {
+  const nowMs = Date.now();
+  const pricing = loadPricingSafe();
+  const settings = loadBurnCapSettings(settingsPath);
+  const quotaLimits = pricing?.quotaLimits || { window5h: 150, window7d: 1000 };
+  const cutoff5h = nowMs - 5 * 3600 * 1000;
+  const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
+  const todayStr = getLocalDateStr();
+
+  const recent7d = codexAdapter.listRecentSessions({ sinceMs: cutoff7d, limit: 200 });
+  const chats = [];
+  const map5h = new Map();
+  const map7d = new Map();
+  const allSteps7d = [];
+  let latestCodexRateLimits = null;
+
+  function addModelQuota(map, baseModel, step) {
+    const prev = map.get(baseModel) || { model: baseModel, quotaUnits: 0, cost: 0, steps: 0, tokens: 0 };
+    prev.quotaUnits += Number(step.stepQuota || 0);
+    prev.cost += Number(step.stepCost || 0);
+    prev.steps += 1;
+    prev.tokens += Number(step.inp || 0) + Number(step.cache || 0) + Number(step.out || 0);
+    map.set(baseModel, prev);
+  }
+
+  for (const sess of recent7d) {
+    try {
+      const stats = codexAdapter.analyzeSession(sess.id, pricing, sess.filePath);
+      if (!stats || stats.plannerSteps === 0) continue;
+      if (!latestCodexRateLimits && stats.codexRateLimits) {
+        latestCodexRateLimits = stats.codexRateLimits;
+      }
+      const isToday = getLocalDateStr(new Date(sess.mtimeMs)) === todayStr;
+      if (isToday) {
+        chats.push({
+          id: sess.id,
+          shortId: sess.id.slice(0, 8),
+          title: codexAdapter.getSessionTitle(sess.id, sess.filePath),
+          steps: stats.plannerSteps,
+          maxWindow: stats.maxWindow,
+          editedFiles: stats.editedFilesCount,
+          score: stats.score,
+          grade: stats.grade,
+          cost: stats.ownCost,
+          savings: stats.totalSavingsUsd || 0,
+          routingSavings: 0,
+          compactSavings: 0,
+          compactCount: stats.compactCount || 0,
+          hookBlocks: 0,
+          tokens: stats.totalInp + stats.totalCache + stats.totalOut,
+          triggers: [],
+          subagentTriggers: [],
+        });
+      }
+      for (const p of stats.timeline || []) {
+        const stepMs = p.ts ? Date.parse(p.ts) : NaN;
+        const effMs = Number.isFinite(stepMs) ? stepMs : sess.mtimeMs;
+        if (effMs < cutoff7d) continue;
+        const row = {
+          effMs,
+          baseModel: p.baseModel || p.model || 'gpt-5.3-codex',
+          stepQuota: p.stepQuota || 0,
+          stepCost: p.stepCost || 0,
+          inp: p.inp || 0,
+          cache: p.cache || 0,
+          out: p.out || 0,
+        };
+        allSteps7d.push(row);
+        addModelQuota(map7d, row.baseModel, row);
+        if (effMs >= cutoff5h) addModelQuota(map5h, row.baseModel, row);
+      }
+    } catch {
+      // skip corrupted rollout
+    }
+  }
+
+  function finalizeWindow(map) {
+    const byModel = [...map.values()].sort((a, b) => b.quotaUnits - a.quotaUnits);
+    return {
+      totalQuota: byModel.reduce((s, m) => s + m.quotaUnits, 0),
+      totalCost: byModel.reduce((s, m) => s + m.cost, 0),
+      totalSteps: byModel.reduce((s, m) => s + m.steps, 0),
+      totalTokens: byModel.reduce((s, m) => s + m.tokens, 0),
+      byModel,
+    };
+  }
+
+  const resolvedPools = resolvePoolWindows({
+    steps: allSteps7d,
+    poolCalibration: settings.poolCalibration || {},
+    quotaLimits,
+    nowMs,
+  });
+
+  // Override Codex pool with exact native rate_limits from Codex rollout logs when available
+  if (latestCodexRateLimits?.window5h) {
+    resolvedPools.pools.claude['5h'] = {
+      ...(resolvedPools.pools.claude['5h'] || {}),
+      usedPct: latestCodexRateLimits.window5h.usedPct,
+      resetAt: latestCodexRateLimits.window5h.resetsAt || resolvedPools.pools.claude['5h']?.resetAt || 0,
+      calibrated: true,
+    };
+  }
+  if (latestCodexRateLimits?.window7d) {
+    resolvedPools.pools.claude['7d'] = {
+      ...(resolvedPools.pools.claude['7d'] || {}),
+      usedPct: latestCodexRateLimits.window7d.usedPct,
+      resetAt: latestCodexRateLimits.window7d.resetsAt || resolvedPools.pools.claude['7d']?.resetAt || 0,
+      calibrated: true,
+    };
+  }
+
+  chats.sort((a, b) => b.cost - a.cost);
+  const totalCost = chats.reduce((s, c) => s + c.cost, 0);
+  const totalSteps = chats.reduce((s, c) => s + c.steps, 0);
+  const totalTokens = chats.reduce((s, c) => s + c.tokens, 0);
+  const totalSavings = chats.reduce((s, c) => s + (c.savings || 0), 0);
+  const avgScore = chats.length > 0 ? Math.round(chats.reduce((s, c) => s + c.score, 0) / chats.length) : 0;
+
+  return {
+    agent: 'codex',
+    date: todayStr,
+    count: chats.length,
+    topChats: chats.slice(0, 10),
+    totalCost,
+    totalSteps,
+    totalTokens,
+    totalSavings,
+    avgScore,
+    quotaLimits,
+    poolCalibration: settings.poolCalibration || {},
+    codexRateLimits: latestCodexRateLimits,
+    limits: {
+      window5h: finalizeWindow(map5h),
+      window7d: finalizeWindow(map7d),
+      pools: resolvedPools.pools,
+      computedAt: nowMs,
+    },
+  };
+}
+
 export function createHudServer(options = {}) {
   const port = Number(options.port ?? PORT);
   const settingsPath = options.settingsPath || undefined;
   const allowNoAuth = options.allowNoAuth === true;
+  const osAdapter = options.osAdapter || DEFAULT_OS;
+  const requestedAgent = options.agent || process.env.BURNCAP_AGENT || 'antigravity';
+  const activeAgent = resolveAgentAdapter(requestedAgent, {
+    osAdapter,
+    fallbackAgent: 'antigravity',
+    codexHome: options.codexHome,
+  });
   const envToken =
     process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN ||
     process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN ||
@@ -771,7 +963,7 @@ export function createHudServer(options = {}) {
     }
 
     if (pathname === '/healthz') {
-      sendJson(res, { ok: true, port });
+      sendJson(res, { ok: true, port, agent: activeAgent.id, os: osAdapter.id });
       return;
     }
 
@@ -781,18 +973,59 @@ export function createHudServer(options = {}) {
     }
 
     if (pathname === '/api/chat') {
-      const recent = listRecentConversations(15);
       const requestedId = (urlObj.searchParams.get('convId') || '').trim();
       const isAuto = !requestedId || requestedId === 'auto';
       if (!isAuto && !isValidConvId(requestedId)) {
         sendJson(res, { error: 'invalid_conv_id' }, 400);
         return;
       }
-      const targetId = isAuto ? (recent[0]?.id || '') : requestedId;
 
       const settings = loadBurnCapSettings(settingsPath);
       const dict = getDict(settings.lang);
       const pricing = loadPricingSafe();
+
+      if (activeAgent.id === 'codex') {
+        const recentRaw = activeAgent.listRecentSessions({ limit: 15 });
+        const recent = recentRaw.map((r) => ({
+          id: r.id,
+          title: activeAgent.getSessionTitle(r.id, r.filePath),
+          mtimeMs: r.mtimeMs,
+          size: r.size,
+        }));
+        const targetId = isAuto ? (recent[0]?.id || '') : requestedId;
+        const stats = targetId ? activeAgent.analyzeSession(targetId, pricing) : null;
+        const meta = recent.find((r) => r.id === targetId);
+        const activeModelId = stats?.timeline?.length ? String(stats.timeline[stats.timeline.length - 1].model || '') : '';
+        const tierInfo = getModelPricingInfo(activeModelId, { flatRateThreshold: 150_000 });
+        const modelThreshold = tierInfo.tieredMultiplier > 1 ? tierInfo.tieredThreshold : 150_000;
+        const modelTieredMult = tierInfo.tieredMultiplier;
+        const sessionReset = stats
+          ? evaluateSessionReset({
+              totalProcessed: stats.totalProcessed ?? (stats.totalInp + stats.totalCache + stats.totalOut),
+              compactCount: stats.compactCount || 0,
+              settings,
+            })
+          : null;
+
+        sendJson(res, {
+          agent: 'codex',
+          mode: isAuto ? 'auto' : 'manual',
+          activeId: targetId,
+          activeTitle: meta?.title || (targetId ? targetId.slice(0, 8) : dict.noActiveChats),
+          recent,
+          stats,
+          sessionReset,
+          modelThreshold,
+          modelTieredMult,
+          theme: readAntigravityTheme(),
+          updatedAt: new Date().toISOString(),
+        });
+        return;
+      }
+
+      const recent = listRecentConversations(15);
+      const targetId = isAuto ? (recent[0]?.id || '') : requestedId;
+
       const stats = targetId ? analyzeConversation(targetId, '', pricing) : null;
       const meta = recent.find((r) => r.id === targetId);
       const activeModelId = stats?.timeline?.length ? String(stats.timeline[stats.timeline.length - 1].model || '') : '';
@@ -808,6 +1041,7 @@ export function createHudServer(options = {}) {
         : null;
 
       sendJson(res, {
+        agent: 'antigravity',
         mode: isAuto ? 'auto' : 'manual',
         activeId: targetId,
         activeTitle: meta?.title || (targetId ? targetId.slice(0, 8) : dict.noActiveChats),
@@ -823,19 +1057,40 @@ export function createHudServer(options = {}) {
     }
 
     if (pathname === '/api/handoff') {
-      const recent = listRecentConversations(15);
       const requestedId = (urlObj.searchParams.get('convId') || '').trim();
       const isAuto = !requestedId || requestedId === 'auto';
       if (!isAuto && !isValidConvId(requestedId)) {
         sendJson(res, { error: 'invalid_conv_id' }, 400);
         return;
       }
+      const settings = loadBurnCapSettings(settingsPath);
+
+      if (activeAgent.id === 'codex') {
+        const recentRaw = activeAgent.listRecentSessions({ limit: 15 });
+        const targetId = isAuto ? (recentRaw[0]?.id || '') : requestedId;
+        if (!targetId) {
+          sendJson(res, { error: 'no_active_conversation' }, 404);
+          return;
+        }
+        const meta = recentRaw.find((r) => r.id === targetId);
+        const handoff = activeAgent.buildHandoff(targetId, {
+          explicitPath: meta?.filePath || '',
+          lang: settings.lang,
+        });
+        if (!handoff) {
+          sendJson(res, { error: 'no_active_conversation' }, 404);
+          return;
+        }
+        sendJson(res, handoff);
+        return;
+      }
+
+      const recent = listRecentConversations(15);
       const targetId = isAuto ? (recent[0]?.id || '') : requestedId;
       if (!targetId) {
         sendJson(res, { error: 'no_active_conversation' }, 404);
         return;
       }
-      const settings = loadBurnCapSettings(settingsPath);
       const meta = recent.find((r) => r.id === targetId);
       const handoff = buildHandoffPrompt(targetId, {
         title: meta?.title || '',
@@ -846,7 +1101,11 @@ export function createHudServer(options = {}) {
     }
 
     if (pathname === '/api/today') {
-      sendJson(res, { ...getTodayData(), theme: readAntigravityTheme() });
+      const todayPayload =
+        activeAgent.id === 'codex'
+          ? getTodayDataForCodex(activeAgent, settingsPath)
+          : { agent: 'antigravity', ...getTodayData(settingsPath) };
+      sendJson(res, { ...todayPayload, theme: readAntigravityTheme() });
       return;
     }
 
@@ -888,6 +1147,7 @@ export function createHudServer(options = {}) {
           try {
             const parsed = body ? JSON.parse(body) : {};
             const saved = saveBurnCapSettings(parsed, settingsPath);
+            todayResultCache = { at: 0, settingsKey: '', value: null };
             sendJson(res, { ok: true, settings: saved });
           } catch {
             sendJson(res, { error: 'invalid_json' }, 400);

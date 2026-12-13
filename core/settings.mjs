@@ -53,10 +53,12 @@ function normalizePoolWindow(w) {
   const usedPct = Number(w.usedPct);
   const base = Number(w.base);
   const resetAt = Number(w.resetAt);
+  const calibratedAt = Number(w.calibratedAt);
   return {
     usedPct: Number.isFinite(usedPct) ? Math.max(0, Math.min(100, usedPct)) : 0,
     base: Number.isFinite(base) ? Math.max(0, base) : 0,
     resetAt: Number.isFinite(resetAt) && resetAt > 0 ? Math.round(resetAt) : 0,
+    calibratedAt: Number.isFinite(calibratedAt) && calibratedAt > 0 ? Math.round(calibratedAt) : 0,
   };
 }
 

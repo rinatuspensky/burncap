@@ -132,6 +132,29 @@ test('server: security, CORS, convId validation, and settings persistence', asyn
   assert.equal(s2.ok, true);
   assert.equal(s2.settings.uiMode, 'detailed');
   assert.equal(s2.settings.lang, 'en');
+
+  // Expired 7d poolCalibration auto-rolls forward on /api/today and persists to settingsPath
+  const expired7d = Date.now() - 3600 * 1000;
+  const calRes = await fetch(`${base}/api/settings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      poolCalibration: {
+        gemini: {
+          '7d': { usedPct: 75, base: 500, resetAt: expired7d, calibratedAt: expired7d - 2 * 3600 * 1000 },
+        },
+      },
+    }),
+  });
+  assert.equal((await calRes.json()).ok, true);
+
+  const today = await (await fetch(`${base}/api/today`)).json();
+  assert.ok(today.limits?.pools?.gemini?.['7d'], '/api/today must return resolved pools');
+  assert.equal(today.limits.pools.gemini['7d'].resetAt, expired7d + 7 * 24 * 3600 * 1000);
+  assert.equal(today.poolCalibration.gemini['7d'].resetAt, expired7d + 7 * 24 * 3600 * 1000);
+
+  const s3 = await (await fetch(`${base}/api/settings`)).json();
+  assert.equal(s3.settings.poolCalibration.gemini['7d'].resetAt, expired7d + 7 * 24 * 3600 * 1000);
 });
 
 test('server: buildHandoffPrompt extracts requests, edited files, artifacts and last reply', (t) => {

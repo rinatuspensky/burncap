@@ -1,0 +1,47 @@
+{
+  "name": "burncap",
+  "version": "0.2.0",
+  "description": "Local-first AI chat cost, token efficiency, runtime watchdog & live HUD for OpenAI Codex and Antigravity (Windows, macOS, Linux). Zero dependencies.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rinatuspensky/burncap.git"
+  },
+  "homepage": "https://github.com/rinatuspensky/burncap#readme",
+  "bugs": {
+    "url": "https://github.com/rinatuspensky/burncap/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "burncap": "./bin/burncap.mjs",
+    "burncap-hud": "./bin/burncap.mjs"
+  },
+  "files": [
+    "bin/",
+    "core/",
+    "adapters/",
+    "hooks/calc-chat-cost.mjs",
+    "sidecars/hud/server.mjs",
+    "sidecars/hud/ui.html",
+    "README.md",
+    "INVARIANTS.md"
+  ],
+  "scripts": {
+    "test": "node --test --test-concurrency=4 tests/adapters-codex.test.mjs tests/calc-chat-cost.test.mjs tests/server.smoke.test.mjs tests/quota-windows.test.mjs",
+    "doctor": "node bin/burncap.mjs doctor",
+    "hud:codex": "node bin/burncap.mjs hud --agent codex --open"
+  },
+  "keywords": [
+    "codex",
+    "openai",
+    "antigravity",
+    "tokens",
+    "cost",
+    "hud",
+    "burncap",
+    "cli"
+  ]
+}

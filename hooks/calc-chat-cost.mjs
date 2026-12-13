@@ -721,6 +721,9 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
         substantialReplies += 1;
       }
 
+      subagentCallsPending = 0;
+      pendingSubagentCalls.length = 0;
+
       if (Array.isArray(obj.tool_calls)) {
         for (const tc of obj.tool_calls) {
           pendingToolKinds.push(classifyToolCall(tc));
@@ -790,30 +793,33 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
               pendingCmdKinds.push('other');
             }
           } else if (name === 'invoke_subagent' || name === 'swarm' || name === 'run_workflow') {
-            subagentCallsPending += 1;
+            const unquote = (v) => String(v || '').replace(/^"+|"+$/g, '').trim();
             const callerModel = spec.label;
             if (name === 'invoke_subagent') {
-              const typeName = String(args.TypeName || '');
+              subagentCallsPending += 1;
+              const typeName = unquote(args.TypeName);
               const trigger = resolveSubagentTrigger(name, typeName, currentTurnTriggers);
               pendingSubagentCalls.push({
-                role: String(args.Role || args.TypeName || 'subagent'),
-                requestedModel: String(args.Model || 'inherit'),
+                role: unquote(args.Role) || typeName || 'subagent',
+                requestedModel: unquote(args.Model) || 'inherit',
                 typeName,
                 task: summarizeSubagentTask(args.Prompt || ''),
                 callerModel,
                 trigger,
               });
-            } else if (name === 'swarm' && args.action === 'add') {
+            } else if (name === 'swarm' && unquote(args.action) === 'add') {
+              subagentCallsPending += 1;
               const trigger = resolveSubagentTrigger(name, 'swarm', currentTurnTriggers);
               pendingSubagentCalls.push({
-                role: String(args.name || 'swarm-worker'),
-                requestedModel: String(args.model || 'inherit'),
+                role: unquote(args.name) || 'swarm-worker',
+                requestedModel: unquote(args.model) || 'inherit',
                 typeName: 'swarm',
                 task: summarizeSubagentTask(args.brief || ''),
                 callerModel,
                 trigger,
               });
             } else if (name === 'run_workflow') {
+              subagentCallsPending += 1;
               const trigger = resolveSubagentTrigger(name, 'run_workflow', currentTurnTriggers);
               pendingSubagentCalls.push({
                 role: 'workflow',
@@ -847,16 +853,24 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       const weight = Math.max(80, content.length + errText.length);
       pendingWeights[kind] = (pendingWeights[kind] || 0) + weight;
 
-      if (subagentCallsPending > 0) {
+      if (subagentCallsPending > 0 || content.includes('Created the following subagent:')) {
         const matches = content.match(UUID_RE) || [];
-        const meta = pendingSubagentCalls.length > 0 ? pendingSubagentCalls.shift() : null;
+        const validIds = [];
         for (const m of matches) {
           if (m !== convId && fs.existsSync(path.join(BRAIN_DIR, m))) {
+            validIds.push(m);
+          }
+        }
+        if (validIds.length > 0) {
+          const meta = pendingSubagentCalls.length > 0 ? pendingSubagentCalls.shift() : null;
+          for (const m of validIds) {
             subagentIds.add(m);
             if (meta && !subagentMeta.has(m)) subagentMeta.set(m, meta);
           }
+          if (subagentCallsPending > 0) {
+            subagentCallsPending = Math.max(0, subagentCallsPending - 1);
+          }
         }
-        subagentCallsPending = Math.max(0, subagentCallsPending - 1);
       }
 
       const isError = obj.status === 'ERROR' || obj.type === 'ERROR_MESSAGE';
