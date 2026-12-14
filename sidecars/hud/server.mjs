@@ -31,6 +31,10 @@ const {
   getModelPricingInfo,
   evaluateSessionReset,
   getDict,
+  AI_IGNORE_PLATFORMS,
+  scanProjectHeavyFiles,
+  applyAiIgnore,
+  detectProjectRootFromTranscript,
 } = await import(pathToFileURL(path.join(CORE_DIR, 'index.mjs')).href);
 
 const DEFAULT_OS = getOsAdapter();
@@ -53,7 +57,16 @@ function isAllowedOrigin(origin) {
   if (!origin || origin === 'null') return true;
   try {
     const parsed = new URL(origin);
-    if (parsed.protocol === 'vscode-webview:' || parsed.protocol === 'antigravity:' || parsed.protocol === 'file:') return true;
+    if (
+      parsed.protocol === 'vscode-webview:' ||
+      parsed.protocol === 'vscode-file:' ||
+      parsed.protocol === 'antigravity:' ||
+      parsed.protocol === 'sidecar:' ||
+      parsed.protocol === 'agy:' ||
+      parsed.protocol === 'file:'
+    ) {
+      return true;
+    }
     const isLocal = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]';
     return isLocal && (parsed.protocol === 'http:' || parsed.protocol === 'https:');
   } catch {
@@ -272,6 +285,67 @@ export function createHudServer(options = {}) {
         return;
       }
       sendJson(res, { error: 'method_not_allowed' }, 405);
+      return;
+    }
+
+    if (pathname === '/api/ai-ignore/scan') {
+      if (req.method !== 'GET') { sendJson(res, { error: 'method_not_allowed' }, 405); return; }
+      let targetRoot = (urlObj.searchParams.get('path') || '').trim();
+      const minSizeKb = Number(urlObj.searchParams.get('minSizeKb')) || 50;
+      if (!targetRoot) {
+        const reqConvId = (urlObj.searchParams.get('convId') || '').trim();
+        const recent = listRecentConversations(BRAIN_DIR, ANNOTATIONS_DIR, 5);
+        const cid = reqConvId && reqConvId !== 'auto' && isValidConvId(reqConvId) ? reqConvId : (recent[0]?.id || '');
+        if (cid) {
+          const tf = path.join(BRAIN_DIR, cid, '.system_generated', 'logs', 'transcript.jsonl');
+          targetRoot = detectProjectRootFromTranscript(tf);
+        }
+        if (!targetRoot) {
+          targetRoot = String(options.defaultProjectRoot || process.env.BURNCAP_PROJECT_ROOT || '').trim();
+        }
+      }
+      if (!targetRoot) {
+        sendJson(res, {
+          ok: true,
+          needsPath: true,
+          projectRoot: '',
+          minSizeKb,
+          files: [],
+          platforms: AI_IGNORE_PLATFORMS.map((p) => ({
+            id: p.id, label: p.label, relPath: p.relPath, format: p.format,
+            exists: false, detected: false, defaultSelected: Boolean(p.defaultSelected), existingCount: 0,
+          })),
+        });
+        return;
+      }
+      const result = scanProjectHeavyFiles(targetRoot, { minSizeKb });
+      sendJson(res, result, result.ok ? 200 : 400);
+      return;
+    }
+
+    if (pathname === '/api/ai-ignore/apply') {
+      if (req.method !== 'POST') { sendJson(res, { error: 'method_not_allowed' }, 405); return; }
+      let body = '';
+      let tooLarge = false;
+      req.on('data', (chunk) => {
+        body += chunk;
+        if (body.length > 32768) { tooLarge = true; req.destroy(); }
+      });
+      req.on('end', () => {
+        if (tooLarge) { sendJson(res, { error: 'payload_too_large' }, 413); return; }
+        try {
+          const parsed = body ? JSON.parse(body) : {};
+          const result = applyAiIgnore({
+            projectRoot: parsed.projectRoot,
+            patterns: parsed.patterns,
+            platformIds: parsed.platformIds,
+            createBackup: parsed.createBackup !== false,
+          });
+          sendJson(res, result, result.ok ? 200 : 400);
+        } catch {
+          sendJson(res, { ok: false, error: 'invalid_json' }, 400);
+        }
+      });
       return;
     }
 

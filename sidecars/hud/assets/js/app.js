@@ -5,6 +5,7 @@ import { showBgHoverTip, hideBgHoverTip } from './chart-helpers.js';
 import { copyCompactCommand } from './chat-widgets.js';
 import { renderChat } from './render-chat.js';
 import { renderToday } from './render-today.js';
+import { initAiIgnorePanel, loadAiIgnoreScan, renderAiIgnoreScan } from './ai-ignore-panel.js';
 
 export function fillSettingsForm(s) {
   if (!s) return;
@@ -182,7 +183,7 @@ ui.onSwitchTab = switchTab;
 document.getElementById('compact-alert').addEventListener('click', copyCompactCommand);
 document.getElementById('tab-chat').addEventListener('click', () => { switchTab('chat'); refresh(); });
 document.getElementById('tab-today').addEventListener('click', () => { switchTab('today'); refresh(); });
-document.getElementById('tab-settings').addEventListener('click', () => { switchTab('settings'); loadSettings(); });
+document.getElementById('tab-settings').addEventListener('click', () => { switchTab('settings'); loadSettings(); loadAiIgnoreScan(); });
 
 const uiModeSelectEl = document.getElementById('cfg-ui-mode');
 if (uiModeSelectEl) {
@@ -205,6 +206,7 @@ if (langSelectEl) {
     persistServerPrefs({ lang: ui.currentLang });
     applyStaticI18n();
     applyHostTheme(ui.lastHostTheme);
+    renderAiIgnoreScan();
     if (ui.lastChatData) renderChat(ui.lastChatData);
     if (ui.lastTodayData) renderToday(ui.lastTodayData);
   });
@@ -231,6 +233,7 @@ document.getElementById('cfg-reset').addEventListener('click', () => saveSetting
   newChatThresholdM: ui.settingsDefaults.newChatThresholdM,
 }));
 document.getElementById('btn-sync-pricing').addEventListener('click', syncPricingNow);
+initAiIgnorePanel();
 document.getElementById('conv-select').addEventListener('change', (e) => {
   ui.selectedConv = e.target.value;
   refresh();

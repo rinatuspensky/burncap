@@ -80,7 +80,11 @@ test('core/pricing: resolves x2 tier threshold by key or label, falls back to 15
 test('ui.html: references external styles/app module and all JS modules pass syntax check', async () => {
   const html = fs.readFileSync(UI_HTML_PATH, 'utf8');
   assert.match(html, /<link rel="stylesheet" href="\/assets\/styles\/base\.css"/);
-  assert.match(html, /<script type="module" src="\/assets\/js\/app\.js"><\/script>/);
+  assert.match(html, /<script src="\/assets\/app\.bundle\.js" defer><\/script>/);
+  const { buildHudJsBundle } = await import('../sidecars/hud/assets-handler.mjs');
+  const vm = await import('node:vm');
+  const bundle = buildHudJsBundle(path.resolve(path.dirname(UI_HTML_PATH), 'assets'));
+  new vm.Script(bundle, { filename: 'app.bundle.js' });
   const jsDir = path.resolve(path.dirname(UI_HTML_PATH), 'assets', 'js');
   const { execFileSync } = await import('node:child_process');
   for (const file of fs.readdirSync(jsDir).filter((f) => f.endsWith('.js'))) {

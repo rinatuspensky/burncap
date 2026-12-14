@@ -25,6 +25,21 @@ export {
   DICT,
   getDict,
 } from './i18n.mjs';
+export {
+  AI_IGNORE_PLATFORMS,
+  MANAGED_START,
+  MANAGED_END,
+  validateProjectRoot,
+  sanitizeIgnorePattern,
+  classifyHeavyFile,
+  readPlatformIgnoredPatterns,
+  scanProjectHeavyFiles,
+  mergeIgnoreFileContent,
+  mergeClaudeSettingsContent,
+  applyAiIgnore,
+  findNearestGitRoot,
+  detectProjectRootFromTranscript,
+} from './ai-ignore.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const PRICING_FILE = path.join(__dirname, 'model-pricing.json');

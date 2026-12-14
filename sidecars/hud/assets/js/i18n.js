@@ -92,4 +92,9 @@ export function applyStaticI18n() {
   setText('cfg-pricing-desc', 'pricingDesc');
   setText('cfg-pricing-last-lbl', 'pricingLastLbl');
   setText('btn-sync-pricing', 'btnSyncPricing');
+  setText('cfg-ai-ignore-title', 'aiIgnTitle');
+  setText('cfg-ai-ignore-desc', 'aiIgnDesc');
+  setText('btn-ai-ignore-scan', 'aiIgnScanBtn');
+  const aiRoot = document.getElementById('ai-ignore-root');
+  if (aiRoot) aiRoot.placeholder = tr('aiIgnRootPlaceholder');
 }

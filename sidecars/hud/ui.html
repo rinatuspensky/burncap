@@ -134,6 +134,22 @@
       </div>
     </div>
 
+    <div class="card" style="margin-top:10px" id="ai-ignore-card">
+      <div class="card-title" id="cfg-ai-ignore-title" style="margin-bottom:6px">🙈 Скрыть тяжёлые файлы от ИИ</div>
+      <div class="cfg-hint" id="cfg-ai-ignore-desc" style="margin-bottom:8px">Находит жирные файлы проекта (lock-файлы, дампы, SVG, бандлы) и прописывает их в игнор сразу для выбранных ИИ-платформ. Git не трогает.</div>
+      <div class="ai-ign-bar">
+        <input type="text" class="ai-ign-input" id="ai-ignore-root" placeholder="Путь к папке проекта (определяется сам)" />
+        <button type="button" class="cfg-btn" id="btn-ai-ignore-scan">🔍 Сканировать</button>
+      </div>
+      <div class="ai-ign-platforms" id="ai-ignore-platforms"></div>
+      <div class="cfg-hint" id="ai-ignore-summary" style="margin:6px 0"></div>
+      <div class="ai-ign-files" id="ai-ignore-files"></div>
+      <div class="cfg-actions" style="margin-top:8px">
+        <button type="button" class="cfg-btn primary" id="btn-ai-ignore-apply" disabled>🛡 Скрыть от ИИ</button>
+        <span class="cfg-status" id="ai-ignore-status"></span>
+      </div>
+    </div>
+
     <div class="card" style="margin-top:10px">
       <div class="card-title" id="cfg-pricing-title" style="margin-bottom:6px">💰 Тарифы моделей и пороги x2</div>
       <div class="cfg-hint" id="cfg-pricing-desc" style="margin-bottom:10px">Обновляет цены и пороги x2 из OpenRouter и LiteLLM. Действует сразу.</div>
@@ -148,6 +164,6 @@
     </div>
   </div>
 
-  <script type="module" src="/assets/js/app.js"></script>
+  <script src="/assets/app.bundle.js" defer></script>
 </body>
 </html>
