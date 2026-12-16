@@ -29,6 +29,35 @@ export const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brai
 
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
+function parseEditArrayArg(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('[')) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function countLinesInTruncatedEditsJson(raw) {
+  if (typeof raw !== 'string' || !raw.trim().startsWith('[')) return { added: 0, deleted: 0 };
+  let added = 0;
+  let deleted = 0;
+  const fieldRe = /"(Replacement|ReplacementContent|Target|TargetContent)"\s*:\s*"((?:\\.|[^"\\])*)/g;
+  let m;
+  while ((m = fieldRe.exec(raw)) !== null) {
+    const key = m[1];
+    const body = m[2] || '';
+    const lines = body ? (body.match(/\\r?\\n/g) || []).length + 1 : 0;
+    if (key === 'Replacement' || key === 'ReplacementContent') added += lines;
+    else deleted += lines;
+  }
+  return { added, deleted };
+}
+
 export function resolveTranscript(convId, explicitPath = '') {
   if (explicitPath && fs.existsSync(explicitPath)) return explicitPath;
   if (!convId || convId === 'unknown') return '';
@@ -268,18 +297,32 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
               let deleted = 0;
               if (name === 'write_file' || name === 'write_to_file') {
                 added = countTextLines(args.CodeContent || args.Content || args.content);
-              } else if (name === 'multi_replace_file_content' && Array.isArray(args.ReplacementChunks)) {
-                for (const ch of args.ReplacementChunks) {
-                  added += countTextLines(ch?.ReplacementContent);
-                  deleted += countTextLines(ch?.TargetContent);
+              } else if (name === 'multi_replace_file_content') {
+                const chunks = parseEditArrayArg(args.ReplacementChunks);
+                if (chunks) {
+                  for (const ch of chunks) {
+                    added += countTextLines(ch?.ReplacementContent);
+                    deleted += countTextLines(ch?.TargetContent);
+                  }
+                } else {
+                  const est = countLinesInTruncatedEditsJson(args.ReplacementChunks);
+                  added += est.added;
+                  deleted += est.deleted;
                 }
               } else if (name === 'replace_file_content') {
                 added = countTextLines(args.ReplacementContent);
                 deleted = countTextLines(args.TargetContent);
-              } else if (Array.isArray(args.Edits)) {
-                for (const ed of args.Edits) {
-                  added += countTextLines(ed?.Replacement);
-                  deleted += countTextLines(ed?.Target);
+              } else if (args.Edits !== undefined) {
+                const edits = parseEditArrayArg(args.Edits);
+                if (edits) {
+                  for (const ed of edits) {
+                    added += countTextLines(ed?.Replacement);
+                    deleted += countTextLines(ed?.Target);
+                  }
+                } else {
+                  const est = countLinesInTruncatedEditsJson(args.Edits);
+                  added += est.added;
+                  deleted += est.deleted;
                 }
               } else {
                 added = countTextLines(args.Replacement);

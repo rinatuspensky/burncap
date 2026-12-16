@@ -226,6 +226,10 @@ export function renderChat(data) {
     : `<span class="cost-val">~${fmtUsd(s.grandCost)}</span>
        <span class="cost-sub" title="${esc(tr('apiEquivTip'))}">${esc(tr('apiEquiv'))}</span> ${unitPillHtml}`;
 
+  const freshInpTotal = tlRaw.reduce((sum, pt) => sum + Number(pt.inp || 0), 0);
+  const rebuildInpTotal = tlRaw.reduce((sum, pt) => sum + Number(pt.inpCacheRebuild || 0), 0);
+  const cacheRebuildPct = freshInpTotal > 0 ? Math.round((rebuildInpTotal / freshInpTotal) * 100) : 0;
+
   root.className = '';
   root.innerHTML = `
     <div class="hero">
@@ -270,7 +274,7 @@ export function renderChat(data) {
       ${buildOutcomeStripHtml(s.outcome, fmtVal)}
     </div>
     ${ui.lastTodayData ? buildLimitsCard(ui.lastTodayData) : ''}
-    ${chartCardHtml}${isDetailed ? buildOutcomeDetailCardHtml(s.outcome, fmtVal, 'chat_outcome') : ''}${detailedTablesHtml}${isDetailed ? kpdCardHtml : ''}
+    ${chartCardHtml}${isDetailed ? buildOutcomeDetailCardHtml(s.outcome, fmtVal, 'chat_outcome', { cacheRebuildPct, modelSwitches: s.modelSwitches }) : ''}${detailedTablesHtml}${isDetailed ? kpdCardHtml : ''}
   `;
 
   root.querySelectorAll('[data-view]').forEach((btn) => {

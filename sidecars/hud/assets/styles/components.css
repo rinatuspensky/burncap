@@ -634,3 +634,15 @@ tr:last-child td { border-bottom: none; }
   color: var(--muted);
   margin-top: 2px;
 }
+.outcome-waste-tag {
+  white-space: nowrap;
+}
+.outcome-advice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.outcome-advice-list .tip {
+  margin-top: 0;
+}

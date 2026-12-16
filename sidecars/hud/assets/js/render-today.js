@@ -243,7 +243,7 @@ export function renderToday(d) {
       </div>
       ${buildOutcomeStripHtml(d.outcome, fmtDayVal)}
     </div>
-    ${isDetailed ? buildOutcomeDetailCardHtml(d.outcome, fmtDayVal, 'today_outcome') : ''}
+    ${isDetailed ? buildOutcomeDetailCardHtml(d.outcome, fmtDayVal, 'today_outcome', { isPeriod: true }) : ''}
     ${breakdownCard}
     ${isDetailed ? buildTriggerCard(d.triggerBreakdown, 'today_triggers', 'triggersDayTitle') : ''}
   `;

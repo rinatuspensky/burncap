@@ -178,7 +178,7 @@ export function finalizeOutcome(tracker, { totalCost = 0, userTurns = 0, substan
   const errorUsd = roundUsd(s.errorUsd || 0);
   const reworkFixUsd = roundUsd(s.reworkFixUsd || 0);
   const tier2xOverpayUsd = roundUsd(s.tier2xOverpayUsd || 0);
-  const zeroDiffUsd = (mode === 'chat' && cmds >= 3 && editedFilesCount === 0 && replies <= 1)
+  const zeroDiffUsd = (mode === 'chat' && cmds >= 3 && editedFilesCount === 0 && replies === 0)
     ? roundUsd(Math.max(0, cost - errorUsd - reworkFixUsd - tier2xOverpayUsd))
     : 0;
   const totalUsd = Math.min(cost, roundUsd(errorUsd + reworkFixUsd + tier2xOverpayUsd + zeroDiffUsd));

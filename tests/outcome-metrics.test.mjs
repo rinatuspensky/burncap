@@ -393,3 +393,42 @@ test('antigravity analyzer: tracks replace_file_content, multi_replace_file_cont
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('antigravity analyzer regression: decodes JSON-stringified Content and Edits args', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-ag-jsonargs-'));
+  const tf = path.join(tmpDir, 'transcript.jsonl');
+  const lines = [
+    JSON.stringify({ type: 'USER_INPUT', content: 'edit files' }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      step_index: 1,
+      model: 'claude-sonnet-4-6',
+      input_tokens: 1000,
+      cache_read_tokens: 0,
+      output_tokens: 300,
+      tool_calls: [
+        {
+          name: 'write_file',
+          args: { Path: 'src/new.mjs', Content: JSON.stringify('a\nb\nc\nd') },
+        },
+        {
+          name: 'edit_file',
+          args: {
+            Path: 'src/mod.mjs',
+            Edits: JSON.stringify([{ Target: 'old1\nold2', Replacement: 'new1\nnew2\nnew3' }]),
+          },
+        },
+      ],
+    }),
+  ];
+  fs.writeFileSync(tf, lines.join('\n'), 'utf8');
+  try {
+    const res = analyzeConversation('ag-jsonargs-test', tf);
+    assert.ok(res && res.outcome);
+    assert.equal(res.outcome.linesAdded, 7); // 4 + 3
+    assert.equal(res.outcome.linesDeleted, 2); // 0 + 2
+    assert.equal(res.outcome.editedFilesCount, 2);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

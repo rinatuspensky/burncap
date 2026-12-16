@@ -4,7 +4,22 @@ import { getModelSpec, getBaseModelName, calcStepCost, YELLOW_WINDOW, RED_WINDOW
 
 export function countTextLines(str) {
   if (!str || typeof str !== 'string') return 0;
-  return str.split(/\r?\n/).length;
+  let text = str;
+  // Antigravity transcript.jsonl often stores tool string args as JSON-encoded strings ("\"a\\nb\"").
+  if (text.length >= 2 && text.startsWith('"')) {
+    try {
+      const parsed = JSON.parse(text);
+      if (typeof parsed === 'string') text = parsed;
+    } catch {
+      // Truncated JSON string: count both real newlines and escaped \n sequences.
+      const unquoted = text.slice(1).replace(/"$/, '');
+      const realNl = (unquoted.match(/\r?\n/g) || []).length;
+      const escNl = (unquoted.match(/\\r?\\n/g) || []).length;
+      return Math.max(1, realNl + escNl + 1);
+    }
+  }
+  if (!text) return 0;
+  return text.split(/\r?\n/).length;
 }
 
 export function summarizeSubagentTask(raw, maxLen = 140) {

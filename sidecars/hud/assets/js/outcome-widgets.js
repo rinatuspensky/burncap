@@ -13,6 +13,12 @@ export function wasteBadgeClass(pct) {
   return 'waste-bad';
 }
 
+function reworkLevel(pct) {
+  if (pct <= 25) return { cls: 'waste-good', key: 'outcomeReworkOk' };
+  if (pct <= 45) return { cls: 'waste-warn', key: 'outcomeReworkMed' };
+  return { cls: 'waste-bad', key: 'outcomeReworkHigh' };
+}
+
 /**
  * Renders the compact hero waste badge (`Потери X%`) with breakdown tooltip.
  * @param {object | null | undefined} outcome
@@ -66,13 +72,67 @@ export function buildOutcomeStripHtml(outcome, fmtVal) {
 }
 
 /**
- * Renders a collapsible outcome & waste breakdown card for detailed mode.
+ * Builds up to 2 actionable plain-language recommendations based on waste & session signals.
+ * @param {object} outcome
+ * @param {(usd: number) => string} fmt
+ * @param {{ cacheRebuildPct?: number, modelSwitches?: number, isPeriod?: boolean }} [extra]
+ * @returns {Array<{ cls: string, text: string }>}
+ */
+function buildOutcomeAdvice(outcome, fmt, extra = {}) {
+  const tips = [];
+  const w = outcome.waste || {};
+  const wasteTotal = Math.max(0, Number(w.totalUsd) || 0);
+  const wastePct = Math.max(0, Math.round(Number(w.pct) || 0));
+  const errUsd = Math.max(0, Number(w.errorUsd) || 0);
+  const fixUsd = Math.max(0, Number(w.reworkFixUsd) || 0);
+  const tierUsd = Math.max(0, Number(w.tier2xOverpayUsd) || 0);
+  const zeroUsd = Math.max(0, Number(w.zeroDiffUsd) || 0);
+
+  const reworkPct = Math.max(0, Math.round(Number(outcome.reworkPct) || 0));
+  const totalEdits = Math.max(0, Math.round(Number(outcome.totalEditCalls) || 0));
+  const checks = outcome.checks || {};
+  const firstPassPct = checks.firstPassPct !== null && checks.firstPassPct !== undefined
+    ? Math.round(Number(checks.firstPassPct) || 0)
+    : null;
+  const cacheRebuildPct = Math.round(Number(extra.cacheRebuildPct) || 0);
+
+  if (!extra.isPeriod && cacheRebuildPct >= 35) {
+    tips.push({ cls: cacheRebuildPct >= 55 ? 'crit' : 'warn', text: tr('adviceCacheRebuild', cacheRebuildPct) });
+  }
+  if (errUsd >= 1 || (wastePct >= 10 && wasteTotal > 0 && errUsd >= wasteTotal * 0.4)) {
+    tips.push({ cls: errUsd >= 5 ? 'crit' : 'warn', text: tr('adviceErrors', fmt(errUsd)) });
+  }
+  if (tierUsd >= 0.5) {
+    tips.push({ cls: 'warn', text: tr('adviceLongChat', fmt(tierUsd)) });
+  }
+  if (reworkPct >= 30 && totalEdits >= 6) {
+    tips.push({ cls: reworkPct >= 45 ? 'crit' : 'warn', text: tr('adviceRework', reworkPct) });
+  }
+  if (fixUsd >= 0.5 || (firstPassPct !== null && firstPassPct < 60 && ((checks.green || 0) + (checks.failed || 0)) >= 2)) {
+    tips.push({ cls: 'warn', text: tr('adviceTestFix', fmt(fixUsd)) });
+  }
+  if (zeroUsd >= 0.5) {
+    tips.push({ cls: 'warn', text: tr('adviceZeroDiff', fmt(zeroUsd)) });
+  }
+  if (!extra.isPeriod && checks.unverified) {
+    tips.push({ cls: 'warn', text: tr('adviceUnverified') });
+  }
+
+  if (tips.length === 0) {
+    return [{ cls: 'good', text: tr('adviceAllGood') }];
+  }
+  return tips.slice(0, 2);
+}
+
+/**
+ * Renders a simplified 3-row outcome & waste card with actionable advice for detailed mode.
  * @param {object | null | undefined} outcome
  * @param {(usd: number) => string} [fmtVal]
  * @param {string} [cardId]
+ * @param {{ cacheRebuildPct?: number, modelSwitches?: number, isPeriod?: boolean }} [extra]
  * @returns {string}
  */
-export function buildOutcomeDetailCardHtml(outcome, fmtVal, cardId = 'outcome') {
+export function buildOutcomeDetailCardHtml(outcome, fmtVal, cardId = 'outcome', extra = {}) {
   if (!outcome || typeof outcome !== 'object') return '';
   const fmt = typeof fmtVal === 'function' ? fmtVal : fmtUsd;
   const isCode = outcome.mode === 'code';
@@ -80,7 +140,6 @@ export function buildOutcomeDetailCardHtml(outcome, fmtVal, cardId = 'outcome') 
   const deleted = Math.max(0, Math.round(Number(outcome.linesDeleted) || 0));
   const files = Math.max(0, Math.round(Number(outcome.editedFilesCount) || 0));
   const totalEdits = Math.max(0, Math.round(Number(outcome.totalEditCalls) || 0));
-  const repeatEdits = Math.max(0, Math.round(Number(outcome.repeatEditCalls) || 0));
   const reworkPct = Math.max(0, Math.round(Number(outcome.reworkPct) || 0));
 
   const w = outcome.waste || {};
@@ -99,38 +158,42 @@ export function buildOutcomeDetailCardHtml(outcome, fmtVal, cardId = 'outcome') 
 
   const checks = outcome.checks || {};
   const green = Math.max(0, Number(checks.green) || 0);
-  const failed = Math.max(0, Number(checks.failed) || 0);
+  const commits = Math.max(0, Number(checks.commits) || 0);
   const firstPass = checks.firstPassPct !== null && checks.firstPassPct !== undefined
-    ? `${Math.round(Number(checks.firstPassPct) || 0)}%`
-    : '—';
-  const perCheck = outcome.costPerVerified !== null && outcome.costPerVerified !== undefined
-    ? fmt(Number(outcome.costPerVerified) || 0)
-    : '—';
-  const per100 = outcome.costPer100NetLines !== null && outcome.costPer100NetLines !== undefined
-    ? fmt(Number(outcome.costPer100NetLines) || 0)
+    ? Math.round(Number(checks.firstPassPct) || 0)
     : null;
-  const interventions = Math.max(0, Math.round(Number(outcome.interventions) || 0));
 
-  const volumeRow = isCode
+  let checksTail = '';
+  if (green > 0 || commits > 0) {
+    const fpPart = firstPass !== null ? ` (${tr('outcomeFirstPassShort', firstPass)})` : '';
+    checksTail = ` · <span class="outcome-ok">✓ ${esc(tr('outcomeChecksOk', green || commits))}${esc(fpPart)}</span>`;
+  } else if (checks.unverified) {
+    checksTail = ` · <span class="outcome-warn">⚠ ${esc(tr('outcomeNoChecks'))}</span>`;
+  }
+
+  const doneRow = isCode
     ? `
       <div class="outcome-detail-row">
-        <span class="outcome-detail-lbl">${esc(tr('outcomeVolumeLbl'))}</span>
-        <span class="outcome-detail-val"><span class="diff-add">+${added}</span> / <span class="diff-del">−${deleted}</span> · ${esc(tr('outcomeFilesCount', files))}${per100 ? ` · ${esc(tr('outcomePer100Lines', per100))}` : ''}</span>
-      </div>
+        <span class="outcome-detail-lbl">${esc(tr('outcomeDoneLbl'))}</span>
+        <span class="outcome-detail-val"><span class="diff-add">+${added}</span> / <span class="diff-del">−${deleted}</span> · ${esc(tr('outcomeFilesCount', files))}${checksTail}</span>
+      </div>`
+    : '';
+
+  const rw = reworkLevel(reworkPct);
+  const reworkRow = isCode && totalEdits > 0
+    ? `
       <div class="outcome-detail-row">
         <span class="outcome-detail-lbl">${esc(tr('outcomeReworkLbl'))}</span>
-        <span class="outcome-detail-val">${reworkPct}% <span class="muted">(${esc(tr('outcomeRepeatEdits', repeatEdits, totalEdits))})</span></span>
+        <span class="outcome-detail-val">${esc(tr('outcomeReworkDesc', reworkPct))} <span class="outcome-inline-pill ${rw.cls}">${esc(tr(rw.key))}</span></span>
       </div>`
     : '';
 
-  const checksRow = isCode
-    ? `
-      <div class="outcome-detail-row">
-        <span class="outcome-detail-lbl">${esc(tr('outcomeChecksLbl'))}</span>
-        <span class="outcome-detail-val">${esc(tr('outcomeChecksSummary', green, failed))} · ${esc(tr('outcomeFirstPass', firstPass))} · ${esc(tr('outcomePerCheck', perCheck))}</span>
-      </div>`
+  const wasteTagsHtml = wasteTags.length
+    ? `<div class="outcome-waste-tags">${wasteTags.map((t) => `<span class="outcome-waste-tag">${esc(t)}</span>`).join(' · ')}</div>`
     : '';
 
+  const adviceItems = buildOutcomeAdvice(outcome, fmt, extra);
+  const adviceHtml = adviceItems.map((item) => `<div class="tip ${item.cls}">${esc(item.text)}</div>`).join('');
   const modeBadge = isCode ? tr('outcomeModeCode') : tr('outcomeModeChat');
 
   return `
@@ -141,20 +204,17 @@ export function buildOutcomeDetailCardHtml(outcome, fmtVal, cardId = 'outcome') 
       </div>
       <div class="card-body">
         <div class="outcome-detail-grid">
-          ${volumeRow}
+          ${doneRow}
           <div class="outcome-detail-row">
             <span class="outcome-detail-lbl">${esc(tr('outcomeWasteLbl'))}</span>
             <span class="outcome-detail-val">
               <strong class="${wasteBadgeClass(wastePct)} outcome-inline-pill">${fmt(wasteTotal)} (${wastePct}%)</strong>
-              ${wasteTags.length ? `<div class="outcome-waste-tags">${esc(wasteTags.join(' · '))}</div>` : ''}
+              ${wasteTagsHtml}
             </span>
           </div>
-          ${checksRow}
-          <div class="outcome-detail-row">
-            <span class="outcome-detail-lbl">${esc(tr('outcomeInterventionsLbl'))}</span>
-            <span class="outcome-detail-val">${interventions}</span>
-          </div>
+          ${reworkRow}
         </div>
+        <div class="outcome-advice-list">${adviceHtml}</div>
       </div>
     </div>
   `;
