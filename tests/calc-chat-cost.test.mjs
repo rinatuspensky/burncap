@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { analyzeConversation, detectUserTurnTriggers, sliceConversationForDate } from '../hooks/calc-chat-cost.mjs';
 import { collectSubagentIdsFromOutput, isUserRootConversation } from '../hooks/cost/subagents.mjs';
 import { buildAlertInstruction } from '../hooks/watchdog/messages.mjs';
-import { getLocalDateStr, loadPricing } from '../core/index.mjs';
+import { getLocalDateStr, loadPricing, resolveWorkspaceFromPaths } from '../core/index.mjs';
 import { getTodayData, invalidateTodayCache } from '../sidecars/hud/today.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -444,5 +444,93 @@ test('collectSubagentIdsFromOutput: ignores arbitrary UUIDs in parallel outputs 
     assert.equal(subagentMeta.get(realSubId)?.role, 'Researcher');
   } finally {
     fs.rmSync(brainDir, { recursive: true, force: true });
+  }
+});
+
+test('workspace-info & today.mjs: groups by project, folder, and chat for today and 7d', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-ws-'));
+  try {
+    const repoDir = path.join(tmpRoot, 'angela-voip');
+    const botDir = path.join(repoDir, 'bot');
+    const webDir = path.join(repoDir, 'web');
+    fs.mkdirSync(path.join(repoDir, '.git'), { recursive: true });
+    fs.mkdirSync(botDir, { recursive: true });
+    fs.mkdirSync(webDir, { recursive: true });
+
+    const wsBot = resolveWorkspaceFromPaths([path.join(botDir, 'index.mjs')]);
+    assert.equal(wsBot.projectName, 'angela-voip');
+    assert.equal(wsBot.folderName, 'angela-voip/bot');
+
+    const wsWeb = resolveWorkspaceFromPaths([path.join(webDir, 'app.tsx')]);
+    assert.equal(wsWeb.projectName, 'angela-voip');
+    assert.equal(wsWeb.folderName, 'angela-voip/web');
+    assert.equal(wsBot.projectKey, wsWeb.projectKey);
+    assert.notEqual(wsBot.folderKey, wsWeb.folderKey);
+
+    // Worktree resolution
+    const wtDir = path.join(tmpRoot, 'worktrees', 'chat-cost-hud', 'feature-x');
+    fs.mkdirSync(wtDir, { recursive: true });
+    fs.writeFileSync(path.join(wtDir, '.git'), `gitdir: ${path.join(tmpRoot, 'chat-cost-hud', '.git', 'worktrees', 'feature-x')}\n`);
+    const wsWt = resolveWorkspaceFromPaths([path.join(wtDir, 'file.mjs')]);
+    assert.equal(wsWt.projectName, 'chat-cost-hud');
+    assert.equal(wsWt.folderName, 'feature-x');
+
+    // Empty paths
+    const wsEmpty = resolveWorkspaceFromPaths([]);
+    assert.equal(wsEmpty.projectKey, '__none__');
+    assert.equal(wsEmpty.folderKey, '__none__');
+
+    // Period aggregation (today vs 7d)
+    const brainDir = path.join(tmpRoot, 'brain');
+    const settingsPath = path.join(tmpRoot, 'settings.json');
+    fs.writeFileSync(settingsPath, JSON.stringify({ projectBudgetUsd: 10 }));
+
+    const nowMs = Date.now();
+    const threeDaysAgoIso = new Date(nowMs - 3 * 24 * 3600 * 1000).toISOString();
+    const todayIso = new Date(nowMs).toISOString();
+
+    const makeConv = (id, ts, fileTarget) => {
+      const logDir = path.join(brainDir, id, '.system_generated', 'logs');
+      fs.mkdirSync(logDir, { recursive: true });
+      const tf = path.join(logDir, 'transcript.jsonl');
+      fs.writeFileSync(tf, [
+        JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: ts, content: `Work on ${id}` }),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          created_at: ts,
+          model: 'claude-sonnet-4-6',
+          input_tokens: 1000,
+          cache_read_tokens: 5000,
+          output_tokens: 400,
+          tool_calls: [{ name: 'read_file', args: { Path: fileTarget } }],
+        }),
+      ].join('\n'));
+    };
+
+    makeConv('conv-today-bot', todayIso, path.join(botDir, 'index.mjs'));
+    makeConv('conv-3d-web', threeDaysAgoIso, path.join(webDir, 'app.tsx'));
+
+    invalidateTodayCache();
+    const dataToday = getTodayData(brainDir, '', settingsPath, { period: 'today' });
+    assert.equal(dataToday.period, 'today');
+    assert.equal(dataToday.projectBudgetUsd, 10);
+    assert.equal(dataToday.count, 1);
+    assert.equal(dataToday.projects.length, 1);
+    assert.equal(dataToday.projects[0].name, 'angela-voip');
+    assert.equal(dataToday.folders.length, 1);
+    assert.equal(dataToday.folders[0].name, 'angela-voip/bot');
+
+    invalidateTodayCache();
+    const data7d = getTodayData(brainDir, '', settingsPath, { period: '7d' });
+    assert.equal(data7d.period, '7d');
+    assert.equal(data7d.count, 2);
+    assert.equal(data7d.projects.length, 1);
+    assert.equal(data7d.projects[0].foldersCount, 2);
+    assert.equal(data7d.folders.length, 2);
+    assert.ok(data7d.totalTokens > dataToday.totalTokens);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

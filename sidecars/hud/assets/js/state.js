@@ -31,6 +31,14 @@ if (savedView !== 'overview' && savedView !== 'tokens' && savedView !== 'cache')
 let savedMode = readStorage('chat_cost_hud_mode', 'cum');
 if (savedMode !== 'step' && savedMode !== 'cum' && savedMode !== 'win') savedMode = 'cum';
 
+let savedTodayPeriod = readStorage('chat_cost_hud_today_period_v1', 'today');
+if (savedTodayPeriod !== '7d') savedTodayPeriod = 'today';
+
+let savedTodayGroup = readStorage('chat_cost_hud_today_group_v1', 'projects');
+if (savedTodayGroup !== 'projects' && savedTodayGroup !== 'folders' && savedTodayGroup !== 'chats') {
+  savedTodayGroup = 'projects';
+}
+
 export const TOKEN_CATS = [
   { key: 'inpDocs',  dir: 'in',  i18n: 'catDocs',  color: '#fbbf24' },
   { key: 'inpCode',  dir: 'in',  i18n: 'catCode',  color: '#22d3ee' },
@@ -45,6 +53,8 @@ export const ui = {
   currentLang: savedLang,
   uiMode: savedUiMode,
   activeTab: 'chat',
+  todayPeriod: savedTodayPeriod,
+  todayGroupMode: savedTodayGroup,
   heroUnitMode: readStorage('chat_cost_hud_hero_unit_v1', 'usd'),
   selectedConv: INIT_CONV || 'auto',
   lastChatData: null,
@@ -59,7 +69,7 @@ export const ui = {
   memoryPoolCal: null,
   compactCopiedUntil: 0,
   compactCopiedMode: 'compact',
-  settingsDefaults: { fileGuardEnabled: true, antiBloatGuardEnabled: true, thrashingGuardEnabled: true, chatWarningsEnabled: true, maxTextKb: 40, maxPdfMb: 2, maxMediaMb: 5, maxImageCount: 4, newChatThresholdM: 4 },
+  settingsDefaults: { fileGuardEnabled: true, antiBloatGuardEnabled: true, thrashingGuardEnabled: true, chatWarningsEnabled: true, maxTextKb: 40, maxPdfMb: 2, maxMediaMb: 5, maxImageCount: 4, newChatThresholdM: 4, projectBudgetUsd: 0 },
   todayInFlight: false,
   activeBgSeg: null,
   expandedTriggerKeys: new Set(),
