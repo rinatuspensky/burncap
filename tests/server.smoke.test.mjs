@@ -227,6 +227,20 @@ test('server: security, CORS, convId validation, and settings persistence', asyn
   assert.ok(today.limits?.pools?.gemini?.['7d'], '/api/today must return resolved pools');
   assert.equal(today.limits.pools.gemini['7d'].resetAt, expired7d + 7 * 24 * 3600 * 1000);
   assert.equal(today.poolCalibration.gemini['7d'].resetAt, expired7d + 7 * 24 * 3600 * 1000);
+  assert.ok(today.outcome && typeof today.outcome === 'object', '/api/today must return outcome');
+  assert.equal(Number.isNaN(today.outcome.waste?.totalUsd), false);
+  assert.equal(Number.isNaN(today.outcome.waste?.pct), false);
+  assert.ok(today.period7d && today.period7d.label === '7d', '/api/today must return period7d');
+  assert.ok(today.period7d.outcome && typeof today.period7d.outcome === 'object');
+  assert.equal(Number.isNaN(today.period7d.outcome.waste?.totalUsd), false);
+  assert.ok(Array.isArray(today.period7d.topChats));
+
+  const chatRes = await (await fetch(`${base}/api/chat`)).json();
+  assert.equal(chatRes.agent, 'antigravity');
+  if (chatRes.stats) {
+    assert.ok(chatRes.stats.outcome && typeof chatRes.stats.outcome === 'object', '/api/chat stats must include outcome');
+    assert.equal(Number.isNaN(chatRes.stats.outcome.waste?.totalUsd), false);
+  }
 
   const s3 = await (await fetch(`${base}/api/settings`)).json();
   assert.equal(s3.settings.poolCalibration.gemini['7d'].resetAt, expired7d + 7 * 24 * 3600 * 1000);
@@ -279,4 +293,129 @@ test('server: /assets/* blocks path traversal and non-whitelisted extensions', a
 
   const r3 = await fetch(`${base}/assets/secret.json`);
   assert.ok(r3.status === 403 || r3.status === 404, `expected 403/404 for .json asset, got ${r3.status}`);
+});
+
+test('today: getTodayData and getTodayDataForCodex aggregate outcome and period7d without NaN', async (t) => {
+  const { getTodayData, getTodayDataForCodex, invalidateTodayCache } = await import('../sidecars/hud/today.mjs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-today-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const settingsPath = path.join(tmpDir, 'settings.json');
+  const missingBrain = path.join(tmpDir, 'missing-brain');
+  invalidateTodayCache();
+
+  const empty = getTodayData(missingBrain, missingBrain, settingsPath);
+  assert.equal(empty.count, 0);
+  assert.equal(empty.outcome.chatCount, 0);
+  assert.equal(empty.outcome.waste.totalUsd, 0);
+  assert.equal(empty.period7d.label, '7d');
+  assert.equal(empty.period7d.count, 0);
+  assert.equal(empty.period7d.outcome.chatCount, 0);
+  assert.deepEqual(empty.period7d.topChats, []);
+
+  // Populate brainDir with 1 today conversation and 1 3-day-old conversation
+  const brainDir = path.join(tmpDir, 'brain');
+  const now = new Date();
+  const todayIso = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0).toISOString();
+  const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 3600 * 1000);
+  const oldIso = threeDaysAgo.toISOString();
+
+  const conv1Dir = path.join(brainDir, 'conv-today-1111', '.system_generated', 'logs');
+  fs.mkdirSync(conv1Dir, { recursive: true });
+  const tf1 = path.join(conv1Dir, 'transcript.jsonl');
+  fs.writeFileSync(
+    tf1,
+    [
+      JSON.stringify({ type: 'USER_INPUT', timestamp: todayIso, content: '<USER_REQUEST>\nFix bug\n</USER_REQUEST>' }),
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        timestamp: todayIso,
+        model: 'MODEL_GEMINI_4_NEON_MED',
+        usage: { input_tokens: 1000, cache_read_input_tokens: 2000, output_tokens: 300 },
+        tool_calls: [{ name: 'replace_file_content', args: { TargetFile: 'a.mjs', ReplacementContent: 'line1\nline2', TargetContent: 'line1' } }],
+      }),
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        timestamp: todayIso,
+        model: 'MODEL_GEMINI_4_NEON_MED',
+        usage: { input_tokens: 1200, cache_read_input_tokens: 2500, output_tokens: 150 },
+        tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm test' } }],
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const conv2Dir = path.join(brainDir, 'conv-old-2222', '.system_generated', 'logs');
+  fs.mkdirSync(conv2Dir, { recursive: true });
+  const tf2 = path.join(conv2Dir, 'transcript.jsonl');
+  fs.writeFileSync(
+    tf2,
+    [
+      JSON.stringify({ type: 'USER_INPUT', timestamp: oldIso, content: '<USER_REQUEST>\nOld task\n</USER_REQUEST>' }),
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        timestamp: oldIso,
+        model: 'MODEL_GEMINI_4_NEON_MED',
+        usage: { input_tokens: 1500, cache_read_input_tokens: 1000, output_tokens: 200 },
+        tool_calls: [{ name: 'write_to_file', args: { TargetFile: 'b.mjs', CodeContent: 'x\ny\nz' } }],
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  fs.utimesSync(tf2, threeDaysAgo, threeDaysAgo);
+
+  invalidateTodayCache();
+  const data = getTodayData(brainDir, tmpDir, settingsPath);
+  assert.equal(data.count, 1);
+  assert.equal(data.topChats.length, 1);
+  assert.ok(data.topChats[0].outcomeSummary);
+  assert.equal(data.topChats[0].outcomeSummary.mode, 'code');
+  assert.equal(data.topChats[0].outcomeSummary.linesAdded, 2);
+  assert.equal(data.outcome.chatCount, 1);
+  assert.equal(data.outcome.linesAdded, 2);
+  assert.equal(data.period7d.label, '7d');
+  assert.equal(data.period7d.count, 2);
+  assert.equal(data.period7d.topChats.length, 2);
+  assert.equal(data.period7d.outcome.chatCount, 2);
+  assert.equal(data.period7d.outcome.linesAdded, 5);
+  assert.equal(Number.isNaN(data.period7d.outcome.waste.pct), false);
+
+  // Codex adapter parity check
+  const mockCodex = {
+    listRecentSessions: () => [{ id: 'codex-1', filePath: 'rollout-1.jsonl', mtimeMs: now.getTime() }],
+    getSessionTitle: () => 'Codex session',
+    analyzeSession: () => ({
+      plannerSteps: 1,
+      editedFilesCount: 1,
+      score: 95,
+      grade: 'A',
+      ownCost: 0.05,
+      totalInp: 500,
+      totalCache: 1000,
+      totalOut: 100,
+      maxWindow: 1500,
+      totalSavingsUsd: 0,
+      timeline: [{ ts: todayIso, baseModel: 'gpt-5.3-codex', stepQuota: 1, stepCost: 0.05, inp: 500, cache: 1000, out: 100 }],
+      outcome: {
+        mode: 'code',
+        linesAdded: 10,
+        linesDeleted: 2,
+        netLines: 8,
+        editedFilesCount: 1,
+        totalEditCalls: 1,
+        repeatEditCalls: 0,
+        reworkPct: 0,
+        waste: { errorUsd: 0, reworkFixUsd: 0, tier2xOverpayUsd: 0, zeroDiffUsd: 0, totalUsd: 0, pct: 0 },
+        checks: { green: 1, failed: 0, commits: 0, verifyBatches: 1, firstPassBatches: 1, firstPassPct: 100, unverified: false },
+        interventions: 1,
+      },
+    }),
+  };
+  const codexToday = getTodayDataForCodex(mockCodex, settingsPath);
+  assert.equal(codexToday.count, 1);
+  assert.ok(codexToday.topChats[0].outcomeSummary);
+  assert.equal(codexToday.outcome.linesAdded, 10);
+  assert.equal(codexToday.period7d.label, '7d');
+  assert.equal(codexToday.period7d.count, 1);
+  assert.equal(codexToday.period7d.outcome.linesAdded, 10);
 });
