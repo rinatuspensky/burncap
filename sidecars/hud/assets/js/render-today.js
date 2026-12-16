@@ -48,13 +48,13 @@ export function renderToday(d) {
   const daySavParts = [];
   if (isDetailed) {
     if ((d.totalCompactCount || 0) > 0 && (d.totalCompactSavings || 0) >= 0.01) {
-      daySavParts.push(`<span>✂ <strong>/compact (${d.totalCompactCount}×):</strong> −${fmtDayVal(d.totalCompactSavings)}</span>`);
+      daySavParts.push(`<span>${esc(tr('savCompact', d.totalCompactCount, fmtDayVal(d.totalCompactSavings)))}</span>`);
     }
     if ((d.totalRoutingSavings || 0) >= 0.01) {
-      daySavParts.push(`<span>⚡ <strong>${esc(tr('savModelsShort'))}:</strong> −${fmtDayVal(d.totalRoutingSavings)}</span>`);
+      daySavParts.push(`<span>${esc(tr('savRouting', fmtDayVal(d.totalRoutingSavings)))}</span>`);
     }
     if ((d.totalHookBlocks || 0) > 0) {
-      daySavParts.push(`<span>🛑 <strong>${esc(tr('savStopsShort'))}:</strong> ${d.totalHookBlocks}</span>`);
+      daySavParts.push(`<span>🛡 <strong>${esc(tr('savStopsShort'))}:</strong> ${d.totalHookBlocks}</span>`);
     }
   }
   const daySavBreakdownHtml = daySavParts.length > 0
@@ -82,11 +82,14 @@ export function renderToday(d) {
   const dayQuota = (d.totalCost || 0) * dayQPerUsd;
   const dayPct5 = dayLim.window5h > 0 ? (dayQuota / dayLim.window5h) * 100 : 0;
   const dayPct7 = dayLim.window7d > 0 ? (dayQuota / dayLim.window7d) * 100 : 0;
+  const dayUnitPill = ui.heroUnitMode === 'quota'
+    ? `<span class="hero-unit-pill">${esc(tr('heroUnitUsd'))} | <b>${esc(tr('heroUnitQuota'))}</b></span>`
+    : `<span class="hero-unit-pill"><b>${esc(tr('heroUnitUsd'))}</b> | ${esc(tr('heroUnitQuota'))}</span>`;
   const dayHeroMainHtml = ui.heroUnitMode === 'quota'
     ? `<span class="cost-val" style="font-size:21px">${dayPct5.toFixed(1)}% <span class="muted" style="font-size:14px">/ ${dayPct7.toFixed(1)}%</span></span>
-       <span class="cost-sub">${esc(tr('ofQuotaDate', d.date))} ⇄</span>`
-    : `<span class="cost-val">${fmtUsd(d.totalCost)}</span>
-       <span class="cost-sub">${esc(tr('forDate', d.date))} ⇄</span>`;
+       <span class="cost-sub">${esc(tr('ofQuotaDate', d.date))}</span> ${dayUnitPill}`
+    : `<span class="cost-val">~${fmtUsd(d.totalCost)}</span>
+       <span class="cost-sub" title="${esc(tr('apiEquivTip'))}">${esc(tr('forDate', d.date))}</span> ${dayUnitPill}`;
 
   root.className = '';
   root.innerHTML = `

@@ -126,6 +126,9 @@
   align-items: center;
   gap: 6px;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   height: 18px;
   margin-top: 3px;
   padding: 0 3px 0 6px;
@@ -149,6 +152,7 @@
   flex: 1 1 auto;
   height: 100%;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
 }
 .bg-seg {
@@ -156,6 +160,7 @@
   top: 2px;
   bottom: 2px;
   min-width: 7px;
+  max-width: 100%;
   border-radius: 3px;
   display: flex;
   align-items: center;
@@ -165,6 +170,7 @@
   color: var(--text);
   overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
   padding: 0 4px;
   opacity: 0.92;
   cursor: pointer;
@@ -373,4 +379,86 @@
   margin-left: 3px;
   font-size: 10.5px;
 }
+
+/* QA Fixes: Narrow Panel Responsiveness, Legend Wrap & Hero Unit Switcher */
+.card {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+.chart-legend,
+.legend-row {
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.legend-row-lbl {
+  min-width: 0;
+  margin-right: 4px;
+}
+.leg-btn {
+  max-width: 100%;
+  white-space: nowrap;
+}
+.event-tag.sw,
+.event-tag.cp {
+  pointer-events: auto;
+  cursor: default;
+}
+.compact-alert.hidden {
+  display: none;
+}
+.hero-unit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-tint);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.hero-unit-pill b {
+  color: var(--text);
+}
+@media (max-width: 440px) {
+  .header {
+    gap: 4px;
+  }
+  .tabs {
+    min-width: 0;
+    flex-shrink: 1;
+  }
+  .tab {
+    white-space: nowrap;
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+  .tab.tab-icon {
+    padding: 4px 7px;
+  }
+  .pulse {
+    gap: 4px;
+    font-size: 10px;
+    flex-shrink: 0;
+  }
+  .compact-alert {
+    padding: 2px 6px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .card-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .breakdown-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kpi-grid:not(.cols-3) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 

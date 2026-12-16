@@ -20,7 +20,7 @@ function readJsonStorage(key, fallback) {
 }
 
 let savedLang = readStorage('chat_cost_hud_lang_v1', 'ru');
-if (savedLang !== 'en' && savedLang !== 'ru') savedLang = 'ru';
+if (savedLang !== 'en' && savedLang !== 'ru' && savedLang !== 'es') savedLang = 'ru';
 
 let savedUiMode = readStorage('chat_cost_hud_ui_mode_v1', 'minimal');
 if (savedUiMode !== 'detailed') savedUiMode = 'minimal';
@@ -32,13 +32,14 @@ let savedMode = readStorage('chat_cost_hud_mode', 'cum');
 if (savedMode !== 'step' && savedMode !== 'cum' && savedMode !== 'win') savedMode = 'cum';
 
 export const TOKEN_CATS = [
-  { key: 'inpDocs',  dir: 'in',  i18n: 'catDocs',  color: '#fbbf24' },
-  { key: 'inpCode',  dir: 'in',  i18n: 'catCode',  color: '#22d3ee' },
-  { key: 'inpTerm',  dir: 'in',  i18n: 'catTerm',  color: '#fb923c' },
-  { key: 'inpUser',  dir: 'in',  i18n: 'catUser',  color: '#a3e635' },
-  { key: 'outText',  dir: 'out', i18n: 'catText',  color: '#e879f9' },
-  { key: 'outTools', dir: 'out', i18n: 'catTools', color: '#34d399' },
-  { key: 'outThink', dir: 'out', i18n: 'catThink', color: '#818cf8' },
+  { key: 'inpDocs',         dir: 'in',  i18n: 'catDocs',    color: '#fbbf24' },
+  { key: 'inpCode',         dir: 'in',  i18n: 'catCode',    color: '#22d3ee' },
+  { key: 'inpTerm',         dir: 'in',  i18n: 'catTerm',    color: '#fb923c' },
+  { key: 'inpCacheRebuild', dir: 'in',  i18n: 'catRebuild', color: '#f59e0b' },
+  { key: 'inpUser',         dir: 'in',  i18n: 'catUser',    color: '#a3e635' },
+  { key: 'outText',         dir: 'out', i18n: 'catText',    color: '#e879f9' },
+  { key: 'outTools',        dir: 'out', i18n: 'catTools',   color: '#34d399' },
+  { key: 'outThink',        dir: 'out', i18n: 'catThink',   color: '#818cf8' },
 ];
 
 export const ui = {
