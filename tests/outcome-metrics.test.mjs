@@ -205,6 +205,8 @@ test('aggregateOutcomeMetrics: weighted sums on mixed sessions and safe empty/ze
   // Empty / zero inputs
   const emptyAgg = aggregateOutcomeMetrics([]);
   assertNoBadNumbers(emptyAgg);
+  assert.equal(emptyAgg.mode, 'chat');
+  assert.equal(emptyAgg.costPer100NetLines, null);
   assert.equal(emptyAgg.reworkPct, 0);
   assert.equal(emptyAgg.waste.pct, 0);
   assert.equal(emptyAgg.checks.firstPassPct, null);
@@ -247,6 +249,8 @@ test('aggregateOutcomeMetrics: weighted sums on mixed sessions and safe empty/ze
     { outcome: o3, cost: 1.0 },
   ]);
   assertNoBadNumbers(agg);
+  assert.equal(agg.mode, 'code');
+  assert.ok(agg.costPer100NetLines > 0);
   assert.equal(agg.totalEditCalls, 5);
   assert.equal(agg.repeatEditCalls, 1);
   // Weighted reworkPct = round(1/5 * 100) = 20 (NOT avg(25, 0, 0) = 8)

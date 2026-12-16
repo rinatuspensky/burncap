@@ -308,8 +308,10 @@ export function aggregateOutcomeMetrics(items = []) {
     : null;
   const verifiedCount = green || commits;
   const costPerVerified = verifiedCount > 0 ? roundUsd(roundedCost / verifiedCount) : null;
+  const costPer100NetLines = netLines >= 10 ? roundUsd(roundedCost / (netLines / 100)) : null;
 
   return {
+    mode: codeChatsCount > 0 ? 'code' : 'chat',
     linesAdded,
     linesDeleted,
     netLines,
@@ -334,6 +336,7 @@ export function aggregateOutcomeMetrics(items = []) {
       firstPassPct,
     },
     costPerVerified,
+    costPer100NetLines,
     unverifiedCodeChatsCount,
     codeChatsCount,
     chatCount,
