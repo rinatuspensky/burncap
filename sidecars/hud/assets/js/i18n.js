@@ -3,7 +3,11 @@ import { EN_DICT } from './i18n-en.js';
 import { ES_DICT } from './i18n-es.js';
 import { ui, esc, isCardCollapsed, fmtTokens } from './state.js';
 
-export const UI_I18N = { ru: RU_DICT, en: EN_DICT, es: ES_DICT };
+export const UI_I18N = {
+  ru: RU_DICT,
+  en: EN_DICT,
+  es: typeof ES_DICT !== 'undefined' ? ES_DICT : EN_DICT,
+};
 
 export function tr(key, ...args) {
   const d = UI_I18N[ui.currentLang] || UI_I18N.ru;
