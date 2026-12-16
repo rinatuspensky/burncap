@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getDict, getLocalDateStr, loadBurnCapSettings } from '../../core/index.mjs';
+import { getDict, getLocalDateStr, loadBurnCapSettings, aggregateOutcomeMetrics } from '../../core/index.mjs';
 import { loadPricing, YELLOW_WINDOW, RED_WINDOW } from './pricing.mjs';
 import { BRAIN_DIR, analyzeSingleNoSubagents } from './analyzer.mjs';
 import { sliceConversationForDate } from './kpi-and-steps.mjs';
@@ -23,8 +23,41 @@ function resolveLang(lang) {
   return lang || loadBurnCapSettings().lang || 'ru';
 }
 
+function formatOutcomeSummaryLine(outcome, langCode) {
+  if (!outcome || typeof outcome !== 'object') return '';
+  const wasteStr = `${fmtUsd(outcome.waste?.totalUsd || 0)} (${outcome.waste?.pct || 0}%)`;
+  if (outcome.mode === 'code') {
+    const chk = outcome.checks || {};
+    const chkLabel = chk.unverified
+      ? (langCode === 'en' ? '⚠️ unverified' : langCode === 'es' ? '⚠️ sin verificar' : '⚠️ без проверки')
+      : `✅ ${chk.green || 0}${chk.failed ? ` / ❌ ${chk.failed}` : ''}`;
+    const verPrice = outcome.costPerVerified !== null && outcome.costPerVerified !== undefined
+      ? (langCode === 'en'
+        ? ` • Verified: \`${fmtUsd(outcome.costPerVerified)}\``
+        : langCode === 'es'
+          ? ` • Verificado: \`${fmtUsd(outcome.costPerVerified)}\``
+          : ` • Цена пров.: \`${fmtUsd(outcome.costPerVerified)}\``)
+      : '';
+    if (langCode === 'en') {
+      return `> 📊 **Outcome & waste:** \`+${outcome.linesAdded}/−${outcome.linesDeleted}\` (${outcome.editedFilesCount} files) • Rework: **${outcome.reworkPct}%** • Checks: **${chkLabel}**${verPrice} • Waste: **\`${wasteStr}\`**`;
+    }
+    if (langCode === 'es') {
+      return `> 📊 **Resultado y pérdidas:** \`+${outcome.linesAdded}/−${outcome.linesDeleted}\` (${outcome.editedFilesCount} arch.) • Retrabajo: **${outcome.reworkPct}%** • Pruebas: **${chkLabel}**${verPrice} • Pérdidas: **\`${wasteStr}\`**`;
+    }
+    return `> 📊 **Результат и потери:** \`+${outcome.linesAdded}/−${outcome.linesDeleted}\` (${outcome.editedFilesCount} ф.) • Переделки: **${outcome.reworkPct}%** • Проверки: **${chkLabel}**${verPrice} • Потери: **\`${wasteStr}\`**`;
+  }
+  if (langCode === 'en') {
+    return `> 📊 **Outcome & waste:** Chat • Interventions: **${outcome.interventions || 0}** • Waste: **\`${wasteStr}\`**`;
+  }
+  if (langCode === 'es') {
+    return `> 📊 **Resultado y pérdidas:** Chat • Turnos: **${outcome.interventions || 0}** • Pérdidas: **\`${wasteStr}\`**`;
+  }
+  return `> 📊 **Результат и потери:** Чат • Реплик: **${outcome.interventions || 0}** • Потери: **\`${wasteStr}\`**`;
+}
+
 export function formatChatCard(stats, lang) {
-  const d = getDict(resolveLang(lang));
+  const langCode = resolveLang(lang);
+  const d = getDict(langCode);
   if (!stats || stats.plannerSteps === 0) {
     return d.emptyChat;
   }
@@ -39,8 +72,12 @@ export function formatChatCard(stats, lang) {
   const lines = [];
   const redK = Math.round(RED_WINDOW / 1000);
   const yellowK = Math.round(YELLOW_WINDOW / 1000);
+  const winGrowthLabel = langCode === 'en' ? 'Window growth' : langCode === 'es' ? 'Crecimiento de ventana' : 'Рост окна';
+  const winGrowthVal = langCode === 'en' ? `${stats.stepMultiplier}× vs start` : langCode === 'es' ? `${stats.stepMultiplier}× desde inicio` : `${stats.stepMultiplier}× от старта`;
   lines.push(`> ### 💰 ${d.chatTitle}: \`${fmtUsd(stats.grandCost)}\` (${d.apiEquiv}) • ${d.efficiency}: **${stats.score} / 100 (${stats.grade})**`);
-  lines.push(`> \`${winIcon} ${d.window}: ${fmtTokens(stats.currentWindow)} / ${redK}K (${winPct}%)\` • \`${taxIcon} ${d.contextTax}: ${stats.stepMultiplier}x\` • \`${d.cache}: ${stats.cacheHitRate}%\` • \`${d.mode}: ${modeLabel}\``);
+  lines.push(`> \`${winIcon} ${d.window}: ${fmtTokens(stats.currentWindow)} / ${redK}K (${winPct}%)\` • \`${taxIcon} ${winGrowthLabel}: ${winGrowthVal}\` • \`${d.cache}: ${stats.cacheHitRate}%\` • \`${d.mode}: ${modeLabel}\``);
+  const outcomeLine = formatOutcomeSummaryLine(stats.outcome, langCode);
+  if (outcomeLine) lines.push(outcomeLine);
   lines.push('>');
   lines.push(`> | ${d.tblModel} | ${d.tblSteps} | ${d.tblFresh} | ${d.tblCache} | ${d.tblOut} | ${d.tblCost} | ${d.tblQuota} |`);
   lines.push('> | :--- | :---: | :---: | :---: | :---: | :---: | :--- |');
@@ -103,7 +140,12 @@ export function formatChatCard(stats, lang) {
   const { pBloat, pThrash, pWindow, pIdle } = stats.penalties;
   lines.push(`> - ${d.penBloat(pBloat, stats.truncatedToolOutputs, stats.largeSpikeSteps)}`);
   lines.push(`> - ${d.penThrash(pThrash + pIdle, stats.errorSteps, stats.hookBlocks, stats.repeatedFileEdits)}`);
-  lines.push(`> - ${d.penWindow(pWindow, fmtTokens(stats.currentWindow), stats.stepMultiplier)}`);
+  const penWindowLine = langCode === 'en'
+    ? `**Window growth (\`−${pWindow} pts\`):** window \`${fmtTokens(stats.currentWindow)}\` (**${stats.stepMultiplier}× vs start**).`
+    : langCode === 'es'
+      ? `**Crecimiento de ventana (\`−${pWindow} pts\`):** ventana \`${fmtTokens(stats.currentWindow)}\` (**${stats.stepMultiplier}× desde inicio**).`
+      : `**Рост окна (\`−${pWindow} б.\`):** окно \`${fmtTokens(stats.currentWindow)}\` (**${stats.stepMultiplier}× от старта**).`;
+  lines.push(`> - ${penWindowLine}`);
 
   let tip = d.tips.good;
   const sr = stats.sessionReset;
@@ -134,7 +176,8 @@ export function formatChatCard(stats, lang) {
 }
 
 export function formatTodaySummary(pricing = loadPricing(), lang) {
-  const d = getDict(resolveLang(lang));
+  const langCode = resolveLang(lang);
+  const d = getDict(langCode);
   if (!fs.existsSync(BRAIN_DIR)) {
     return d.noBrainDir;
   }
@@ -163,6 +206,7 @@ export function formatTodaySummary(pricing = loadPricing(), lang) {
         tokens: daySlice.tokens,
         maxWindow: daySlice.maxWindow,
         routingSavingsUsd: daySlice.routingSavings,
+        outcome: single.outcome || null,
       });
     }
   }
@@ -178,6 +222,10 @@ export function formatTodaySummary(pricing = loadPricing(), lang) {
   const totalSavings = todayChats.reduce((s, c) => s + c.routingSavingsUsd, 0);
   const avgScore = Math.round(todayChats.reduce((s, c) => s + c.score, 0) / todayChats.length);
 
+  const aggOutcome = aggregateOutcomeMetrics(
+    todayChats.filter((c) => c.outcome).map((c) => ({ outcome: c.outcome, cost: c.ownCost })),
+  );
+
   const lines = [];
   lines.push(d.todayHeader(todayStr, fmtUsd(totalCost), avgScore));
   lines.push(
@@ -188,6 +236,16 @@ export function formatTodaySummary(pricing = loadPricing(), lang) {
       totalSavings >= 0.02 ? fmtUsd(totalSavings) : '',
     ),
   );
+  if (aggOutcome.chatCount > 0) {
+    const wasteStr = `${fmtUsd(aggOutcome.waste.totalUsd)} (${aggOutcome.waste.pct}%)`;
+    const chk = aggOutcome.checks;
+    const outcomeTodayLine = langCode === 'en'
+      ? `> 📊 **Outcome & waste:** \`+${aggOutcome.linesAdded}/−${aggOutcome.linesDeleted}\` (${aggOutcome.editedFilesCount} files) • Rework: **${aggOutcome.reworkPct}%** • Checks: **✅ ${chk.green}**${chk.failed ? ` / ❌ ${chk.failed}` : ''} • Waste: **\`${wasteStr}\`**`
+      : langCode === 'es'
+        ? `> 📊 **Resultado y pérdidas:** \`+${aggOutcome.linesAdded}/−${aggOutcome.linesDeleted}\` (${aggOutcome.editedFilesCount} arch.) • Retrabajo: **${aggOutcome.reworkPct}%** • Pruebas: **✅ ${chk.green}**${chk.failed ? ` / ❌ ${chk.failed}` : ''} • Pérdidas: **\`${wasteStr}\`**`
+        : `> 📊 **Результат и потери:** \`+${aggOutcome.linesAdded}/−${aggOutcome.linesDeleted}\` (${aggOutcome.editedFilesCount} ф.) • Переделки: **${aggOutcome.reworkPct}%** • Проверки: **✅ ${chk.green}**${chk.failed ? ` / ❌ ${chk.failed}` : ''} • Потери: **\`${wasteStr}\`**`;
+    lines.push(outcomeTodayLine);
+  }
   lines.push('>');
   lines.push(d.todayTbl);
   lines.push('> | :--- | :---: | :---: | :---: | :---: | :---: |');

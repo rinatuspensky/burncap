@@ -7,7 +7,15 @@
  * - Builds clean handoff prompts for /api/handoff
  */
 import fs from 'node:fs';
-import { loadPricing, evaluateSessionReset } from '../../../core/index.mjs';
+import {
+  loadPricing,
+  evaluateSessionReset,
+  createOutcomeTracker,
+  finalizeOutcome,
+  isVerifyCommand,
+  isCommitCommand,
+  isCommandOutputFailed,
+} from '../../../core/index.mjs';
 import {
   createEmptyWeights,
   estimateTokensFromChars,
@@ -20,6 +28,7 @@ import {
   normalizeUsageBlock,
   parseRateLimits,
   extractEditedFilesFromToolArgs,
+  extractPatchEditsFromToolArgs,
   computeCodexKpi,
 } from './helpers.mjs';
 import { extractCodexSessionTitle, buildCodexHandoffPrompt } from './handoff.mjs';
@@ -35,9 +44,6 @@ export {
 const YELLOW_WINDOW = 70_000;
 const RED_WINDOW = 110_000;
 const START_BASELINE_WINDOW = 22_000;
-
-const VERIFY_CMD_RE = /\b(npm\s+(test|run\s+(test|lint|typecheck|check|build|smoke))|npx\s+(vitest|jest|tsc|eslint)|node\s+--test|node\s+--check|vitest|jest|pytest|cargo\s+test|go\s+test|tsc\b)/i;
-const COMMIT_CMD_RE = /\bgit\s+commit\b/i;
 
 /**
  * Analyzes a single OpenAI Codex rollout JSONL file into BurnCap stats format.
@@ -75,6 +81,7 @@ export function analyzeCodexSession(sessionId, rolloutPath, pricing = loadPricin
   let greenChecks = 0;
   let gitCommits = 0;
   let commandsRun = 0;
+  let grossLinesAdded = 0;
   let substantialReplies = 0;
   let compactCount = 0;
   let hasExactTokens = false;
@@ -87,6 +94,8 @@ export function analyzeCodexSession(sessionId, rolloutPath, pricing = loadPricin
   const unpricedModels = new Set();
   const subagents = [];
   const bgTimeline = [];
+  const pendingCmdCalls = new Map();
+  const outcomeTracker = createOutcomeTracker();
 
   let pendingWeights = createEmptyWeights();
   let pendingToolLabels = [];
@@ -123,6 +132,8 @@ export function analyzeCodexSession(sessionId, rolloutPath, pricing = loadPricin
     totalOut += stepDelta.output;
     ownCost += stepCost;
     lastStepCost = stepCost;
+    const overpay2xUsd = mult > 1.01 ? stepCost * (1 - 1 / mult) : 0;
+    outcomeTracker.recordStep({ stepCost, overpay2xUsd });
 
     const modelKey = spec.rawModelId;
     const prevM = byModel.get(modelKey) || {
@@ -201,6 +212,7 @@ export function analyzeCodexSession(sessionId, rolloutPath, pricing = loadPricin
 
     if (type === 'event_msg' && payload.type === 'user_message') {
       userTurns += 1;
+      outcomeTracker.recordUserInput();
       const msg = String(payload.message || '');
       pendingWeights.user += msg.length;
       const low = msg.trim().toLowerCase();
@@ -221,6 +233,7 @@ export function analyzeCodexSession(sessionId, rolloutPath, pricing = loadPricin
           : String(payload.content || '').trim();
         if (text && !text.startsWith('<environment_context>')) {
           userTurns += 1;
+          outcomeTracker.recordUserInput();
           pendingWeights.user += text.length;
         }
       } else if (payload.type === 'message' && payload.role === 'assistant') {
@@ -260,28 +273,63 @@ export function analyzeCodexSession(sessionId, rolloutPath, pricing = loadPricin
         }
 
         if (lower.includes('patch') || lower.includes('edit') || lower.includes('write')) {
-          const files = extractEditedFilesFromToolArgs(argsStr);
-          for (const f of files) {
-            editedFiles.add(f);
-            fileEditCounts.set(f, (fileEditCounts.get(f) || 0) + 1);
-            if (!touchedFiles.includes(f)) touchedFiles.push(f);
-            pendingWeights[classifyFilePath(f)] += Math.min(argsStr.length, 4000);
-          }
-          if (files.length === 0) {
-            editedFiles.add(`edit_${editedFiles.size + 1}`);
-            pendingWeights.code += Math.min(argsStr.length, 2000);
+          const patchEdits = extractPatchEditsFromToolArgs(rawArgs, parsedArgs);
+          if (patchEdits.length > 0) {
+            for (const ed of patchEdits) {
+              editedFiles.add(ed.filePath);
+              fileEditCounts.set(ed.filePath, (fileEditCounts.get(ed.filePath) || 0) + 1);
+              if (!touchedFiles.includes(ed.filePath)) touchedFiles.push(ed.filePath);
+              pendingWeights[classifyFilePath(ed.filePath)] += Math.min(argsStr.length, 4000);
+              grossLinesAdded += ed.linesAdded;
+              outcomeTracker.recordEdit(ed);
+            }
+          } else {
+            const files = extractEditedFilesFromToolArgs(argsStr);
+            for (const f of files) {
+              editedFiles.add(f);
+              fileEditCounts.set(f, (fileEditCounts.get(f) || 0) + 1);
+              if (!touchedFiles.includes(f)) touchedFiles.push(f);
+              pendingWeights[classifyFilePath(f)] += Math.min(argsStr.length, 4000);
+              outcomeTracker.recordEdit({ filePath: f, linesAdded: 0, linesDeleted: 0 });
+            }
+            if (files.length === 0) {
+              editedFiles.add(`edit_${editedFiles.size + 1}`);
+              pendingWeights.code += Math.min(argsStr.length, 2000);
+              outcomeTracker.recordEdit({ filePath: '', linesAdded: 0, linesDeleted: 0 });
+            }
           }
         }
         if (lower === 'shell' || lower === 'exec_command' || lower === 'local_shell' || lower === 'bash' || lower.includes('command')) {
           commandsRun += 1;
+          outcomeTracker.recordCommand();
           pendingWeights.terminal += 200;
-          if (VERIFY_CMD_RE.test(argsStr)) greenChecks += 1;
-          if (COMMIT_CMD_RE.test(argsStr)) gitCommits += 1;
+          const cmdText = Array.isArray(parsedArgs.command)
+            ? parsedArgs.command.join(' ')
+            : String(parsedArgs.command || parsedArgs.cmd || argsStr || '');
+          const cmdKind = isCommitCommand(cmdText) ? 'commit' : isVerifyCommand(cmdText) ? 'verify' : 'other';
+          const callId = String(payload.call_id || '');
+          if (callId) pendingCmdCalls.set(callId, cmdKind);
         }
       } else if (payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') {
         const outText = String(payload.output || '');
+        const callId = String(payload.call_id || '');
+        const cmdKind = callId && pendingCmdCalls.has(callId) ? pendingCmdCalls.get(callId) : null;
+        if (callId) pendingCmdCalls.delete(callId);
+
         pendingWeights.terminal += Math.min(outText.length, 6000);
-        if (/exit code:\s*[1-9]|command failed|error:/i.test(outText)) errorSteps += 1;
+        const exitCode = payload.exit_code ?? payload.exitCode ?? payload.status ?? null;
+        const failed = isCommandOutputFailed(outText, exitCode);
+        if (failed) {
+          errorSteps += 1;
+          outcomeTracker.recordToolError();
+        }
+        if (cmdKind === 'verify') {
+          if (!failed) greenChecks += 1;
+          outcomeTracker.recordVerifyResult({ passed: !failed, hadEdits: editedFiles.size > 0 });
+        } else if (cmdKind === 'commit') {
+          if (!failed) gitCommits += 1;
+          outcomeTracker.recordCommitResult({ passed: !failed });
+        }
       }
       continue;
     }
@@ -360,7 +408,8 @@ export function analyzeCodexSession(sessionId, rolloutPath, pricing = loadPricin
     sessionReset, ownCost, subCost: 0, grandCost: ownCost,
     currentWindow, maxWindow, avgWindow, modelContextWindow, startWindow: baseWin, stepMultiplier, cacheHitRate,
     isCodingMode: editedFiles.size > 0 || commandsRun > 0,
-    editedFilesCount: editedFiles.size, grossLinesAdded: 0, costPer1kLoc: null,
+    editedFilesCount: editedFiles.size, grossLinesAdded,
+    costPer1kLoc: grossLinesAdded > 0 ? Number(((ownCost / grossLinesAdded) * 1000).toFixed(2)) : null,
     unpricedModels: [...unpricedModels], routingMap: {}, preEditSteps: 0,
     greenChecks, gitCommits, commandsRun, substantialReplies, truncatedToolOutputs: 0,
     largeSpikeSteps, errorSteps, hookBlocks: 0, repeatedFileEdits, flagshipRoutineSteps: 0,
@@ -368,5 +417,6 @@ export function analyzeCodexSession(sessionId, rolloutPath, pricing = loadPricin
     currentTierMultiplier, modelTierThreshold, modelTierMult, isFlatTier: modelTierMult <= 1,
     lastStepCost, counterfactualMaxCost: ownCost + cacheSavingsUsd, maxSpecLabel: activeSpec.label,
     penalties, score, grade, timeline, bgTimeline, codexRateLimits: latestRateLimits,
+    outcome: finalizeOutcome(outcomeTracker, { totalCost: ownCost, userTurns, substantialReplies, commandsRun }),
   };
 }

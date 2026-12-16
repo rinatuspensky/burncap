@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   isVerifyCommand,
   isCommitCommand,
@@ -8,6 +11,8 @@ import {
   finalizeOutcome,
   aggregateOutcomeMetrics,
 } from '../core/index.mjs';
+import { analyzeConversation } from '../hooks/cost/analyzer.mjs';
+import { analyzeCodexSession } from '../adapters/agents/codex/parser.mjs';
 
 function assertNoBadNumbers(obj, path = 'root') {
   if (typeof obj === 'number') {
@@ -253,4 +258,134 @@ test('aggregateOutcomeMetrics: weighted sums on mixed sessions and safe empty/ze
   assert.equal(agg.unverifiedCodeChatsCount, 1);
   assert.equal(agg.codeChatsCount, 2);
   assert.equal(agg.chatCount, 3);
+});
+
+test('codex parser regression: failed npm test / git commit and apply_patch line counts', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-codex-reg-'));
+  const rollout = path.join(tmpDir, 'rollout-test.jsonl');
+  const patchText = [
+    '*** Begin Patch',
+    '*** Update File: src/app.mjs',
+    '@@ -1,3 +1,4 @@',
+    '--- a/src/app.mjs',
+    '+++ b/src/app.mjs',
+    '-const oldA = 1;',
+    '-const oldB = 2;',
+    '+const newA = 10;',
+    '+const newB = 20;',
+    '+const newC = 30;',
+    '*** End Patch',
+  ].join('\n');
+
+  const lines = [
+    JSON.stringify({ type: 'session_meta', payload: { cwd: 'C:\\repo\\demo', model: 'gpt-5.3-codex' } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'user_message', message: 'fix app and run tests' } }),
+    JSON.stringify({
+      type: 'response_item',
+      payload: { type: 'custom_tool_call', call_id: 'call_patch_1', name: 'apply_patch', input: patchText },
+    }),
+    JSON.stringify({
+      type: 'response_item',
+      payload: { type: 'function_call', call_id: 'call_test_1', name: 'shell', arguments: JSON.stringify({ command: 'npm test' }) },
+    }),
+    JSON.stringify({
+      type: 'response_item',
+      payload: { type: 'function_call_output', call_id: 'call_test_1', output: 'Process exited with code 1\nTest failed' },
+    }),
+    JSON.stringify({
+      type: 'response_item',
+      payload: { type: 'function_call', call_id: 'call_commit_1', name: 'shell', arguments: JSON.stringify({ command: 'git commit -m "wip"' }) },
+    }),
+    JSON.stringify({
+      type: 'response_item',
+      payload: { type: 'function_call_output', call_id: 'call_commit_1', output: 'exit code: 1\nnothing to commit' },
+    }),
+    JSON.stringify({
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        info: {
+          model_context_window: 258400,
+          last_token_usage: { input_tokens: 10000, cached_input_tokens: 5000, output_tokens: 500, total_tokens: 10500 },
+        },
+      },
+    }),
+  ];
+
+  fs.writeFileSync(rollout, lines.join('\n'), 'utf8');
+  try {
+    const res = analyzeCodexSession('codex_reg_test', rollout);
+    assert.ok(res && res.outcome, 'expected outcome in analyzeCodexSession result');
+    assertNoBadNumbers(res.outcome);
+    assert.equal(res.greenChecks, 0);
+    assert.equal(res.gitCommits, 0);
+    assert.equal(res.outcome.checks.green, 0);
+    assert.equal(res.outcome.checks.failed, 1);
+    assert.equal(res.outcome.checks.commits, 0);
+    assert.equal(res.outcome.editedFilesCount, 1);
+    assert.equal(res.outcome.linesAdded, 3);
+    assert.equal(res.outcome.linesDeleted, 2);
+    assert.equal(res.outcome.netLines, 1);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('antigravity analyzer: tracks replace_file_content, multi_replace_file_content, write_to_file and outcome', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-ag-edit-'));
+  const tf = path.join(tmpDir, 'transcript.jsonl');
+  const lines = [
+    JSON.stringify({ type: 'USER_INPUT', step_index: 0, content: '<USER_REQUEST>update code</USER_REQUEST>' }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      step_index: 1,
+      created_at: '2026-12-16T10:00:00Z',
+      model: 'gemini-4-neon-medium',
+      input_tokens: 5000,
+      cache_read_tokens: 10000,
+      output_tokens: 500,
+      tool_calls: [
+        {
+          name: 'replace_file_content',
+          args: { TargetFile: 'src/a.mjs', TargetContent: 'old1\nold2', ReplacementContent: 'new1\nnew2\nnew3' },
+        },
+        {
+          name: 'multi_replace_file_content',
+          args: {
+            TargetFile: 'src/b.mjs',
+            ReplacementChunks: [{ TargetContent: 'x', ReplacementContent: 'y1\ny2' }],
+          },
+        },
+        {
+          name: 'write_to_file',
+          args: { TargetFile: 'src/c.mjs', CodeContent: 'line1\nline2' },
+        },
+        {
+          name: 'run_command',
+          args: { CommandLine: 'npm test' },
+        },
+      ],
+    }),
+    JSON.stringify({ type: 'GENERIC', status: 'SUCCESS', content: 'edited a.mjs' }),
+    JSON.stringify({ type: 'GENERIC', status: 'SUCCESS', content: 'edited b.mjs' }),
+    JSON.stringify({ type: 'GENERIC', status: 'SUCCESS', content: 'wrote c.mjs' }),
+    JSON.stringify({ type: 'GENERIC', status: 'SUCCESS', content: 'all 5 tests passed' }),
+  ];
+
+  fs.writeFileSync(tf, lines.join('\n'), 'utf8');
+  try {
+    const res = analyzeConversation('ag-edit-test', tf);
+    assert.ok(res && res.outcome);
+    assertNoBadNumbers(res.outcome);
+    assert.equal(res.outcome.mode, 'code');
+    assert.equal(res.outcome.editedFilesCount, 3);
+    assert.equal(res.outcome.linesAdded, 7); // 3 + 2 + 2
+    assert.equal(res.outcome.linesDeleted, 3); // 2 + 1 + 0
+    assert.equal(res.outcome.netLines, 4);
+    assert.equal(res.outcome.checks.green, 1);
+    assert.equal(res.outcome.checks.failed, 0);
+    assert.equal(res.outcome.checks.unverified, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
