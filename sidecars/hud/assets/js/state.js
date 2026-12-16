@@ -45,6 +45,7 @@ export const ui = {
   currentLang: savedLang,
   uiMode: savedUiMode,
   activeTab: 'chat',
+  todayPeriod: 'today',
   heroUnitMode: readStorage('chat_cost_hud_hero_unit_v1', 'usd'),
   selectedConv: INIT_CONV || 'auto',
   lastChatData: null,

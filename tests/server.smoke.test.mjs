@@ -151,6 +151,7 @@ test('ui.html: references external styles/app module and all JS modules pass syn
   const vm = await import('node:vm');
   const bundle = buildHudJsBundle(path.resolve(path.dirname(UI_HTML_PATH), 'assets'));
   assert.match(bundle, /\/\/ --- i18n-es\.js ---/);
+  assert.match(bundle, /\/\/ --- outcome-widgets\.js ---/);
   new vm.Script(bundle, { filename: 'app.bundle.js' });
   const jsDir = path.resolve(path.dirname(UI_HTML_PATH), 'assets', 'js');
   const { execFileSync } = await import('node:child_process');
@@ -293,6 +294,10 @@ test('server: /assets/* blocks path traversal and non-whitelisted extensions', a
 
   const r3 = await fetch(`${base}/assets/secret.json`);
   assert.ok(r3.status === 403 || r3.status === 404, `expected 403/404 for .json asset, got ${r3.status}`);
+
+  const rWidgets = await fetch(`${base}/assets/js/outcome-widgets.js`);
+  assert.equal(rWidgets.status, 200);
+  assert.match(rWidgets.headers.get('content-type') || '', /javascript/);
 });
 
 test('today: getTodayData and getTodayDataForCodex aggregate outcome and period7d without NaN', async (t) => {

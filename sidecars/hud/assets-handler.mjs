@@ -17,6 +17,7 @@ const JS_BUNDLE_ORDER = [
   'chart.js',
   'limits-card.js',
   'chat-widgets.js',
+  'outcome-widgets.js',
   'render-chat.js',
   'render-today.js',
   'ai-ignore-panel.js',
