@@ -25,6 +25,9 @@ test('calc-chat-cost: analyzes current conversation without throwing', async () 
   assert.equal(typeof res.compactSavingsUsd, 'number');
   assert.equal(typeof res.totalSavingsUsd, 'number');
   assert.ok(Array.isArray(res.timeline));
+  assert.ok(res.outcome && typeof res.outcome === 'object', 'expected outcome object');
+  assert.equal(typeof res.outcome.waste?.totalUsd, 'number');
+  assert.ok(res.outcome.checks && typeof res.outcome.checks.green === 'number');
 });
 
 test('calc-chat-cost: bgTimeline preserves subagent typeName, role, model, task and trigger', async () => {

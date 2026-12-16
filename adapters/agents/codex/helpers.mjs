@@ -215,6 +215,59 @@ export function extractEditedFilesFromToolArgs(rawArgs) {
   return files;
 }
 
+function countLines(str) {
+  if (!str || typeof str !== 'string') return 0;
+  return str.split(/\r?\n/).length;
+}
+
+/**
+ * Extracts edited file paths and added/deleted line counts from Codex patch/edit tool arguments.
+ * Ignores diff headers (`+++`, `---`, `***`).
+ * @param {string|object} rawArgs
+ * @param {object} [parsedArgs]
+ * @returns {Array<{ filePath: string, linesAdded: number, linesDeleted: number }>}
+ */
+export function extractPatchEditsFromToolArgs(rawArgs, parsedArgs = {}) {
+  const patchText = typeof parsedArgs?.patch === 'string'
+    ? parsedArgs.patch
+    : typeof parsedArgs?.input === 'string'
+      ? parsedArgs.input
+      : typeof rawArgs === 'string'
+        ? rawArgs
+        : '';
+
+  const results = [];
+  let current = null;
+  const lines = patchText.split(/\r?\n/);
+
+  for (const line of lines) {
+    const headerMatch = line.match(/^\*\*\*\s+(?:Update|Add|Delete)\s+File:\s+(.+)$/);
+    if (headerMatch) {
+      const p = normalizePath(headerMatch[1].trim());
+      if (p) {
+        current = { filePath: p, linesAdded: 0, linesDeleted: 0 };
+        results.push(current);
+      }
+      continue;
+    }
+    if (!current) continue;
+    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('***')) continue;
+    if (line.startsWith('+')) current.linesAdded += 1;
+    else if (line.startsWith('-')) current.linesDeleted += 1;
+  }
+
+  if (results.length > 0) return results;
+
+  const fallbackPath = normalizePath(parsedArgs?.file_path || parsedArgs?.path || parsedArgs?.target_file || '');
+  if (fallbackPath) {
+    const added = countLines(parsedArgs?.content || parsedArgs?.new_string || parsedArgs?.replacement || '');
+    const deleted = countLines(parsedArgs?.old_string || parsedArgs?.target || '');
+    return [{ filePath: fallbackPath, linesAdded: added, linesDeleted: deleted }];
+  }
+
+  return [];
+}
+
 /**
  * Computes Codex efficiency score, grade, and penalty breakdown.
  */

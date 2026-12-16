@@ -46,6 +46,15 @@ export {
   detectWorkspaceFromTranscript,
 } from './workspace-info.mjs';
 
+export {
+  isVerifyCommand,
+  isCommitCommand,
+  isCommandOutputFailed,
+  createOutcomeTracker,
+  finalizeOutcome,
+  aggregateOutcomeMetrics,
+} from './outcome-metrics.mjs';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const PRICING_FILE = path.join(__dirname, 'model-pricing.json');
 

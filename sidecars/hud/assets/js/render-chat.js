@@ -18,6 +18,7 @@ import { buildBreakdownCard } from './chart-helpers.js';
 import { buildPlotPoints, buildChartBlock } from './chart.js';
 import { updateCompactBadge, renderPenaltyRow, buildTriggerCard } from './chat-widgets.js';
 import { buildLimitsCard, bindLimitsCard } from './limits-card.js';
+import { buildWasteBadgeHtml, buildOutcomeStripHtml, buildOutcomeDetailCardHtml } from './outcome-widgets.js';
 
 export function renderChat(data) {
   ui.lastChatData = data;
@@ -233,8 +234,9 @@ export function renderChat(data) {
           <span id="hero-cost-toggle" style="display:inline-flex;align-items:baseline;gap:6px;cursor:pointer" title="${esc(tr('toggleUnitTip'))}">
             ${heroMainHtml}
           </span>
+          ${saveBadge}
         </div>
-        ${saveBadge}
+        ${buildWasteBadgeHtml(s.outcome, fmtVal)}
       </div>
       ${savBreakdownHtml}
       <div class="bar-wrap">
@@ -265,9 +267,10 @@ export function renderChat(data) {
           <div class="kpi-cell-val">${s.editedFilesCount > 0 ? esc(tr('filesShort', s.editedFilesCount)) : s.plannerSteps}</div>
         </div>
       </div>
+      ${buildOutcomeStripHtml(s.outcome, fmtVal)}
     </div>
     ${ui.lastTodayData ? buildLimitsCard(ui.lastTodayData) : ''}
-    ${chartCardHtml}${detailedTablesHtml}${kpdCardHtml}
+    ${chartCardHtml}${isDetailed ? buildOutcomeDetailCardHtml(s.outcome, fmtVal, 'chat_outcome') : ''}${detailedTablesHtml}${isDetailed ? kpdCardHtml : ''}
   `;
 
   root.querySelectorAll('[data-view]').forEach((btn) => {

@@ -88,7 +88,17 @@ function makeTempCodexFixture() {
       payload: {
         type: 'function_call',
         name: 'shell',
+        call_id: 'call_test_1',
         arguments: JSON.stringify({ command: 'npm test' }),
+      },
+    }),
+    JSON.stringify({
+      timestamp: ts2,
+      type: 'response_item',
+      payload: {
+        type: 'function_call_output',
+        call_id: 'call_test_1',
+        output: 'Process exited with code 0\nAll tests passed',
       },
     }),
     JSON.stringify({

@@ -2,6 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { extractChatTitle } from './conversations.mjs';
+import {
+  aggregateOutcomeMetrics,
+  buildOutcomeSummary,
+  buildChatRow7d,
+  sanitizeTopChats,
+  buildEmptyPeriod7d,
+  buildPeriodSummary,
+} from './period-aggregator.mjs';
 
 const __dirname = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const HOOKS_DIR = path.resolve(__dirname, '..', '..', 'hooks');
@@ -132,7 +140,7 @@ function aggregateDayTriggers(chats) {
   }));
 }
 
-function buildChatRow(id, title, slice, stats, workspace) {
+function buildChatRow(id, title, slice, stats, workspace, extra = {}) {
   if (!slice || slice.steps <= 0) return null;
   const ws = workspace || {};
   return {
@@ -159,6 +167,8 @@ function buildChatRow(id, title, slice, stats, workspace) {
     folderKey: ws.folderKey || '__none__',
     folderName: ws.folderName || '',
     folderPath: ws.folderPath || '',
+    outcomeSummary: extra.outcomeSummary ?? null,
+    outcome: extra.outcome ?? null,
   };
 }
 
@@ -237,6 +247,8 @@ export function getTodayData(brainDir, annotationsDir, settingsPath, opts = {}) 
     return {
       period, date: todayStr, count: 0, projects: [], folders: [], topChats: [],
       totalCost: 0, totalSteps: 0, totalTokens: 0, totalSavings: 0, avgScore: 0,
+      outcome: aggregateOutcomeMetrics([]),
+      period7d: buildEmptyPeriod7d(),
       projectBudgetUsd, quotaLimits,
       poolCalibration: resolvedEmpty.calibrationChanged ? resolvedEmpty.updatedCalibration : settings.poolCalibration,
       limits: {
@@ -250,6 +262,7 @@ export function getTodayData(brainDir, annotationsDir, settingsPath, opts = {}) 
   const cutoff5h = nowMs - 5 * 3600 * 1000;
   const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
   const chats = [];
+  const chats7d = [];
   const map5h = new Map();
   const map7d = new Map();
   const allSteps7d = [];
@@ -273,15 +286,17 @@ export function getTodayData(brainDir, annotationsDir, settingsPath, opts = {}) 
       ) {
         const stats = analyzeConversation(d.name, tf, pricing, new Set(), 3);
         if (!stats || stats.plannerSteps === 0) {
-          todayConvCache.set(d.name, { mtimeMs: st.mtimeMs, size: st.size, pricingKey, todayStr, chatRowToday: null, chatRow7d: null, steps7d: [] });
+          todayConvCache.set(d.name, { mtimeMs: st.mtimeMs, size: st.size, pricingKey, todayStr, chatRowToday: null, chatRow7d: null, row7d: null, steps7d: [] });
           continue;
         }
         const title = extractChatTitle(tf, d.name, annotationsDir);
         const workspace = detectWorkspaceFromTranscript(tf);
+        const outcome = stats.outcome || null;
+        const outcomeSummary = buildOutcomeSummary(outcome);
         const daySlice = isTodayCandidate ? sliceConversationForDate(stats, todayStr, pricing, st.mtimeMs) : null;
         const weekSlice = isWithin7d ? sliceConversationForSince(stats, cutoff7d, pricing, st.mtimeMs) : null;
-        const chatRowToday = buildChatRow(d.name, title, daySlice, stats, workspace);
-        const chatRow7d = buildChatRow(d.name, title, weekSlice, stats, workspace);
+        const chatRowToday = buildChatRow(d.name, title, daySlice, stats, workspace, { outcomeSummary, outcome });
+        const chatRow7d = buildChatRow(d.name, title, weekSlice, stats, workspace, { outcomeSummary, outcome });
         const steps7d = [];
         for (const p of stats.timeline || []) {
           const stepMs = p.ts ? Date.parse(p.ts) : NaN;
@@ -292,13 +307,17 @@ export function getTodayData(brainDir, annotationsDir, settingsPath, opts = {}) 
             stepQuota: p.stepQuota || 0, stepCost: p.stepCost || 0, inp: p.inp || 0, cache: p.cache || 0, out: p.out || 0,
           });
         }
-        cached = { mtimeMs: st.mtimeMs, size: st.size, pricingKey, todayStr, chatRowToday, chatRow7d, steps7d };
+        const row7d = isWithin7d
+          ? buildChatRow7d({ id: d.name, title, stats, steps7d, outcomeSummary, outcome })
+          : null;
+        cached = { mtimeMs: st.mtimeMs, size: st.size, pricingKey, todayStr, chatRowToday, chatRow7d, row7d, steps7d };
         if (todayConvCache.size > 600) todayConvCache.clear();
         todayConvCache.set(d.name, cached);
       }
 
       const activeRow = period === '7d' ? cached.chatRow7d : cached.chatRowToday;
       if (activeRow) chats.push(activeRow);
+      if (isWithin7d && cached.row7d) chats7d.push(cached.row7d);
 
       if (isWithin7d && cached.steps7d.length > 0) {
         for (const p of cached.steps7d) {
@@ -330,11 +349,13 @@ export function getTodayData(brainDir, annotationsDir, settingsPath, opts = {}) 
     totalCompactCount: chats.reduce((s, c) => s + (c.compactCount || 0), 0),
     totalHookBlocks: chats.reduce((s, c) => s + (c.hookBlocks || 0), 0),
     avgScore: chats.length > 0 ? Math.round(chats.reduce((s, c) => s + c.score, 0) / chats.length) : 0,
+    outcome: aggregateOutcomeMetrics(chats.map((c) => ({ outcome: c.outcome, cost: c.cost }))),
+    period7d: buildPeriodSummary(chats7d, { label: '7d', topLimit: 10 }),
     projectBudgetUsd,
     triggerBreakdown: aggregateDayTriggers(chats),
     projects: aggregateByEntity(chats, 'projectKey', 'projectName'),
     folders: aggregateByEntity(chats, 'folderKey', 'folderName', 'folderPath'),
-    topChats: chats.slice(0, 20).map(({ triggers, subagentTriggers, ...rest }) => rest),
+    topChats: sanitizeTopChats(chats, 20),
     quotaLimits,
     poolCalibration: resolved.calibrationChanged ? resolved.updatedCalibration : settings.poolCalibration,
     limits: { window5h: finalizeWindow(map5h), window7d: finalizeWindow(map7d), pools: resolved.pools, computedAt: nowMs },
@@ -358,6 +379,7 @@ export function getTodayDataForCodex(codexAdapter, settingsPath, opts = {}) {
 
   const recent7d = codexAdapter.listRecentSessions({ sinceMs: cutoff7d, limit: 200 });
   const chats = [];
+  const chats7d = [];
   const map5h = new Map();
   const map7d = new Map();
   const allSteps7d = [];
@@ -368,6 +390,9 @@ export function getTodayDataForCodex(codexAdapter, settingsPath, opts = {}) {
       const stats = codexAdapter.analyzeSession(sess.id, pricing, sess.filePath);
       if (!stats || stats.plannerSteps === 0) continue;
       if (!latestCodexRateLimits && stats.codexRateLimits) latestCodexRateLimits = stats.codexRateLimits;
+      const outcome = stats.outcome || null;
+      const outcomeSummary = buildOutcomeSummary(outcome);
+      const title = codexAdapter.getSessionTitle(sess.id, sess.filePath);
       const inPeriod = period === '7d' ? sess.mtimeMs >= cutoff7d : sess.mtimeMs >= todayStartMs;
       if (inPeriod) {
         const slice = period === '7d'
@@ -383,10 +408,11 @@ export function getTodayDataForCodex(codexAdapter, settingsPath, opts = {}) {
                 folderName: stats.project || '',
                 folderPath: '',
               };
-          const row = buildChatRow(sess.id, codexAdapter.getSessionTitle(sess.id, sess.filePath), slice, stats, ws);
+          const row = buildChatRow(sess.id, title, slice, stats, ws, { outcomeSummary, outcome });
           if (row) chats.push(row);
         }
       }
+      const sessSteps7d = [];
       for (const p of stats.timeline || []) {
         const stepMs = p.ts ? Date.parse(p.ts) : NaN;
         const effMs = Number.isFinite(stepMs) ? stepMs : sess.mtimeMs;
@@ -395,10 +421,13 @@ export function getTodayDataForCodex(codexAdapter, settingsPath, opts = {}) {
           effMs, baseModel: p.baseModel || p.model || 'gpt-5.3-codex',
           stepQuota: p.stepQuota || 0, stepCost: p.stepCost || 0, inp: p.inp || 0, cache: p.cache || 0, out: p.out || 0,
         };
+        sessSteps7d.push(row);
         allSteps7d.push(row);
         addModelQuota(map7d, row.baseModel, row);
         if (effMs >= cutoff5h) addModelQuota(map5h, row.baseModel, row);
       }
+      const row7d = buildChatRow7d({ id: sess.id, title, stats, steps7d: sessSteps7d, outcomeSummary, outcome });
+      if (row7d) chats7d.push(row7d);
     } catch { /* skip corrupted rollout */ }
   }
 
@@ -425,12 +454,14 @@ export function getTodayDataForCodex(codexAdapter, settingsPath, opts = {}) {
     agent: 'codex', period, date: todayStr, count: chats.length,
     projects: aggregateByEntity(chats, 'projectKey', 'projectName'),
     folders: aggregateByEntity(chats, 'folderKey', 'folderName', 'folderPath'),
-    topChats: chats.slice(0, 20),
+    topChats: sanitizeTopChats(chats, 20),
     totalCost: chats.reduce((s, c) => s + c.cost, 0),
     totalSteps: chats.reduce((s, c) => s + c.steps, 0),
     totalTokens: chats.reduce((s, c) => s + c.tokens, 0),
     totalSavings: chats.reduce((s, c) => s + (c.savings || 0), 0),
     avgScore: chats.length > 0 ? Math.round(chats.reduce((s, c) => s + c.score, 0) / chats.length) : 0,
+    outcome: aggregateOutcomeMetrics(chats.map((c) => ({ outcome: c.outcome, cost: c.cost }))),
+    period7d: buildPeriodSummary(chats7d, { label: '7d', topLimit: 10 }),
     projectBudgetUsd, quotaLimits, poolCalibration: settings.poolCalibration || {}, codexRateLimits: latestCodexRateLimits,
     limits: { window5h: finalizeWindow(map5h), window7d: finalizeWindow(map7d), pools: resolvedPools.pools, computedAt: nowMs },
   };

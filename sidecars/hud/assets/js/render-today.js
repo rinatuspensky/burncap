@@ -1,6 +1,13 @@
-import { ui, getQuotaLimits, persistServerPrefs, fmtTokens, fmtUsd, esc, kpiClass, isCardCollapsed } from './state.js';
+import { ui, getQuotaLimits, persistServerPrefs, fmtTokens, fmtUsd, esc, isCardCollapsed } from './state.js';
 import { tr, collapseBtnHtml } from './i18n.js';
 import { buildTriggerCard } from './chat-widgets.js';
+import {
+  wasteBadgeClass,
+  buildWasteBadgeHtml,
+  buildOutcomeStripHtml,
+  buildOutcomeDetailCardHtml,
+  buildChatSublineHtml,
+} from './outcome-widgets.js';
 
 function formatEntityLimitCell(item, d, dayLim, dayQPerUsd, isEntityGroup) {
   const budget = Number(d?.projectBudgetUsd || 0);
@@ -88,11 +95,16 @@ function buildBreakdownRows(d, mode, dayLim, dayQPerUsd) {
   return (d.topChats || []).map((c) => {
     const wsLabel = c.folderName || c.projectName || '';
     const subLine = wsLabel ? `${wsLabel} · ${c.title}` : c.title;
+    const hasOut = Boolean(c.outcomeSummary && typeof c.outcomeSummary === 'object');
+    const wPct = hasOut ? Math.max(0, Math.round(Number(c.outcomeSummary.wastePct) || 0)) : null;
+    const wasteCell = wPct !== null
+      ? `<span class="waste-pill ${wasteBadgeClass(wPct)}">${wPct}%</span>`
+      : '<span class="muted">—</span>';
     return `
       <tr class="clickable-row" data-conv="${esc(c.id)}">
-        <td><strong>${esc(c.shortId)}</strong><div class="muted" style="font-size:10.5px">${esc(subLine)}</div></td>
+        <td><strong>${esc(c.shortId)}</strong><div class="muted" style="font-size:10.5px">${esc(subLine)}</div>${buildChatSublineHtml(c.outcomeSummary)}</td>
         <td class="num">${fmtTokens(c.tokens)}</td>
-        ${formatEntityLimitCell(c, d, dayLim, dayQPerUsd, false)}
+        <td class="num">${wasteCell}</td>
         ${formatEntityCostCell(c, dayLim, dayQPerUsd)}
       </tr>`;
   }).join('');
@@ -131,7 +143,7 @@ export function renderToday(d) {
   if ((d.totalRoutingSavings || 0) >= 0.01) daySavLines.push(tr('savRouting', fmtDayVal(d.totalRoutingSavings)));
   if ((d.totalHookBlocks || 0) > 0) daySavLines.push(tr('savStops', d.totalHookBlocks));
   const daySavTip = daySavLines.join('\n') || tr('savTipPeriod');
-  const daySave = d.totalSavings >= 0.02
+  const daySave = (d.totalSavings || 0) >= 0.02
     ? `<span class="save-pill" title="${esc(daySavTip)}">${esc(tr('savedBadge', fmtDayVal(d.totalSavings)))}</span>`
     : '';
   const daySavParts = [];
@@ -155,6 +167,7 @@ export function renderToday(d) {
     : mode === 'folders'
       ? tr('thFolder')
       : tr('thChat');
+  const thirdColLabel = mode === 'chats' ? tr('thWaste') : tr('thLimitShare');
   const costColLabel = ui.heroUnitMode === 'quota' ? tr('thQuotaPct') : '$';
   const rows = buildBreakdownRows(d, mode, dayLim, dayQPerUsd);
 
@@ -177,7 +190,7 @@ export function renderToday(d) {
             <tr>
               <th>${esc(entityColLabel)}</th>
               <th class="num">${esc(tr('thTokens'))}</th>
-              <th class="num">${esc(tr('thLimitShare'))}</th>
+              <th class="num">${esc(thirdColLabel)}</th>
               <th class="num">${esc(costColLabel)}</th>
             </tr>
           </thead>
@@ -220,15 +233,17 @@ export function renderToday(d) {
           </span>
           ${daySave}
         </div>
-        <div class="kpi-badge ${kpiClass(d.avgScore)}" title="${esc(tr('todayCleanTip'))}">${esc(tr('todayClean', d.avgScore))}</div>
+        ${buildWasteBadgeHtml(d.outcome, fmtDayVal)}
       </div>
       ${daySavBreakdownHtml}
       <div class="kpi-grid cols-3">
-        <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(tr('todaySessions'))}</div><div class="kpi-cell-val">${d.count}</div></div>
-        <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(tr('todaySteps'))}</div><div class="kpi-cell-val">${d.totalSteps}</div></div>
-        <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(tr('todayTokens'))}</div><div class="kpi-cell-val">${fmtTokens(d.totalTokens)}</div></div>
+        <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(tr('todaySessions'))}</div><div class="kpi-cell-val">${d.count || 0}</div></div>
+        <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(tr('todaySteps'))}</div><div class="kpi-cell-val">${d.totalSteps || 0}</div></div>
+        <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(tr('todayTokens'))}</div><div class="kpi-cell-val">${fmtTokens(d.totalTokens || 0)}</div></div>
       </div>
+      ${buildOutcomeStripHtml(d.outcome, fmtDayVal)}
     </div>
+    ${isDetailed ? buildOutcomeDetailCardHtml(d.outcome, fmtDayVal, 'today_outcome') : ''}
     ${breakdownCard}
     ${isDetailed ? buildTriggerCard(d.triggerBreakdown, 'today_triggers', 'triggersDayTitle') : ''}
   `;

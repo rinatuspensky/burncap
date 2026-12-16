@@ -1,7 +1,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadBurnCapSettings, evaluateSessionReset } from '../../core/index.mjs';
+import {
+  loadBurnCapSettings,
+  evaluateSessionReset,
+  createOutcomeTracker,
+  finalizeOutcome,
+  isVerifyCommand,
+  isCommitCommand,
+  isCommandOutputFailed,
+} from '../../core/index.mjs';
 import { detectUserTurnTriggers, extractSkillNameFromPath } from './triggers.mjs';
 import { loadPricing, getModelSpec, getBaseModelName, calcStepCost, START_BASELINE_WINDOW } from './pricing.mjs';
 import {
@@ -19,8 +27,6 @@ import { parseSubagentToolCall, collectSubagentIdsFromOutput, analyzeChildSubage
 
 export const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
 
-const VERIFY_CMD_RE = /\b(npm\s+(test|run\s+(test|lint|typecheck|check|build|smoke))|npx\s+(vitest|jest|tsc|eslint)|node\s+--test|node\s+--check|vitest|jest|pytest|tsc\b)/i;
-const COMMIT_CMD_RE = /\bgit\s+commit\b/i;
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 export function resolveTranscript(convId, explicitPath = '') {
@@ -69,6 +75,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   const pendingSubagentCalls = [];
   const unpricedModels = new Set();
   const triggerMap = new Map();
+  const outcomeTracker = createOutcomeTracker();
   let currentTurnTriggers = [];
 
   function ensureTriggerBucket(trItem, incrementHit = false) {
@@ -109,6 +116,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
 
     if (obj.type === 'USER_INPUT') {
       userTurns += 1;
+      outcomeTracker.recordUserInput();
       const txt = String(obj.content || '');
       if (/<USER_REQUEST>\s*\/compact\s*<\/USER_REQUEST>/i.test(txt)) pendingCompaction = true;
       currentTurnTriggers = detectUserTurnTriggers(txt);
@@ -169,7 +177,11 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
 
       const spec = getModelSpec(pricing, modelId);
       if (spec.isFallback && modelId && modelId !== 'unknown') unpricedModels.add(modelId);
-      const stepCost = calcStepCost(spec, pricing.tieredThreshold || 200_000, inp, cache, out);
+      const tierThresh = spec.tieredThreshold || pricing.tieredThreshold || 200_000;
+      const stepCost = calcStepCost(spec, tierThresh, inp, cache, out);
+      const tierMult = win > tierThresh ? (spec.tieredMultiplier || 2.0) : 1.0;
+      const overpay2xUsd = tierMult > 1.01 ? stepCost * (1 - 1 / tierMult) : 0;
+      outcomeTracker.recordStep({ stepCost, overpay2xUsd });
       const stepQuota = stepCost * (spec.quotaWeight || 1.0);
       const baseModel = getBaseModelName(spec.label);
       runningCumCost += stepCost;
@@ -224,7 +236,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
           const name = tc?.name || '';
           const args = tc?.args || {};
           if (name) toolCounts.set(name, (toolCounts.get(name) || 0) + 1);
-          const candidatePath = args.Path || args.path || args.FilePath || args.Arguments?.relative_path || '';
+          const candidatePath = args.Path || args.path || args.FilePath || args.TargetFile || args.Arguments?.relative_path || '';
           if (candidatePath && touchedFiles.length < 6) {
             const base = shortFileBase(candidatePath);
             if (base && !touchedFileSet.has(base)) { touchedFileSet.add(base); touchedFiles.push(base); }
@@ -242,16 +254,39 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
               }
             }
           }
-          if (name === 'edit_file' || name === 'write_file') {
-            const p = String(args.Path || '').replace(/^"+|"+$/g, '');
+          if (
+            name === 'edit_file' || name === 'write_file' ||
+            name === 'replace_file_content' || name === 'multi_replace_file_content' || name === 'write_to_file'
+          ) {
+            const p = String(args.Path || args.TargetFile || args.FilePath || args.path || '').replace(/^"+|"+$/g, '');
             const isArtifact = Boolean(args.ArtifactMetadata) || p.includes('\\brain\\') || p.includes('/brain/');
             if (p && !p.includes('\\scratch\\inspect-') && !isArtifact) {
               if (!firstEditStep) firstEditStep = plannerSteps;
               editedFiles.add(p);
               fileEditCounts.set(p, (fileEditCounts.get(p) || 0) + 1);
-              if (name === 'write_file') grossLinesAdded += countTextLines(args.Content || args.content);
-              else if (Array.isArray(args.Edits)) for (const ed of args.Edits) grossLinesAdded += countTextLines(ed?.Replacement);
-              else grossLinesAdded += countTextLines(args.Replacement);
+              let added = 0;
+              let deleted = 0;
+              if (name === 'write_file' || name === 'write_to_file') {
+                added = countTextLines(args.CodeContent || args.Content || args.content);
+              } else if (name === 'multi_replace_file_content' && Array.isArray(args.ReplacementChunks)) {
+                for (const ch of args.ReplacementChunks) {
+                  added += countTextLines(ch?.ReplacementContent);
+                  deleted += countTextLines(ch?.TargetContent);
+                }
+              } else if (name === 'replace_file_content') {
+                added = countTextLines(args.ReplacementContent);
+                deleted = countTextLines(args.TargetContent);
+              } else if (Array.isArray(args.Edits)) {
+                for (const ed of args.Edits) {
+                  added += countTextLines(ed?.Replacement);
+                  deleted += countTextLines(ed?.Target);
+                }
+              } else {
+                added = countTextLines(args.Replacement);
+                deleted = countTextLines(args.Target);
+              }
+              grossLinesAdded += added;
+              outcomeTracker.recordEdit({ filePath: p, linesAdded: added, linesDeleted: deleted });
             }
             pendingCmdKinds.push(null);
           } else if (name === 'call_mcp_tool') {
@@ -263,14 +298,18 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
                 if (!firstEditStep) firstEditStep = plannerSteps;
                 editedFiles.add(rel);
                 fileEditCounts.set(rel, (fileEditCounts.get(rel) || 0) + 1);
-                grossLinesAdded += countTextLines(args.Arguments?.body || args.Arguments?.repl || args.Arguments?.replacement);
+                const added = countTextLines(args.Arguments?.body || args.Arguments?.repl || args.Arguments?.replacement);
+                const deleted = countTextLines(args.Arguments?.target || args.Arguments?.old_content);
+                grossLinesAdded += added;
+                outcomeTracker.recordEdit({ filePath: rel, linesAdded: added, linesDeleted: deleted });
               }
             }
             pendingCmdKinds.push(null);
           } else if (name === 'run_command') {
             commandsRun += 1;
+            outcomeTracker.recordCommand();
             const cmdLine = String(args.CommandLine || args.commandLine || '');
-            pendingCmdKinds.push(COMMIT_CMD_RE.test(cmdLine) ? 'commit' : VERIFY_CMD_RE.test(cmdLine) ? 'verify' : 'other');
+            pendingCmdKinds.push(isCommitCommand(cmdLine) ? 'commit' : isVerifyCommand(cmdLine) ? 'verify' : 'other');
           } else if (name === 'invoke_subagent' || name === 'swarm' || name === 'run_workflow') {
             const parsed = parseSubagentToolCall(name, args, spec.label, currentTurnTriggers);
             if (parsed) { subagentCallsPending += 1; pendingSubagentCalls.push(parsed); }
@@ -302,10 +341,17 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       if (obj.status === 'ERROR' || obj.type === 'ERROR_MESSAGE') {
         const isHookBlock = errText.includes('hook') || /anti-bloat-guard|thrashing-watchdog|prod-safety-gate|sql-schema-guard|test-runner-guard|burncap-anti-bloat|burncap-thrashing/.test(content);
         if (isHookBlock) { hookBlocks += 1; hookBlockTimestamps.push(obj.created_at || lastEventTs); } else errorSteps += 1;
-      } else if (cmdKind === 'verify' && !/exited with code [1-9]\d*\b/i.test(content)) {
-        greenChecks += 1;
-      } else if (cmdKind === 'commit' && !/exited with code [1-9]\d*\b/i.test(content)) {
-        gitCommits += 1;
+        outcomeTracker.recordToolError();
+        if (cmdKind === 'verify') outcomeTracker.recordVerifyResult({ passed: false, hadEdits: editedFiles.size > 0 });
+        else if (cmdKind === 'commit') outcomeTracker.recordCommitResult({ passed: false });
+      } else if (cmdKind === 'verify') {
+        const passed = !isCommandOutputFailed(content, obj.status);
+        if (passed) greenChecks += 1;
+        outcomeTracker.recordVerifyResult({ passed, hadEdits: editedFiles.size > 0 });
+      } else if (cmdKind === 'commit') {
+        const passed = !isCommandOutputFailed(content, obj.status);
+        if (passed) gitCommits += 1;
+        outcomeTracker.recordCommitResult({ passed });
       }
 
       if (content.includes("The tool's output was truncated") || content.includes('Partial read (lines')) {
@@ -409,5 +455,6 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     lastStepCost: lastPt ? lastPt.stepCost || 0 : 0,
     counterfactualMaxCost: kpi.counterfactualMaxCost, maxSpecLabel: kpi.maxSpec?.label || '',
     penalties: kpi.penalties, stepsPerUnit: kpi.stepsPerUnit, score: kpi.score, grade: kpi.grade, timeline, bgTimeline,
+    outcome: finalizeOutcome(outcomeTracker, { totalCost: ownCost, userTurns, substantialReplies, commandsRun }),
   };
 }
