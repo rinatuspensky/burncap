@@ -3,10 +3,10 @@
   "displayName": "BurnCap",
   "logo": "assets/logo.svg",
   "version": "1.0.0",
-  "description": "BurnCap — контроль расхода токенов, квот и стоимости чата ($ API-экв.), защита от перегруза контекста и живой КПД (0–100).",
+  "description": "BurnCap — local-first token, quota & chat cost HUD ($ API-equiv.), 0-token context guards, and live efficiency score (0–100) for Antigravity. EN / RU / ES.",
   "suggestedPrompts": [
+    "/cost",
     "/цена",
-    "/цена сегодня",
-    "/цена разбери"
+    "/costo"
   ]
 }

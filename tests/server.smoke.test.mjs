@@ -60,15 +60,78 @@ test('core/session-reset: switches from /compact to new_chat at 4M tokens or 2+ 
   assert.equal(custom.thresholdTokens, 6_000_000);
 });
 
-test('core/i18n: normalizes languages and local date', () => {
+test('core/i18n: normalizes languages (ru/en/es) and local date', () => {
   assert.equal(normalizeLang('ru-RU'), 'ru');
   assert.equal(normalizeLang('en-GB'), 'en');
+  assert.equal(normalizeLang('es-ES'), 'es');
+  assert.equal(normalizeLang('es-MX'), 'es');
   assert.equal(normalizeLang('unknown'), 'ru');
   assert.equal(detectLangFromCommand('/цена'), 'ru');
   assert.equal(detectLangFromCommand('/cost'), 'en');
+  assert.equal(detectLangFromCommand('/costo'), 'es');
+  assert.equal(detectLangFromCommand('/coste hoy'), 'es');
   assert.match(getLocalDateStr(new Date(2026, 11, 11)), /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(getDict('ru').locale, 'ru-RU');
   assert.equal(getDict('en').locale, 'en-US');
+  assert.equal(getDict('es').locale, 'es-ES');
+});
+
+test('i18n: HUD dictionaries (ru/en/es) have full key parity and formatter outputs clean EN/ES', async () => {
+  const { pathToFileURL } = await import('node:url');
+  const jsDir = path.resolve(path.dirname(UI_HTML_PATH), 'assets', 'js');
+  const [{ RU_DICT }, { EN_DICT }, { ES_DICT }] = await Promise.all([
+    import(pathToFileURL(path.join(jsDir, 'i18n-ru.js')).href),
+    import(pathToFileURL(path.join(jsDir, 'i18n-en.js')).href),
+    import(pathToFileURL(path.join(jsDir, 'i18n-es.js')).href),
+  ]);
+  assert.deepEqual(Object.keys(EN_DICT).sort(), Object.keys(RU_DICT).sort());
+  assert.deepEqual(Object.keys(ES_DICT).sort(), Object.keys(RU_DICT).sort());
+
+  const { formatChatCard, detectUserTurnTriggers } = await import('../hooks/calc-chat-cost.mjs');
+  const esTriggers = detectUserTurnTriggers('/costo hoy');
+  assert.ok(esTriggers.some((t) => t.key === 'skill:cena:manual'));
+
+  const sampleStats = {
+    plannerSteps: 3,
+    currentWindow: 25_000,
+    stepMultiplier: 1.5,
+    cacheHitRate: 80,
+    isCodingMode: true,
+    editedFilesCount: 2,
+    substantialReplies: 2,
+    commandsRun: 1,
+    grandCost: 0.12,
+    ownCost: 0.12,
+    score: 92,
+    grade: 'A',
+    byModel: [{ label: 'Gemini 4 Neon', steps: 3, inp: 5000, cache: 20000, out: 1200, cost: 0.12, quotaKey: 'mid', quotaLabel: '🟡' }],
+    subByModel: [],
+    subagents: [],
+    modelSwitches: 0,
+    grandSteps: 3,
+    grandInp: 5000,
+    grandCache: 20000,
+    grandOut: 1200,
+    grandTotalTokens: 26200,
+    routingSavingsUsd: 0,
+    penalties: { pBloat: 0, pThrash: 0, pWindow: 2, pIdle: 0 },
+    truncatedToolOutputs: 0,
+    largeSpikeSteps: 0,
+    errorSteps: 0,
+    hookBlocks: 0,
+    repeatedFileEdits: 0,
+    flagshipRoutineSteps: 0,
+    totalProcessed: 26200,
+    compactCount: 0,
+  };
+
+  const enCard = formatChatCard(sampleStats, 'en');
+  assert.match(enCard, /Session Receipt/);
+  assert.doesNotMatch(enCard, /[А-Яа-яЁё]/, 'EN card must not contain Russian strings');
+
+  const esCard = formatChatCard(sampleStats, 'es');
+  assert.match(esCard, /Recibo del chat/);
+  assert.doesNotMatch(esCard, /[А-Яа-яЁё]/, 'ES card must not contain Russian strings');
 });
 
 test('core/pricing: resolves x2 tier threshold by key or label, falls back to 150K for flat models', () => {
@@ -87,6 +150,7 @@ test('ui.html: references external styles/app module and all JS modules pass syn
   const { buildHudJsBundle } = await import('../sidecars/hud/assets-handler.mjs');
   const vm = await import('node:vm');
   const bundle = buildHudJsBundle(path.resolve(path.dirname(UI_HTML_PATH), 'assets'));
+  assert.match(bundle, /\/\/ --- i18n-es\.js ---/);
   new vm.Script(bundle, { filename: 'app.bundle.js' });
   const jsDir = path.resolve(path.dirname(UI_HTML_PATH), 'assets', 'js');
   const { execFileSync } = await import('node:child_process');

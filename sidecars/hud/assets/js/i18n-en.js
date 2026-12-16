@@ -16,7 +16,7 @@ export const EN_DICT = {
   uiModeMinimal: 'Minimal',
   uiModeDetailed: 'Detailed',
   langLabel: 'Interface language',
-  langHint: 'Russian by default; switch anytime',
+  langHint: 'English, Русский & Español — switch anytime',
   themeLabel: 'Color theme',
   themeAutoOpt: 'Auto (Antigravity theme)',
   themeLight: 'Light',
@@ -295,4 +295,8 @@ export const EN_DICT = {
   aiIgnCatGen: 'gen',
   aiIgnCatSrc: 'code',
   aiIgnCatText: 'file',
+  feedbackTitle: '💬 Feedback & Bug Reports',
+  feedbackDesc: 'Spotted a bug, missing metric, or have an idea? Let us know in 1 click — it directly shapes BurnCap.',
+  feedbackBugBtn: '🐛 Report a bug',
+  feedbackIdeaBtn: '💡 Idea / Feedback',
 };

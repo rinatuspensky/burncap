@@ -1,15 +1,16 @@
 /**
- * BurnCap i18n module — Russian default (`ru`), English (`en`) ready,
+ * BurnCap i18n module — Russian (`ru`), English (`en`), Spanish (`es`),
  * structured so adding new locales requires only adding a dictionary entry.
  */
 
-export const SUPPORTED_LANGS = Object.freeze(['ru', 'en']);
+export const SUPPORTED_LANGS = Object.freeze(['ru', 'en', 'es']);
 export const DEFAULT_LANG = 'ru';
 
 export function normalizeLang(raw, fallback = DEFAULT_LANG) {
   const s = String(raw || '').trim().toLowerCase();
   if (s.startsWith('ru')) return 'ru';
   if (s.startsWith('en')) return 'en';
+  if (s.startsWith('es')) return 'es';
   return SUPPORTED_LANGS.includes(fallback) ? fallback : DEFAULT_LANG;
 }
 
@@ -17,6 +18,7 @@ export function detectLangFromCommand(text, fallback = DEFAULT_LANG) {
   const s = String(text || '').trim().toLowerCase();
   if (/^(\/)?(цена|cena)(?:\s|$|[:?!.])/i.test(s)) return 'ru';
   if (/^(\/)?cost(?:\s|$|[:?!.])/i.test(s)) return 'en';
+  if (/^(\/)?(costo|coste)(?:\s|$|[:?!.])/i.test(s)) return 'es';
   return normalizeLang(fallback, DEFAULT_LANG);
 }
 
@@ -171,6 +173,78 @@ export const DICT = {
       `> Active sessions: **${cnt}** • LLM steps: **${steps}** • Tokens processed: **\`${tok}\`**` +
       (sav ? ` • ⚡ Savings: **\`${sav}\`**` : ''),
     todayTbl: '> | Top Sessions | Steps | Peak Win | Files | Score | Cost |',
+  },
+  es: {
+    locale: 'es-ES',
+    noActiveChats: 'Sin chats activos',
+    quotaTiers: {
+      minimal: '🟢 Mínimo',
+      low: '🟢 Bajo',
+      mid: '🟡 Moderado',
+      high: '🟠 Alto',
+      max: '🔥 Máximo',
+    },
+    emptyChat: '> 💰 **Recibo del chat:** `$0.00` • Todavía no hay respuestas del modelo en este chat.',
+    chatTitle: 'Recibo del chat',
+    apiEquiv: 'equiv. API',
+    efficiency: 'Eficiencia',
+    window: 'Ventana',
+    contextTax: 'Impuesto de contexto',
+    cache: 'Caché',
+    mode: 'Modo',
+    modeCoding: (n) => `Código (${n} arch.)`,
+    modeResearch: (n) => `Análisis / Q&A (${n} resp.)`,
+    tblModel: 'Modelo / Agente',
+    tblSteps: 'Pasos',
+    tblFresh: 'Entrada nueva',
+    tblCache: 'Lectura caché',
+    tblOut: 'Salida',
+    tblCost: 'Costo est.',
+    tblQuota: 'Peso cuota',
+    subagents: (n) => `Subagentes (${n})`,
+    childQuota: '🟢 Hijo',
+    totalRow: 'Total del chat',
+    switches: (n) => ` (${n} cambios)`,
+    tokShort: 'tok.',
+    routingSavings: (usd, pct, maxLabel, maxUsd, ownUsd) =>
+      `⚡ **Ahorro al cambiar de modelo:** **\`−${usd}\` (\`−${pct}%\`)** — *solo con ${maxLabel} habría costado \`${maxUsd}\` en vez de \`${ownUsd}\`.*`,
+    unknownWarning: (list) =>
+      `⚠️ **Tarifa estimada:** modelo(s) desconocido(s) \`${list}\` calculados con tarifa base.`,
+    effHeader: (score) => `**📊 Eficiencia del chat (${score}/100):**`,
+    usefulCoding: (files, cmds, perFile) =>
+      `**Trabajo útil:** archivos editados: **${files}**, comandos: **${cmds}** → **\`${perFile}\` / archivo**.`,
+    usefulResearch: (outTok, replies, cmds, perReply) =>
+      `**Salida útil:** \`${outTok}\` tokens de respuesta (${replies} resp. detalladas, ${cmds} cmd.) → **\`${perReply}\` / resp.**`,
+    penBloat: (p, trunc, spikes) =>
+      `**Logs y volcados crudos (\`−${p} pts\`):** salidas truncadas: **${trunc}**, picos >14K tokens nuevos: **${spikes}**.`,
+    penThrash: (p, errs, blocks, reps) =>
+      `**Pasos en vacío y errores (\`−${p} pts\`):** errores de herramientas: **${errs}** (bloqueos guard: ${blocks}), ediciones repetidas: **${reps}**.`,
+    penWindow: (p, win, mult) =>
+      `**Costo de ventana (\`−${p} pts\`):** ventana \`${win}\` — cada turno cuesta **${mult}x** que al inicio.`,
+    topSpikesTitle: '**🔥 Top-3 picos de tokens:**',
+    spikeLine: (idx, tools, fresh, cost) =>
+      `Paso #${idx} · ${tools} · \`+${fresh}\` tok. nuevos (\`${cost}\`)`,
+    tipLabel: '💡 Consejo:',
+    tips: {
+      newChatUrgent: (proc, compacts) =>
+        `Contexto fatigado (${proc} tokens procesados${compacts >= 2 ? `, ${compacts} compactaciones` : ''}): guarda un resumen y abre un **chat nuevo** en vez de \`/compact\` para no perder calidad.`,
+      newChat: (proc, compacts) =>
+        `Ya pasaron ${proc} tokens por este chat${compacts >= 2 ? ` (${compacts} compactaciones)` : ''} — antes de la siguiente tarea conviene abrir un **chat nuevo** en vez de \`/compact\`.`,
+      red: (redK) => `Zona roja (>${redK}K): guarda el resumen y abre un **chat nuevo** o ejecuta \`/compact\` — cada paso cuesta 5–6x lo normal.`,
+      yellow: (yellowK) => `Zona amarilla (>${yellowK}K): conviene ejecutar \`/compact\` antes de la siguiente subtarea.`,
+      flagship: 'El modelo insignia hizo 4+ pasos con ventana grande — cambia a un modelo más ligero para ediciones rutinarias.',
+      bloat: 'La principal caída de eficiencia viene de leer archivos o logs grandes sin filtro (>14K tokens nuevos en un paso).',
+      approaching: (yellowK, leftK) => `Quedan ~${leftK}K tokens antes del umbral amarillo (${yellowK}K) — usa \`/compact\` al cambiar de tema.`,
+      good: 'Ritmo limpio: la caché de prompt funciona bien, puedes seguir en este chat.',
+    },
+    hookFooter: '*(⚡ Calculado con **0 tokens del modelo**. Para un análisis detallado, escribe `/costo analizar`)*',
+    noBrainDir: '> 📅 No se encontró la carpeta `brain/` de Antigravity.',
+    todayEmpty: (d) => `> 📅 **Hoy (${d}):** todavía 0 chats activos.`,
+    todayHeader: (d, cost, avg) => `> ### 📅 Resumen de hoy (${d}): \`${cost}\` • Eficiencia media: **${avg}/100**`,
+    todayMeta: (cnt, steps, tok, sav) =>
+      `> Sesiones activas: **${cnt}** • Pasos LLM: **${steps}** • Tokens: **\`${tok}\`**` +
+      (sav ? ` • ⚡ Ahorro: **\`${sav}\`**` : ''),
+    todayTbl: '> | Top chats del día | Pasos | Pico vent. | Archivos | Score | Costo |',
   },
 };
 

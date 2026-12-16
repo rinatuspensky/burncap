@@ -16,7 +16,7 @@ export const RU_DICT = {
   uiModeMinimal: 'Минималистичный',
   uiModeDetailed: 'Подробно',
   langLabel: 'Язык интерфейса',
-  langHint: 'Русский по умолчанию; можно переключить в любой момент',
+  langHint: 'Русский, English и Español — можно переключить в любой момент',
   themeLabel: 'Палитра виджета',
   themeAutoOpt: 'Авто (тема Antigravity)',
   themeLight: 'Светлая',
@@ -295,4 +295,8 @@ export const RU_DICT = {
   aiIgnCatGen: 'ген.',
   aiIgnCatSrc: 'код',
   aiIgnCatText: 'файл',
+  feedbackTitle: '💬 Обратная связь и баги',
+  feedbackDesc: 'Что-то сломалось, не хватает метрики или есть идея? Напиши в 1 клик — это помогает развивать BurnCap.',
+  feedbackBugBtn: '🐛 Сообщить о баге',
+  feedbackIdeaBtn: '💡 Идея / Отзыв',
 };

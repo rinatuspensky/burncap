@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getLocalDateStr } from '../../core/index.mjs';
+import { getDict, getLocalDateStr, loadBurnCapSettings } from '../../core/index.mjs';
 import { loadPricing, YELLOW_WINDOW, RED_WINDOW } from './pricing.mjs';
 import { BRAIN_DIR, analyzeSingleNoSubagents } from './analyzer.mjs';
 import { sliceConversationForDate } from './kpi-and-steps.mjs';
@@ -19,31 +19,37 @@ export function fmtUsd(n) {
   return `$${n.toFixed(2)}`;
 }
 
-export function formatChatCard(stats) {
+function resolveLang(lang) {
+  return lang || loadBurnCapSettings().lang || 'ru';
+}
+
+export function formatChatCard(stats, lang) {
+  const d = getDict(resolveLang(lang));
   if (!stats || stats.plannerSteps === 0) {
-    return '> 💰 **Чек чата:** `$0.00` • В этом чате ещё нет ответов модели.';
+    return d.emptyChat;
   }
 
   const winIcon = stats.currentWindow >= RED_WINDOW ? '🔴' : stats.currentWindow >= YELLOW_WINDOW ? '🟡' : '🟢';
   const taxIcon = stats.stepMultiplier >= 7.0 ? '🔴' : stats.stepMultiplier >= 3.6 ? '🟡' : '🟢';
   const winPct = Math.round((stats.currentWindow / RED_WINDOW) * 100);
   const modeLabel = stats.isCodingMode
-    ? `Coding (${stats.editedFilesCount} файл.)`
-    : `Research / Q&A (${stats.substantialReplies} отв.)`;
+    ? d.modeCoding(stats.editedFilesCount)
+    : d.modeResearch(stats.substantialReplies);
 
   const lines = [];
   const redK = Math.round(RED_WINDOW / 1000);
   const yellowK = Math.round(YELLOW_WINDOW / 1000);
-  lines.push(`> ### 💰 Чек чата: \`${fmtUsd(stats.grandCost)}\` (API-экв.) • КПД: **${stats.score} / 100 (${stats.grade})**`);
-  lines.push(`> \`${winIcon} Окно: ${fmtTokens(stats.currentWindow)} / ${redK}K (${winPct}%)\` • \`${taxIcon} Рост цены: ${stats.stepMultiplier}x\` • \`Кэш: ${stats.cacheHitRate}%\` • \`Режим: ${modeLabel}\``);
+  lines.push(`> ### 💰 ${d.chatTitle}: \`${fmtUsd(stats.grandCost)}\` (${d.apiEquiv}) • ${d.efficiency}: **${stats.score} / 100 (${stats.grade})**`);
+  lines.push(`> \`${winIcon} ${d.window}: ${fmtTokens(stats.currentWindow)} / ${redK}K (${winPct}%)\` • \`${taxIcon} ${d.contextTax}: ${stats.stepMultiplier}x\` • \`${d.cache}: ${stats.cacheHitRate}%\` • \`${d.mode}: ${modeLabel}\``);
   lines.push('>');
-  lines.push('> | Модель / Агент | Шагов LLM | Свежий вход | Чтение кэша | Выход | Стоимость | Вес лимита |');
+  lines.push(`> | ${d.tblModel} | ${d.tblSteps} | ${d.tblFresh} | ${d.tblCache} | ${d.tblOut} | ${d.tblCost} | ${d.tblQuota} |`);
   lines.push('> | :--- | :---: | :---: | :---: | :---: | :---: | :--- |');
 
   for (const m of stats.byModel) {
     const sharePct = stats.grandCost > 0 ? Math.round((m.cost / stats.grandCost) * 100) : 0;
+    const quotaLbl = m.quotaKey && d.quotaTiers?.[m.quotaKey] ? d.quotaTiers[m.quotaKey] : m.quotaLabel;
     lines.push(
-      `> | **${m.label}** | ${m.steps} | \`${fmtTokens(m.inp)}\` | \`${fmtTokens(m.cache)}\` | \`${fmtTokens(m.out)}\` | **\`${fmtUsd(m.cost)}\`** | ${m.quotaLabel} (${sharePct}%) |`,
+      `> | **${m.label}** | ${m.steps} | \`${fmtTokens(m.inp)}\` | \`${fmtTokens(m.cache)}\` | \`${fmtTokens(m.out)}\` | **\`${fmtUsd(m.cost)}\`** | ${quotaLbl} (${sharePct}%) |`,
     );
   }
 
@@ -53,9 +59,10 @@ export function formatChatCard(stats) {
       const routeEntry = (stats.routingMap || []).find(
         (r) => r.actualModelId === sm.modelId && r.requestedModel && r.requestedModel !== 'unknown' && r.requestedModel !== sm.modelId,
       );
-      const routeNote = routeEntry ? ` · *запрос \`${routeEntry.requestedModel}\`*` : '';
+      const routeNote = routeEntry ? ` · \`${routeEntry.requestedModel}\`` : '';
+      const subQuotaLbl = sm.quotaKey && d.quotaTiers?.[sm.quotaKey] ? d.quotaTiers[sm.quotaKey] : (sm.quotaLabel || d.childQuota);
       lines.push(
-        `> | ↳ Субагент: **${sm.label}** (\`${sm.modelId}\`${routeNote}) | ${sm.steps} | \`${fmtTokens(sm.inp)}\` | \`${fmtTokens(sm.cache)}\` | \`${fmtTokens(sm.out)}\` | **\`${fmtUsd(sm.cost)}\`** | ${sm.quotaLabel || '🟢 Дочерний'} (${subShare}%) |`,
+        `> | ↳ **${sm.label}** (\`${sm.modelId}\`${routeNote}) | ${sm.steps} | \`${fmtTokens(sm.inp)}\` | \`${fmtTokens(sm.cache)}\` | \`${fmtTokens(sm.out)}\` | **\`${fmtUsd(sm.cost)}\`** | ${subQuotaLbl} (${subShare}%) |`,
       );
     }
   } else if (stats.subagents.length > 0) {
@@ -65,104 +72,85 @@ export function formatChatCard(stats) {
     const subOut = stats.subagents.reduce((s, a) => s + a.totalOut, 0);
     const subSteps = stats.subagents.reduce((s, a) => s + a.plannerSteps, 0);
     lines.push(
-      `> | **Субагенты (${stats.subagents.length})** | ${subSteps} | \`${fmtTokens(subInp)}\` | \`${fmtTokens(subCache)}\` | \`${fmtTokens(subOut)}\` | **\`${fmtUsd(stats.subCost)}\`** | 🟢 Дочерние (${subShare}%) |`,
+      `> | **${d.subagents(stats.subagents.length)}** | ${subSteps} | \`${fmtTokens(subInp)}\` | \`${fmtTokens(subCache)}\` | \`${fmtTokens(subOut)}\` | **\`${fmtUsd(stats.subCost)}\`** | ${d.childQuota} (${subShare}%) |`,
     );
   }
 
-  const switchNote = stats.modelSwitches > 0 ? ` (${stats.modelSwitches} перекл.)` : '';
+  const switchNote = stats.modelSwitches > 0 ? d.switches(stats.modelSwitches) : '';
   lines.push(
-    `> | **Итого по чату${switchNote}** | **${stats.grandSteps}** | **\`${fmtTokens(stats.grandInp)}\`** | **\`${fmtTokens(stats.grandCache)}\`** | **\`${fmtTokens(stats.grandOut)}\`** | **\`${fmtUsd(stats.grandCost)}\`** | **${fmtTokens(stats.grandTotalTokens)} ток.** |`,
+    `> | **${d.totalRow}${switchNote}** | **${stats.grandSteps}** | **\`${fmtTokens(stats.grandInp)}\`** | **\`${fmtTokens(stats.grandCache)}\`** | **\`${fmtTokens(stats.grandOut)}\`** | **\`${fmtUsd(stats.grandCost)}\`** | **${fmtTokens(stats.grandTotalTokens)} ${d.tokShort}** |`,
   );
 
   if (stats.routingSavingsUsd >= 0.01 && stats.byModel.length > 1) {
     const savePct = Math.round((stats.routingSavingsUsd / stats.counterfactualMaxCost) * 100);
     lines.push('>');
     lines.push(
-      `> ⚡ **Экономия переключением моделей:** **\`−${fmtUsd(stats.routingSavingsUsd)}\` (\`−${savePct}%\`)** — *на одном ${stats.maxSpecLabel} вышло бы \`${fmtUsd(stats.counterfactualMaxCost)}\` вместо \`${fmtUsd(stats.ownCost)}\`.*`,
+      `> ${d.routingSavings(fmtUsd(stats.routingSavingsUsd), savePct, stats.maxSpecLabel, fmtUsd(stats.counterfactualMaxCost), fmtUsd(stats.ownCost))}`,
     );
   }
 
   lines.push('>');
-  lines.push(`> **📊 КПД чата (${stats.score}/100):**`);
+  lines.push(`> ${d.effHeader(stats.score)}`);
 
   if (stats.isCodingMode) {
     const perFile = stats.grandCost / Math.max(1, stats.editedFilesCount);
-    const locTag =
-      stats.grossLinesAdded > 0
-        ? `, строк: **+${stats.grossLinesAdded}** (\`${fmtUsd(stats.costPer1kLoc)} / 1K\` строк)`
-        : '';
-    const qaTag =
-      stats.greenChecks > 0 || stats.gitCommits > 0
-        ? `, проверок: **${stats.greenChecks}**, коммитов: **${stats.gitCommits}**`
-        : '';
-    lines.push(
-      `> - **Полезная работа:** изменено файлов: **${stats.editedFilesCount}**${locTag}, команд: **${stats.commandsRun}**${qaTag} → **\`${fmtUsd(perFile)}\` за файл**.`,
-    );
+    lines.push(`> - ${d.usefulCoding(stats.editedFilesCount, stats.commandsRun, fmtUsd(perFile))}`);
   } else {
     const perReply = stats.grandCost / Math.max(1, stats.substantialReplies || stats.userTurns || 1);
-    lines.push(
-      `> - **Полезный выход:** \`${fmtTokens(stats.grandOut)}\` токенов ответа (${stats.substantialReplies} развернутых отв., команд: ${stats.commandsRun}) → **\`${fmtUsd(perReply)}\` за ответ**.`,
-    );
+    lines.push(`> - ${d.usefulResearch(fmtTokens(stats.grandOut), stats.substantialReplies, stats.commandsRun, fmtUsd(perReply))}`);
   }
 
   const { pBloat, pThrash, pWindow, pIdle } = stats.penalties;
-  lines.push(
-    `> - **Сырые логи и дампы (\`−${pBloat} б.\`):** обрезок вывода: **${stats.truncatedToolOutputs}**, резких вбросов >14K свежих токенов: **${stats.largeSpikeSteps}**.`,
-  );
-  lines.push(
-    `> - **Холостые шаги и ошибки (\`−${pThrash + pIdle} б.\`):** ошибок инструментов: **${stats.errorSteps}** (стопов защиты: ${stats.hookBlocks}), повторных правок: **${stats.repeatedFileEdits}**.`,
-  );
-  lines.push(
-    `> - **Рост цены окна (\`−${pWindow} б.\`):** окно \`${fmtTokens(stats.currentWindow)}\` — каждый новый шаг стоит как **${stats.stepMultiplier}x** стартового.`,
-  );
+  lines.push(`> - ${d.penBloat(pBloat, stats.truncatedToolOutputs, stats.largeSpikeSteps)}`);
+  lines.push(`> - ${d.penThrash(pThrash + pIdle, stats.errorSteps, stats.hookBlocks, stats.repeatedFileEdits)}`);
+  lines.push(`> - ${d.penWindow(pWindow, fmtTokens(stats.currentWindow), stats.stepMultiplier)}`);
 
-  let tip = 'Кэш работает чисто, можно продолжать в этом чате.';
+  let tip = d.tips.good;
   const sr = stats.sessionReset;
   const processedTok = stats.totalProcessed ?? (stats.totalInp + stats.totalCache + stats.totalOut);
-  const compactNote = (stats.compactCount || 0) >= 2 ? `, сжатий: ${stats.compactCount}` : '';
+  const compacts = stats.compactCount || 0;
   if (sr?.shouldStartNewChat) {
-    if (stats.currentWindow >= RED_WINDOW) {
-      tip = `Прошло ${fmtTokens(processedTok)} токенов (окно >${redK}K${compactNote}) — сохрани итог и открой **новый чат** вместо \`/compact\`, иначе модель начнёт терять детали и чаще ошибаться.`;
-    } else {
-      tip = `Прошло ${fmtTokens(processedTok)} токенов${compactNote ? ` (${compactNote.slice(2)})` : ''} — перед следующей задачей лучше начать **новый чат** вместо \`/compact\`, чтобы сохранить качество.`;
-    }
+    tip = stats.currentWindow >= RED_WINDOW
+      ? d.tips.newChatUrgent(fmtTokens(processedTok), compacts)
+      : d.tips.newChat(fmtTokens(processedTok), compacts);
   } else if (stats.currentWindow >= RED_WINDOW) {
-    tip = `Красная зона (>${redK}K): сохрани итог и открой **новый чат** или вызови \`/compact\` — каждый шаг в 5–6 раз дороже нормы.`;
+    tip = d.tips.red(redK);
   } else if (stats.currentWindow >= YELLOW_WINDOW) {
-    tip = `Жёлтая зона (>${yellowK}K): перед следующей подзадачей выгодно сделать \`/compact\`.`;
+    tip = d.tips.yellow(yellowK);
   } else if (stats.flagshipRoutineSteps >= 4) {
-    tip = 'Флагман сделал 4+ шагов на большом окне — для рутинных правок переключись на Hydrogen / Flash.';
+    tip = d.tips.flagship;
   } else if (stats.truncatedToolOutputs >= 2 || stats.largeSpikeSteps >= 1) {
-    tip = 'Основная просадка КПД — чтение крупных файлов и логов без фильтра (`>14K` свежих токенов за шаг).';
+    tip = d.tips.bloat;
   } else if (stats.currentWindow >= YELLOW_WINDOW - 15_000) {
     const left = Math.round((YELLOW_WINDOW - stats.currentWindow) / 1000);
-    tip = `До жёлтого порога (${yellowK}K) осталось ~${left}K токенов — при смене темы сделай \`/compact\`.`;
+    tip = d.tips.approaching(yellowK, left);
   }
-  lines.push(`> - **💡 Совет:** ${tip}`);
+  lines.push(`> - **${d.tipLabel}** ${tip}`);
   if (stats.unpricedModels && stats.unpricedModels.length > 0) {
-    lines.push(`> - **⚠️ Нетарифицированные модели (посчитаны по fallback):** \`${stats.unpricedModels.join('`, `')}\``);
+    lines.push(`> - ${d.unknownWarning(stats.unpricedModels.join(', '))}`);
   }
 
   return lines.join('\n');
 }
 
-export function formatTodaySummary(pricing = loadPricing()) {
+export function formatTodaySummary(pricing = loadPricing(), lang) {
+  const d = getDict(resolveLang(lang));
   if (!fs.existsSync(BRAIN_DIR)) {
-    return '> 📅 Папка `brain/` не найдена.';
+    return d.noBrainDir;
   }
   const now = new Date();
   const todayStr = getLocalDateStr(now);
   const todayStartMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const dirs = fs.readdirSync(BRAIN_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
+  const dirs = fs.readdirSync(BRAIN_DIR, { withFileTypes: true }).filter((entry) => entry.isDirectory());
 
   const todayChats = [];
-  for (const d of dirs) {
-    const tf = path.join(BRAIN_DIR, d.name, '.system_generated', 'logs', 'transcript.jsonl');
+  for (const dir of dirs) {
+    const tf = path.join(BRAIN_DIR, dir.name, '.system_generated', 'logs', 'transcript.jsonl');
     if (!fs.existsSync(tf)) continue;
     const stat = fs.statSync(tf);
     if (stat.mtimeMs < todayStartMs) continue;
 
-    const single = analyzeSingleNoSubagents(d.name, tf, pricing);
+    const single = analyzeSingleNoSubagents(dir.name, tf, pricing);
     const daySlice = sliceConversationForDate(single, todayStr, pricing, stat.mtimeMs);
     if (daySlice && daySlice.steps > 0) {
       todayChats.push({
@@ -180,7 +168,7 @@ export function formatTodaySummary(pricing = loadPricing()) {
   }
 
   if (todayChats.length === 0) {
-    return `> 📅 **Расход за сегодня (${todayStr}):** пока 0 активных чатов.`;
+    return d.todayEmpty(todayStr);
   }
 
   todayChats.sort((a, b) => b.ownCost - a.ownCost);
@@ -191,15 +179,17 @@ export function formatTodaySummary(pricing = loadPricing()) {
   const avgScore = Math.round(todayChats.reduce((s, c) => s + c.score, 0) / todayChats.length);
 
   const lines = [];
+  lines.push(d.todayHeader(todayStr, fmtUsd(totalCost), avgScore));
   lines.push(
-    `> ### 📅 Сводка за сегодня (${todayStr}): \`${fmtUsd(totalCost)}\` • Средний КПД: **${avgScore}/100**`,
-  );
-  lines.push(
-    `> Активных сессий (вкл. сабагентов): **${todayChats.length}** • Шагов LLM: **${totalSteps}** • Токенов прокачано: **\`${fmtTokens(totalTokens)}\`**` +
-      (totalSavings >= 0.02 ? ` • ⚡ Сэкономлено переключением моделей: **\`${fmtUsd(totalSavings)}\`**` : ''),
+    d.todayMeta(
+      todayChats.length,
+      totalSteps,
+      fmtTokens(totalTokens),
+      totalSavings >= 0.02 ? fmtUsd(totalSavings) : '',
+    ),
   );
   lines.push('>');
-  lines.push('> | Топ чатов дня (ID) | Шагов | Пик окна | Файлов | КПД | Стоимость |');
+  lines.push(d.todayTbl);
   lines.push('> | :--- | :---: | :---: | :---: | :---: | :---: |');
 
   for (const c of todayChats.slice(0, 6)) {

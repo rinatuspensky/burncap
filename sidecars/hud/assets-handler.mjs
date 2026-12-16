@@ -10,6 +10,7 @@ const JS_BUNDLE_ORDER = [
   'state.js',
   'i18n-ru.js',
   'i18n-en.js',
+  'i18n-es.js',
   'i18n.js',
   'theme.js',
   'chart-helpers.js',

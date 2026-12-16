@@ -1,22 +1,22 @@
 ---
 name: cena
-description: "Расчёт стоимости чата Antigravity ($ API-экв., токены, сабагенты, лимит) и КПД (0–100). Триггеры: /cena, /цена, /cost, цена:, цена сегодня, /цена разбери."
+description: "Antigravity chat cost ($ API-equiv.), tokens, subagents, quota weight & efficiency score (0–100). Triggers: /cost, /cost today, /cost analyze, /cena, /цена, /цена сегодня, /цена разбери, /costo, /costo hoy, /costo analizar."
 ---
 
-# Стоимость и КПД чата (`/цена` / `/cena` / `/cost`)
+# Chat Cost & Efficiency (`/cost` / `/цена` / `/costo`)
 
-> **Примечание:** Короткие вызовы `/цена`, `/cena`, `/cost` и `/цена сегодня` перехватываются `PreInvocation`-хуком `calc-chat-cost.mjs` мгновенно с расходом **0 токенов**. Этот скилл срабатывает, когда пользователь вызвал `/cena` из меню или попросил живой разбор (`/цена разбери`).
+> **Note:** Short invocations (`/cost`, `/cost today`, `/цена`, `/цена сегодня`, `/costo`, `/costo hoy`) are intercepted instantly by the `PreInvocation` hook `calc-chat-cost.mjs` with **0 model tokens**. This skill runs when invoked from the menu or when an AI breakdown is requested (`/cost analyze`, `/цена разбери`, `/costo analizar`).
 
-## Шаги выполнения (Fast Path — 1 команда)
+## Steps (Fast Path — 1 command)
 
-1. Запусти готовый анализатор через `run_command` (НЕ читай `transcript.jsonl` вручную через `read_file`, чтобы не раздувать контекст!). Путь к скрипту — `hooks/calc-chat-cost.mjs` в корне папки этого плагина (обычно `$HOME/.gemini/config/plugins/chat-cost-hud/hooks/calc-chat-cost.mjs`):
-   - Для текущей беседы:
+1. Run the built-in analyzer via `run_command` (do NOT read `transcript.jsonl` manually with `read_file` to avoid bloating context). Script path is `hooks/calc-chat-cost.mjs` inside this plugin folder (usually `$HOME/.gemini/config/plugins/chat-cost-hud/hooks/calc-chat-cost.mjs`):
+   - Current conversation:
      ```bash
-     node "$HOME/.gemini/config/plugins/chat-cost-hud/hooks/calc-chat-cost.mjs" --conv "<Conversation ID из user_information>"
+     node "$HOME/.gemini/config/plugins/chat-cost-hud/hooks/calc-chat-cost.mjs" --conv "<Conversation ID from user_information>"
      ```
-   - Для сводки за весь сегодняшний день:
+   - Today's summary:
      ```bash
      node "$HOME/.gemini/config/plugins/chat-cost-hud/hooks/calc-chat-cost.mjs" --today
      ```
 
-2. Выведи полученную Markdown-карточку как есть и (если просили разбор) добавь 2–3 конкретные строчки: какой шаг/модель съел больше всего свежих токенов и как поднять КПД в этом чате.
+2. Output the Markdown card as-is and (if a breakdown was requested) add 2–3 concise actionable lines in the user's language (EN / RU / ES): which step/model burned the most fresh tokens and how to improve efficiency in this chat.

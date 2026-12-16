@@ -13,6 +13,7 @@ import { loadPricing, getBaseModelName } from './cost/pricing.mjs';
 import { analyzeConversation } from './cost/analyzer.mjs';
 import { sliceConversationForDate } from './cost/kpi-and-steps.mjs';
 import { formatChatCard, formatTodaySummary } from './cost/formatter.mjs';
+import { detectLangFromCommand, getDict, loadBurnCapSettings } from '../core/index.mjs';
 
 export {
   detectUserTurnTriggers,
@@ -82,8 +83,8 @@ if (isDirectRun) {
     if (matchReq) userText = matchReq[1].trim();
     const norm = userText.toLowerCase();
 
-    const isTodayCmd = /^(\/)?(цена|cena|cost)\s+(сегодня|день|today)\s*[?!.]*$/i.test(norm);
-    const isChatCmd = /^(\/)?(цена|cena|cost)\s*:?\s*[?!.]*$/i.test(norm);
+    const isTodayCmd = /^(\/)?(цена|cena|cost|costo|coste)\s+(сегодня|день|today|hoy|d[ií]a)\s*[?!.]*$/i.test(norm);
+    const isChatCmd = /^(\/)?(цена|cena|cost|costo|coste)\s*:?\s*[?!.]*$/i.test(norm);
 
     if (!isTodayCmd && !isChatCmd) {
       process.stdout.write('{}');
@@ -92,16 +93,18 @@ if (isDirectRun) {
 
     const pricing = loadPricing();
     const convId = String(input?.conversationId || 'unknown');
+    const lang = detectLangFromCommand(norm, loadBurnCapSettings().lang);
+    const dict = getDict(lang);
     const card = isTodayCmd
-      ? formatTodaySummary(pricing)
-      : formatChatCard(analyzeConversation(convId, input?.transcriptPath || '', pricing));
+      ? formatTodaySummary(pricing, lang)
+      : formatChatCard(analyzeConversation(convId, input?.transcriptPath || '', pricing), lang);
 
     process.stdout.write(
       JSON.stringify({
         injectSteps: [
           {
             errorMessage: {
-              userMessage: `${card}\n\n(⚡ BurnCap: 0 токенов модели. Нужен разбор с советами — напиши /цена разбери)`,
+              userMessage: `${card}\n\n${dict.hookFooter}`,
             },
           },
         ],
