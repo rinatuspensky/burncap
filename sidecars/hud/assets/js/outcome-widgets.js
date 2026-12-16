@@ -58,14 +58,14 @@ export function buildOutcomeStripHtml(outcome, fmtVal) {
   const commits = Math.max(0, Number(checks.commits) || 0);
 
   const parts = [
-    `<span class="outcome-diff"><span class="diff-add">+${added}</span>/<span class="diff-del">−${deleted}</span></span>`,
-    `<span>${esc(tr('outcomeReworkShort', reworkPct))}</span>`,
+    `<span class="outcome-diff" title="${esc(tr('outcomeDiffTip', added, deleted))}"><span class="diff-add">+${added}</span>/<span class="diff-del">−${deleted}</span></span>`,
+    `<span title="${esc(tr('outcomeReworkTip'))}">${esc(tr('outcomeReworkShort', reworkPct))}</span>`,
   ];
 
   if (green > 0 || commits > 0) {
-    parts.push(`<span class="outcome-ok">✓ ${esc(tr('outcomeChecksOk', green || commits))}</span>`);
+    parts.push(`<span class="outcome-ok" title="${esc(tr('outcomeChecksOkTip'))}">✓ ${esc(tr('outcomeChecksOk', green || commits))}</span>`);
   } else if (checks.unverified) {
-    parts.push(`<span class="outcome-warn">⚠ ${esc(tr('outcomeNoChecks'))}</span>`);
+    parts.push(`<span class="outcome-warn" title="${esc(tr('outcomeNoChecksTip'))}">⚠ ${esc(tr('outcomeNoChecks'))}</span>`);
   }
 
   return `<div class="outcome-strip">${parts.join('<span class="outcome-sep">·</span>')}</div>`;
@@ -151,10 +151,10 @@ export function buildOutcomeDetailCardHtml(outcome, fmtVal, cardId = 'outcome', 
   const zeroUsd = Math.max(0, Number(w.zeroDiffUsd) || 0);
 
   const wasteTags = [];
-  if (errUsd > 0) wasteTags.push(`${tr('outcomeWasteErr')}: ${fmt(errUsd)}`);
-  if (fixUsd > 0) wasteTags.push(`${tr('outcomeWasteFix')}: ${fmt(fixUsd)}`);
-  if (tierUsd > 0) wasteTags.push(`${tr('outcomeWaste2x')}: ${fmt(tierUsd)}`);
-  if (zeroUsd > 0) wasteTags.push(`${tr('outcomeWasteZero')}: ${fmt(zeroUsd)}`);
+  if (errUsd > 0) wasteTags.push({ text: `${tr('outcomeWasteErr')}: ${fmt(errUsd)}`, tip: tr('outcomeWasteErrTip') });
+  if (fixUsd > 0) wasteTags.push({ text: `${tr('outcomeWasteFix')}: ${fmt(fixUsd)}`, tip: tr('outcomeWasteFixTip') });
+  if (tierUsd > 0) wasteTags.push({ text: `${tr('outcomeWaste2x')}: ${fmt(tierUsd)}`, tip: tr('outcomeWaste2xTip') });
+  if (zeroUsd > 0) wasteTags.push({ text: `${tr('outcomeWasteZero')}: ${fmt(zeroUsd)}`, tip: tr('outcomeWasteZeroTip') });
 
   const checks = outcome.checks || {};
   const green = Math.max(0, Number(checks.green) || 0);
@@ -173,7 +173,7 @@ export function buildOutcomeDetailCardHtml(outcome, fmtVal, cardId = 'outcome', 
 
   const doneRow = isCode
     ? `
-      <div class="outcome-detail-row">
+      <div class="outcome-detail-row" title="${esc(tr('outcomeDoneTip'))}">
         <span class="outcome-detail-lbl">${esc(tr('outcomeDoneLbl'))}</span>
         <span class="outcome-detail-val"><span class="diff-add">+${added}</span> / <span class="diff-del">−${deleted}</span> · ${esc(tr('outcomeFilesCount', files))}${checksTail}</span>
       </div>`
@@ -182,30 +182,31 @@ export function buildOutcomeDetailCardHtml(outcome, fmtVal, cardId = 'outcome', 
   const rw = reworkLevel(reworkPct);
   const reworkRow = isCode && totalEdits > 0
     ? `
-      <div class="outcome-detail-row">
+      <div class="outcome-detail-row" title="${esc(tr('outcomeReworkTip'))}">
         <span class="outcome-detail-lbl">${esc(tr('outcomeReworkLbl'))}</span>
         <span class="outcome-detail-val">${esc(tr('outcomeReworkDesc', reworkPct))} <span class="outcome-inline-pill ${rw.cls}">${esc(tr(rw.key))}</span></span>
       </div>`
     : '';
 
   const wasteTagsHtml = wasteTags.length
-    ? `<div class="outcome-waste-tags">${wasteTags.map((t) => `<span class="outcome-waste-tag">${esc(t)}</span>`).join(' · ')}</div>`
+    ? `<div class="outcome-waste-tags">${wasteTags.map((t) => `<span class="outcome-waste-tag" title="${esc(t.tip)}">${esc(t.text)}</span>`).join(' · ')}</div>`
     : '';
 
   const adviceItems = buildOutcomeAdvice(outcome, fmt, extra);
   const adviceHtml = adviceItems.map((item) => `<div class="tip ${item.cls}">${esc(item.text)}</div>`).join('');
   const modeBadge = isCode ? tr('outcomeModeCode') : tr('outcomeModeChat');
+  const modeTip = isCode ? tr('outcomeModeCodeTip') : tr('outcomeModeChatTip');
 
   return `
     <div class="card${isCardCollapsed(cardId) ? ' is-collapsed' : ''}" data-card-id="${esc(cardId)}">
       <div class="card-head" style="margin-bottom:6px">
-        <div class="card-title">${esc(tr('outcomeCardTitle'))} <span class="title-pill">${esc(modeBadge)}</span></div>
+        <div class="card-title">${esc(tr('outcomeCardTitle'))} <span class="title-pill" title="${esc(modeTip)}">${esc(modeBadge)}</span></div>
         ${collapseBtnHtml(cardId)}
       </div>
       <div class="card-body">
         <div class="outcome-detail-grid">
           ${doneRow}
-          <div class="outcome-detail-row">
+          <div class="outcome-detail-row" title="${esc(tr('outcomeWasteRowTip'))}">
             <span class="outcome-detail-lbl">${esc(tr('outcomeWasteLbl'))}</span>
             <span class="outcome-detail-val">
               <strong class="${wasteBadgeClass(wastePct)} outcome-inline-pill">${fmt(wasteTotal)} (${wastePct}%)</strong>
@@ -236,5 +237,8 @@ export function buildChatSublineHtml(outcomeSummary) {
   let status = '';
   if (green > 0) status = ' · <span class="outcome-ok">✓</span>';
   else if (outcomeSummary.unverified) status = ' · <span class="outcome-warn">⚠</span>';
-  return `<div class="chat-subline"><span class="diff-add">+${added}</span>/<span class="diff-del">−${deleted}</span>${status}</div>`;
+  const tip = green > 0
+    ? `${tr('outcomeDiffTip', added, deleted)} · ${tr('outcomeChecksOkTip')}`
+    : (outcomeSummary.unverified ? `${tr('outcomeDiffTip', added, deleted)} · ${tr('outcomeNoChecksTip')}` : tr('outcomeDiffTip', added, deleted));
+  return `<div class="chat-subline" title="${esc(tip)}"><span class="diff-add">+${added}</span>/<span class="diff-del">−${deleted}</span>${status}</div>`;
 }

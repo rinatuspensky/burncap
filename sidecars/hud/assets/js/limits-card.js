@@ -108,8 +108,9 @@ export function buildLimitsCard(d) {
       ? `<div class="bar-pace-over" style="left:${t.pct.toFixed(1)}%;width:${overFillWidth.toFixed(1)}%;background:${overCol}" title="${esc(tr('windowTimeTip', t.pct.toFixed(0)))}"></div>`
       : '';
     const rightText = t ? t.label : (usedPct === 0 ? tr('windowNotStarted') : `${fmtQuota(effUsedUnits)} ${tr('quotaUnits')}`);
+    const rowTip = winKey === '5h' ? tr('pool5hTip') : tr('pool7dTip');
     return `
-      <div class="bar-wrap" style="margin-bottom:8px">
+      <div class="bar-wrap" style="margin-bottom:8px" title="${esc(rowTip)}">
         <div class="bar-label">
           <span><strong>${esc(label)}</strong> <span style="margin-left:6px;color:${labelCol};font-weight:700">${usedPct.toFixed(0)}%</span></span>
           <span class="muted">${esc(rightText)}</span>
@@ -186,7 +187,7 @@ export function buildLimitsCard(d) {
       <summary>${esc(tr('quotaDetails7d', fmtUsd(w7.totalCost || 0)))}</summary>
       <table style="margin-top:6px">
         <thead>
-          <tr><th>${esc(tr('thModel'))}</th><th class="num" title="${esc(tr('thQuotaUnitsTip'))}">${esc(tr('th5h'))}</th><th class="num" title="${esc(tr('thQuotaUnitsTip'))}">${esc(tr('th7d'))}</th><th class="num">${esc(tr('thUsd7d'))}</th></tr>
+          <tr><th>${esc(tr('thModel'))}</th><th class="num" title="${esc(tr('thQuotaUnitsTip'))}">${esc(tr('th5h'))}</th><th class="num" title="${esc(tr('thQuotaUnitsTip'))}">${esc(tr('th7d'))}</th><th class="num" title="${esc(tr('thCostTip'))}">${esc(tr('thUsd7d'))}</th></tr>
         </thead>
         <tbody>${allRowsHtml}</tbody>
       </table>

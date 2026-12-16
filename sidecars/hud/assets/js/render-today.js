@@ -17,7 +17,7 @@ function formatEntityLimitCell(item, d, dayLim, dayQPerUsd, isEntityGroup) {
   const p7 = dayLim.window7d > 0 ? (quota / dayLim.window7d) * 100 : 0;
 
   let pct = d.totalCost > 0 ? (cost / d.totalCost) * 100 : 0;
-  let tip = `${p5.toFixed(1)}% (5h) · ${p7.toFixed(1)}% (7d)`;
+  let tip = `${p5.toFixed(1)}% (${tr('th5h')}) · ${p7.toFixed(1)}% (${tr('th7d')})`;
   let barCls = '';
   let txtCls = '';
 
@@ -52,10 +52,10 @@ function formatEntityCostCell(item, dayLim, dayQPerUsd) {
   const p5 = dayLim.window5h > 0 ? (quota / dayLim.window5h) * 100 : 0;
   const p7 = dayLim.window7d > 0 ? (quota / dayLim.window7d) * 100 : 0;
   if (ui.heroUnitMode === 'quota') {
-    const tip = `${fmtUsd(cost)} · 5h: ${p5.toFixed(1)}% · 7d: ${p7.toFixed(1)}%`;
+    const tip = `${fmtUsd(cost)} · ${tr('th5h')}: ${p5.toFixed(1)}% · ${tr('th7d')}: ${p7.toFixed(1)}%`;
     return `<td class="num" title="${esc(tip)}"><strong>${p7.toFixed(1)}%</strong></td>`;
   }
-  const tip = `5h: ${p5.toFixed(1)}% · 7d: ${p7.toFixed(1)}%`;
+  const tip = `${tr('th5h')}: ${p5.toFixed(1)}% · ${tr('th7d')}: ${p7.toFixed(1)}%`;
   return `<td class="num" title="${esc(tip)}"><strong>${fmtUsd(cost)}</strong></td>`;
 }
 
@@ -98,7 +98,7 @@ function buildBreakdownRows(d, mode, dayLim, dayQPerUsd) {
     const hasOut = Boolean(c.outcomeSummary && typeof c.outcomeSummary === 'object');
     const wPct = hasOut ? Math.max(0, Math.round(Number(c.outcomeSummary.wastePct) || 0)) : null;
     const wasteCell = wPct !== null
-      ? `<span class="waste-pill ${wasteBadgeClass(wPct)}">${wPct}%</span>`
+      ? `<span class="waste-pill ${wasteBadgeClass(wPct)}" title="${esc(tr('thWasteTip'))}">${wPct}%</span>`
       : '<span class="muted">—</span>';
     return `
       <tr class="clickable-row" data-conv="${esc(c.id)}">
@@ -189,9 +189,9 @@ export function renderToday(d) {
           <thead>
             <tr>
               <th>${esc(entityColLabel)}</th>
-              <th class="num">${esc(tr('thTokens'))}</th>
-              <th class="num">${esc(thirdColLabel)}</th>
-              <th class="num">${esc(costColLabel)}</th>
+              <th class="num" title="${esc(tr('thTokensTip'))}">${esc(tr('thTokens'))}</th>
+              <th class="num" title="${esc(mode === 'chats' ? tr('thWasteTip') : tr('thLimitShareTip'))}">${esc(thirdColLabel)}</th>
+              <th class="num" title="${esc(ui.heroUnitMode === 'quota' ? tr('thQuotaPctTip') : tr('thCostTip'))}">${esc(costColLabel)}</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -237,9 +237,9 @@ export function renderToday(d) {
       </div>
       ${daySavBreakdownHtml}
       <div class="kpi-grid cols-3">
-        <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(tr('todaySessions'))}</div><div class="kpi-cell-val">${d.count || 0}</div></div>
-        <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(tr('todaySteps'))}</div><div class="kpi-cell-val">${d.totalSteps || 0}</div></div>
-        <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(tr('todayTokens'))}</div><div class="kpi-cell-val">${fmtTokens(d.totalTokens || 0)}</div></div>
+        <div class="kpi-cell" title="${esc(tr('todaySessionsTip'))}"><div class="kpi-cell-lbl">${esc(tr('todaySessions'))}</div><div class="kpi-cell-val">${d.count || 0}</div></div>
+        <div class="kpi-cell" title="${esc(tr('todayStepsTip'))}"><div class="kpi-cell-lbl">${esc(tr('todaySteps'))}</div><div class="kpi-cell-val">${d.totalSteps || 0}</div></div>
+        <div class="kpi-cell" title="${esc(tr('todayTokensTip'))}"><div class="kpi-cell-lbl">${esc(tr('todayTokens'))}</div><div class="kpi-cell-val">${fmtTokens(d.totalTokens || 0)}</div></div>
       </div>
       ${buildOutcomeStripHtml(d.outcome, fmtDayVal)}
     </div>

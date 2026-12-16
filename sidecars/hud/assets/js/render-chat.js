@@ -13,10 +13,10 @@ import {
   shortModelLabel,
   modelBandColor,
 } from './state.js';
-import { tr, collapseBtnHtml, fmtTime, buildTip } from './i18n.js';
+import { tr, collapseBtnHtml, fmtTime } from './i18n.js';
 import { buildBreakdownCard } from './chart-helpers.js';
 import { buildPlotPoints, buildChartBlock } from './chart.js';
-import { updateCompactBadge, renderPenaltyRow, buildTriggerCard } from './chat-widgets.js';
+import { updateCompactBadge, buildTriggerCard } from './chat-widgets.js';
 import { buildLimitsCard, bindLimitsCard } from './limits-card.js';
 import { buildWasteBadgeHtml, buildOutcomeStripHtml, buildOutcomeDetailCardHtml } from './outcome-widgets.js';
 
@@ -105,8 +105,6 @@ export function renderChat(data) {
     ? tr('tierFlatTip')
     : (tierMult > 1 ? tr('tierOverTip', fmtTokens(capInfo.cap), tierMult) : tr('tierBaseTip', fmtTokens(capInfo.cap), capInfo.mult));
 
-  const tipObj = buildTip(s, capInfo, sr);
-  const p = s.penalties || {};
   const showModeToggle = isDetailed && ui.chartView !== 'overview';
   const prevChartView = ui.chartView;
   if (!isDetailed) ui.chartView = 'overview';
@@ -182,14 +180,18 @@ export function renderChat(data) {
       ${buildBreakdownCard(tlRaw)}
       <div class="card${isCardCollapsed('models') ? ' is-collapsed' : ''}" data-card-id="models">
         <div class="card-head" style="margin-bottom:6px">
-          <div class="card-title">${esc(tr('modelsTitle'))} <span class="title-pill">${esc(tr('switchesPill', s.modelSwitches))}</span></div>
+          <div class="card-title">${esc(tr('modelsTitle'))} <span class="title-pill" title="${esc(tr('switchesPillTip'))}">${esc(tr('switchesPill', s.modelSwitches))}</span></div>
           ${collapseBtnHtml('models')}
         </div>
         <div class="card-body">
           <table>
             <thead>
               <tr>
-                <th>${esc(tr('thModel'))}</th><th class="num">${esc(tr('thSteps'))}</th><th class="num">${esc(tr('thIn'))}</th><th class="num">${esc(tr('thCache'))}</th><th class="num">$</th>
+                <th>${esc(tr('thModel'))}</th>
+                <th class="num" title="${esc(tr('thStepsTip'))}">${esc(tr('thSteps'))}</th>
+                <th class="num" title="${esc(tr('thInTip'))}">${esc(tr('thIn'))}</th>
+                <th class="num" title="${esc(tr('thCacheTip'))}">${esc(tr('thCache'))}</th>
+                <th class="num" title="${esc(tr('thCostTip'))}">$</th>
               </tr>
             </thead>
             <tbody>${modelRows}</tbody>
@@ -199,21 +201,6 @@ export function renderChat(data) {
       ${buildTriggerCard(s.triggerBreakdown, 'triggers', 'triggersTitle', s.webSearch)}
     `;
   }
-
-  const kpdCardHtml = isDetailed ? `
-    <div class="card${isCardCollapsed('kpd') ? ' is-collapsed' : ''}" data-card-id="kpd">
-      <div class="card-head" style="margin-bottom:4px">
-        <div class="card-title">${esc(tr('kpdTitle'))} <span class="title-pill">${s.score}/100</span></div>
-        ${collapseBtnHtml('kpd')}
-      </div>
-      <div class="card-body">
-        ${renderPenaltyRow(tr('penBloat'), p.pBloat || 0, tr('penBloatMeta', s.truncatedToolOutputs || 0, s.largeSpikeSteps || 0))}
-        ${renderPenaltyRow(tr('penThrash'), (p.pThrash || 0) + (p.pIdle || 0), tr('penThrashMeta', s.errorSteps || 0, s.hookBlocks || 0, s.repeatedFileEdits || 0, p.pIdle || 0, s.stepsPerUnit || 0))}
-        ${renderPenaltyRow(tr('penWindow'), p.pWindow || 0, `${s.stepMultiplier}x`)}
-        <div class="tip ${tipObj.cls}">${esc(tipObj.text)}</div>
-      </div>
-    </div>
-  ` : '';
 
   const chatPct5 = heroLim5 > 0 ? (chatQuota / heroLim5) * 100 : 0;
   const chatPct7 = heroLim7 > 0 ? (chatQuota / heroLim7) * 100 : 0;
@@ -274,7 +261,7 @@ export function renderChat(data) {
       ${buildOutcomeStripHtml(s.outcome, fmtVal)}
     </div>
     ${ui.lastTodayData ? buildLimitsCard(ui.lastTodayData) : ''}
-    ${chartCardHtml}${isDetailed ? buildOutcomeDetailCardHtml(s.outcome, fmtVal, 'chat_outcome', { cacheRebuildPct, modelSwitches: s.modelSwitches }) : ''}${detailedTablesHtml}${isDetailed ? kpdCardHtml : ''}
+    ${chartCardHtml}${isDetailed ? buildOutcomeDetailCardHtml(s.outcome, fmtVal, 'chat_outcome', { cacheRebuildPct, modelSwitches: s.modelSwitches }) : ''}${detailedTablesHtml}
   `;
 
   root.querySelectorAll('[data-view]').forEach((btn) => {

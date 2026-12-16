@@ -148,9 +148,9 @@ export function buildTriggerCard(triggers, cardId, titleKey, webSearch = null) {
       for (const a of subs) {
         const aName = a.typeName || a.role || tr('bgTag');
         const aRole = a.role && a.role !== aName ? ` (${a.role})` : '';
-        const wsBadge = a.webSearchHits > 0 ? ` · 🌐×${a.webSearchHits}` : '';
+        const wsBadge = a.webSearchHits > 0 ? ` · <span title="${esc(tr('webSearchTip'))}">🌐×${a.webSearchHits}</span>` : '';
         subItems.push(`<div class="trig-ex-item" style="cursor:default">
-          <span class="trig-ex-title">🤖 <b>${esc(aName)}</b>${esc(aRole)} · ${a.steps || 0} ${esc(tr('thSteps').toLowerCase())}${esc(wsBadge)}</span>
+          <span class="trig-ex-title">🤖 <b>${esc(aName)}</b>${esc(aRole)} · ${a.steps || 0} ${esc(tr('thSteps').toLowerCase())}${wsBadge}</span>
           <span class="trig-ex-val">${fmtUsd(a.cost || 0)}</span>
         </div>`);
         for (const c of a.children || []) {
@@ -203,9 +203,9 @@ export function buildTriggerCard(triggers, cardId, titleKey, webSearch = null) {
           <thead>
             <tr>
               <th>${esc(tr('thTrigger'))}</th>
-              <th class="num">${esc(tr('thHits'))}</th>
-              <th class="num">${esc(tr('thAvg'))}</th>
-              <th class="num">${esc(tr('thTotal'))}</th>
+              <th class="num" title="${esc(tr('thHitsTip'))}">${esc(tr('thHits'))}</th>
+              <th class="num" title="${esc(tr('thAvgTip'))}">${esc(tr('thAvg'))}</th>
+              <th class="num" title="${esc(tr('thTotalTip'))}">${esc(tr('thTotal'))}</th>
             </tr>
           </thead>
           <tbody>${rows}${wsRowHtml}</tbody>

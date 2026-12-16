@@ -54,17 +54,30 @@ export function buildBreakdownCard(timeline) {
   const grand = inTotal + outTotal;
   if (!grand) return '';
 
+  const catTipMap = {
+    inpCacheRebuild: 'catRebuildTip',
+    inpDocs: 'catDocsTip',
+    inpCode: 'catCodeTip',
+    inpTerm: 'catTermTip',
+    inpUser: 'catUserTip',
+    outTools: 'catToolsTip',
+    outThink: 'catThinkTip',
+    outText: 'catTextTip',
+  };
+
   function renderGroup(title, items, sum) {
     if (!sum) return '';
     const shareOfGrand = Math.round((sum / grand) * 100);
     const barHtml = items.map((x) => {
       const pct = Math.max(1.2, (x.val / sum) * 100);
-      return `<div class="stack-seg" style="width:${pct.toFixed(2)}%;background:${x.color}" title="${esc(catLabel(x))}: ${fmtTokens(x.val)} (${Math.round((x.val / sum) * 100)}%)"></div>`;
+      const hint = catTipMap[x.key] ? ` — ${tr(catTipMap[x.key])}` : '';
+      return `<div class="stack-seg" style="width:${pct.toFixed(2)}%;background:${x.color}" title="${esc(catLabel(x))}: ${fmtTokens(x.val)} (${Math.round((x.val / sum) * 100)}%)${esc(hint)}"></div>`;
     }).join('');
     const rowsHtml = items.map((x) => {
       const pct = Math.round((x.val / sum) * 100);
+      const tip = catTipMap[x.key] ? tr(catTipMap[x.key]) : '';
       return `
-        <div class="bd-row">
+        <div class="bd-row"${tip ? ` title="${esc(tip)}"` : ''}>
           <span class="bd-left">
             <span class="bd-dot" style="background:${x.color}"></span>
             <span class="bd-name">${esc(catLabel(x))}</span>
