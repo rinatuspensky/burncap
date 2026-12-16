@@ -278,9 +278,12 @@ export function buildChartBlock(timeline, bgTimeline = []) {
       segments[segments.length - 1].count++; segments[segments.length - 1].end = i;
     } else segments.push({ label: lbl, start: i, end: i, count: 1 });
   }
-  const ribbonHtml = segments.map((seg) => {
-    const pct = (seg.count / n) * 100, col = modelBandColor(seg.label);
-    return `<div class="ribbon-seg" style="width:${pct.toFixed(2)}%;background:${col}28;border:1px solid ${col}66" title="${esc(tr('ribbonTip', seg.label, seg.start + 1, seg.end + 1))}">${pct >= 14 ? esc(seg.label) : ''}</div>`;
+  const ribbonHtml = segments.map((seg, idx) => {
+    const leftPct = idx === 0 ? 0 : xPct(seg.start);
+    const rightPct = idx === segments.length - 1 ? 100 : xPct(segments[idx + 1].start);
+    const pct = Math.max(0, rightPct - leftPct);
+    const col = modelBandColor(seg.label);
+    return `<div class="ribbon-seg" style="width:${pct.toFixed(2)}%;min-width:4px;background:${col}28;border:1px solid ${col}66" title="${esc(tr('ribbonTip', seg.label, seg.start + 1, seg.end + 1))}">${pct >= 14 ? esc(seg.label) : ''}</div>`;
   }).join('');
 
   let leftAxisHtml = '';
