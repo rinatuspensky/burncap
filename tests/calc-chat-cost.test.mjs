@@ -295,11 +295,16 @@ test('watchdog messages: red alert distinguishes near-threshold vs already-over-
   const near = buildAlertInstruction({ ...base, currentWindow: 195_000 });
   assert.ok(near.includes('**BurnCap · Скоро станет в 2 раза дороже**'), 'below 200K should warn about upcoming x2');
   assert.ok(near.includes('спасёт от двойной цены'));
+  assert.ok(near.includes('Контекст: **195K** · Прогнано: **1.5M** · Сжатий: **0**'));
 
-  const over = buildAlertInstruction({ ...base, currentWindow: 203_000 });
-  assert.ok(over.includes('**BurnCap · Дальше в 2 раза дороже**'), 'at 203K/200K must state already x2');
-  assert.ok(over.includes('вернуть обычную цену шага'));
-  assert.ok(!over.includes('Скоро станет'));
+  const over = buildAlertInstruction({ ...base, currentWindow: 203_000, compactCount: 2, preferNewChat: true });
+  assert.ok(over.includes('**BurnCap · Пора в новый чат**'));
+  assert.ok(over.includes('Контекст: **203K** · Прогнано: **1.5M** · Сжатий: **2**'));
+
+  const overCompact = buildAlertInstruction({ ...base, currentWindow: 203_000 });
+  assert.ok(overCompact.includes('**BurnCap · Дальше в 2 раза дороже**'), 'at 203K/200K must state already x2');
+  assert.ok(overCompact.includes('вернуть обычную цену шага'));
+  assert.ok(!overCompact.includes('Скоро станет'));
 
   const flatOver = buildAlertInstruction({
     ...base,

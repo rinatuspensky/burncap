@@ -16,7 +16,7 @@ export function buildHardStopBanner(opts) {
         : 'контекст раздулся';
 
   if (preferNewChat) {
-    return `🛑 Чат переполнен — ${costPart}. Нажми «Новый чат» в BurnCap или напиши ещё раз, чтобы продолжить.`;
+    return `🛑 Чат переполнен — ${costPart}. Нажми «Новый чат» в BurnCap, напиши /compact или отправь сообщение ещё раз, чтобы продолжить.`;
   }
 
   return `🛑 Чат переполнен — ${costPart}. Напиши /compact, чтобы сжать, или отправь сообщение ещё раз.`;
@@ -33,6 +33,7 @@ export function buildAlertInstruction(opts) {
     currentWindow,
     effectiveSteps,
     totalProcessed,
+    compactCount = 0,
     hardStopWindow,
     tieredMultiplier,
     isHeavyModel,
@@ -86,6 +87,15 @@ export function buildAlertInstruction(opts) {
     alertLines.push('Напиши `/compact` — история сожмётся, а шаги станут дешевле без потери качества.');
   }
 
+  const statsParts = [
+    currentWindow > 0 ? `Контекст: **${fmtTokens(currentWindow)}**` : `Шагов: **${effectiveSteps || 0}**`,
+  ];
+  if (totalProcessed > 0) {
+    statsParts.push(`Прогнано: **${fmtTokens(totalProcessed)}**`);
+  }
+  statsParts.push(`Сжатий: **${Number(compactCount) || 0}**`);
+  alertLines.push('', statsParts.join(' · '));
+
   if (modelHint) alertLines.push(modelHint);
 
   const alertType = targetTier === 'red' || isSevereFatigue ? 'CAUTION' : 'WARNING';
@@ -93,7 +103,7 @@ export function buildAlertInstruction(opts) {
     `> [!${alertType}]`,
     `> ${alertHeadline}`,
     '>',
-    ...alertLines.map((line) => `> ${line}`),
+    ...alertLines.map((line) => (line ? `> ${line}` : '>')),
   ].join('\n');
 
   const winLabel = currentWindow > 0 ? `${fmtTokens(currentWindow)} токенов` : `${effectiveSteps} шагов`;
