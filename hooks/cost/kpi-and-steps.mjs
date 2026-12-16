@@ -361,12 +361,7 @@ export function buildTriggerBreakdown(triggerMap) {
   }));
 }
 
-/**
- * Extracts per-day metrics for a conversation on `targetDateStr` (YYYY-MM-DD in local time).
- * Prevents multi-day conversations from attributing historical steps/costs/compacts to today.
- * Returns null if the conversation has 0 own steps on `targetDateStr`.
- */
-export function sliceConversationForDate(stats, targetDateStr, pricing, fallbackMtimeMs = 0) {
+function sliceConversationByPredicate(stats, isInRange, pricing) {
   if (!stats || !stats.plannerSteps) return null;
 
   const mainTimeline = Array.isArray(stats.timeline) ? stats.timeline : [];
@@ -374,21 +369,14 @@ export function sliceConversationForDate(stats, targetDateStr, pricing, fallback
     ? stats.bgTimeline.filter((b) => b && b.source === 'parallel' && (!b.convId || b.convId === stats.convId))
     : [];
 
-  const isOnDate = (ts) => {
-    const ms = ts ? Date.parse(ts) : NaN;
-    const effMs = Number.isFinite(ms) ? ms : fallbackMtimeMs;
-    if (!Number.isFinite(effMs) || effMs <= 0) return false;
-    return getLocalDateStr(new Date(effMs)) === targetDateStr;
-  };
-
   const todayMain = [];
   const todayMainFlags = [];
   for (const p of mainTimeline) {
-    const hit = isOnDate(p.ts);
+    const hit = isInRange(p.ts);
     todayMainFlags.push(hit);
     if (hit) todayMain.push(p);
   }
-  const todayParallel = ownParallel.filter((b) => isOnDate(b.ts));
+  const todayParallel = ownParallel.filter((b) => isInRange(b.ts));
 
   const totalOwnTimelineSteps = mainTimeline.length + ownParallel.length;
   const todaySteps = todayMain.length + todayParallel.length;
@@ -396,10 +384,12 @@ export function sliceConversationForDate(stats, targetDateStr, pricing, fallback
 
   const isFullConversation = totalOwnTimelineSteps > 0 && todaySteps === totalOwnTimelineSteps;
   if (isFullConversation) {
+    const quotaUnits = [...mainTimeline, ...ownParallel].reduce((s, p) => s + Number(p.stepQuota || 0), 0);
     return {
       isPartialDay: false,
       steps: stats.plannerSteps,
       cost: stats.ownCost,
+      quotaUnits,
       tokens: (stats.totalInp || 0) + (stats.totalCache || 0) + (stats.totalOut || 0),
       maxWindow: stats.maxWindow || 0,
       routingSavings: stats.routingSavingsUsd || 0,
@@ -413,6 +403,7 @@ export function sliceConversationForDate(stats, targetDateStr, pricing, fallback
 
   const todayAll = [...todayMain, ...todayParallel];
   let cost = 0;
+  let quotaUnits = 0;
   let tokens = 0;
   let maxWindow = 0;
   const modelsUsed = new Map();
@@ -423,6 +414,7 @@ export function sliceConversationForDate(stats, targetDateStr, pricing, fallback
     const out = Number(p.out || 0);
     const win = Number(p.win || inp + cache);
     cost += Number(p.stepCost || 0);
+    quotaUnits += Number(p.stepQuota || 0);
     tokens += inp + cache + out;
     if (win > maxWindow) maxWindow = win;
     const mKey = p.modelId || p.model || 'unknown';
@@ -470,12 +462,13 @@ export function sliceConversationForDate(stats, targetDateStr, pricing, fallback
   }
 
   const hookBlockTimestamps = Array.isArray(stats.hookBlockTimestamps) ? stats.hookBlockTimestamps : null;
-  const hookBlocks = hookBlockTimestamps ? hookBlockTimestamps.filter((ts) => isOnDate(ts)).length : 0;
+  const hookBlocks = hookBlockTimestamps ? hookBlockTimestamps.filter((ts) => isInRange(ts)).length : 0;
 
   return {
     isPartialDay: true,
     steps: todaySteps,
     cost,
+    quotaUnits,
     tokens,
     maxWindow,
     routingSavings,
@@ -485,4 +478,39 @@ export function sliceConversationForDate(stats, targetDateStr, pricing, fallback
     hookBlocks,
     triggers: [],
   };
+}
+
+/**
+ * Extracts per-day metrics for a conversation on `targetDateStr` (YYYY-MM-DD in local time).
+ * Prevents multi-day conversations from attributing historical steps/costs/compacts to today.
+ * Returns null if the conversation has 0 own steps on `targetDateStr`.
+ */
+export function sliceConversationForDate(stats, targetDateStr, pricing, fallbackMtimeMs = 0) {
+  return sliceConversationByPredicate(
+    stats,
+    (ts) => {
+      const ms = ts ? Date.parse(ts) : NaN;
+      const effMs = Number.isFinite(ms) ? ms : fallbackMtimeMs;
+      if (!Number.isFinite(effMs) || effMs <= 0) return false;
+      return getLocalDateStr(new Date(effMs)) === targetDateStr;
+    },
+    pricing,
+  );
+}
+
+/**
+ * Extracts rolling-period metrics for a conversation since `sinceMs` (inclusive).
+ * Returns null if the conversation has 0 own steps since `sinceMs`.
+ */
+export function sliceConversationForSince(stats, sinceMs, pricing, fallbackMtimeMs = 0) {
+  return sliceConversationByPredicate(
+    stats,
+    (ts) => {
+      const ms = ts ? Date.parse(ts) : NaN;
+      const effMs = Number.isFinite(ms) ? ms : fallbackMtimeMs;
+      if (!Number.isFinite(effMs) || effMs <= 0) return false;
+      return effMs >= sinceMs;
+    },
+    pricing,
+  );
 }

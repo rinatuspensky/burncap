@@ -229,6 +229,13 @@ test('server: security, CORS, convId validation, and settings persistence', asyn
   assert.ok(today.limits?.pools?.gemini?.['7d'], '/api/today must return resolved pools');
   assert.equal(today.limits.pools.gemini['7d'].resetAt, expired7d + 7 * 24 * 3600 * 1000);
   assert.equal(today.poolCalibration.gemini['7d'].resetAt, expired7d + 7 * 24 * 3600 * 1000);
+  assert.equal(today.period, 'today');
+  assert.ok(Array.isArray(today.projects), '/api/today must return projects array');
+  assert.ok(Array.isArray(today.folders), '/api/today must return folders array');
+
+  const week = await (await fetch(`${base}/api/today?period=7d`)).json();
+  assert.equal(week.period, '7d');
+  assert.ok(Array.isArray(week.projects), '/api/today?period=7d must return projects array');
 
   const s3 = await (await fetch(`${base}/api/settings`)).json();
   assert.equal(s3.settings.poolCalibration.gemini['7d'].resetAt, expired7d + 7 * 24 * 3600 * 1000);

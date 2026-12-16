@@ -2,6 +2,102 @@ import { ui, getQuotaLimits, persistServerPrefs, fmtTokens, fmtUsd, esc, kpiClas
 import { tr, collapseBtnHtml } from './i18n.js';
 import { buildTriggerCard } from './chat-widgets.js';
 
+function formatEntityLimitCell(item, d, dayLim, dayQPerUsd, isEntityGroup) {
+  const budget = Number(d?.projectBudgetUsd || 0);
+  const cost = Number(item.cost || 0);
+  const quota = Number(item.quotaUnits || 0) > 0 ? Number(item.quotaUnits) : cost * dayQPerUsd;
+  const p5 = dayLim.window5h > 0 ? (quota / dayLim.window5h) * 100 : 0;
+  const p7 = dayLim.window7d > 0 ? (quota / dayLim.window7d) * 100 : 0;
+
+  let pct = d.totalCost > 0 ? (cost / d.totalCost) * 100 : 0;
+  let tip = `${p5.toFixed(1)}% (5h) · ${p7.toFixed(1)}% (7d)`;
+  let barCls = '';
+  let txtCls = '';
+
+  if (isEntityGroup && budget > 0) {
+    pct = (cost / budget) * 100;
+    tip = tr('budgetPctTip', Math.round(pct), budget);
+    if (pct >= 100) {
+      barCls = 'danger';
+      txtCls = 'ent-pct-danger';
+    } else if (pct >= 80) {
+      barCls = 'warn';
+      txtCls = 'ent-pct-warn';
+    }
+  } else if (ui.heroUnitMode === 'quota') {
+    pct = p7;
+  }
+
+  const widthPct = Math.max(2, Math.min(100, Math.round(pct)));
+  const pctLabel = pct >= 10 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`;
+  return `
+    <td class="num" title="${esc(tip)}">
+      <span class="ent-bar-wrap">
+        <span class="ent-bar-track"><span class="ent-bar-fill ${barCls}" style="width:${widthPct}%"></span></span>
+        <span class="${txtCls}" style="font-size:11px;min-width:34px;text-align:right">${pctLabel}</span>
+      </span>
+    </td>`;
+}
+
+function formatEntityCostCell(item, dayLim, dayQPerUsd) {
+  const cost = Number(item.cost || 0);
+  const quota = Number(item.quotaUnits || 0) > 0 ? Number(item.quotaUnits) : cost * dayQPerUsd;
+  const p5 = dayLim.window5h > 0 ? (quota / dayLim.window5h) * 100 : 0;
+  const p7 = dayLim.window7d > 0 ? (quota / dayLim.window7d) * 100 : 0;
+  if (ui.heroUnitMode === 'quota') {
+    const tip = `${fmtUsd(cost)} · 5h: ${p5.toFixed(1)}% · 7d: ${p7.toFixed(1)}%`;
+    return `<td class="num" title="${esc(tip)}"><strong>${p7.toFixed(1)}%</strong></td>`;
+  }
+  const tip = `5h: ${p5.toFixed(1)}% · 7d: ${p7.toFixed(1)}%`;
+  return `<td class="num" title="${esc(tip)}"><strong>${fmtUsd(cost)}</strong></td>`;
+}
+
+function buildBreakdownRows(d, mode, dayLim, dayQPerUsd) {
+  if (mode === 'projects') {
+    return (d.projects || []).map((p) => {
+      const name = p.name || tr('noProject');
+      const parts = [];
+      if (p.foldersCount > 0) parts.push(tr('foldersCountShort', p.foldersCount));
+      parts.push(tr('chatsCountShort', p.chatsCount));
+      return `
+        <tr>
+          <td><strong>${esc(name)}</strong><div class="muted" style="font-size:10.5px">${esc(parts.join(' · '))}</div></td>
+          <td class="num">${fmtTokens(p.tokens)}</td>
+          ${formatEntityLimitCell(p, d, dayLim, dayQPerUsd, true)}
+          ${formatEntityCostCell(p, dayLim, dayQPerUsd)}
+        </tr>`;
+    }).join('');
+  }
+
+  if (mode === 'folders') {
+    return (d.folders || []).map((f) => {
+      const name = f.name || tr('noFolder');
+      const subParts = [];
+      if (f.projectName) subParts.push(f.projectName);
+      subParts.push(tr('chatsCountShort', f.chatsCount));
+      return `
+        <tr title="${esc(f.path || name)}">
+          <td><strong>${esc(name)}</strong><div class="muted" style="font-size:10.5px">${esc(subParts.join(' · '))}</div></td>
+          <td class="num">${fmtTokens(f.tokens)}</td>
+          ${formatEntityLimitCell(f, d, dayLim, dayQPerUsd, true)}
+          ${formatEntityCostCell(f, dayLim, dayQPerUsd)}
+        </tr>`;
+    }).join('');
+  }
+
+  return (d.topChats || []).map((c) => {
+    const wsLabel = c.folderName || c.projectName || '';
+    const subLine = wsLabel ? `${wsLabel} · ${c.title}` : c.title;
+    return `
+      <tr class="clickable-row" data-conv="${esc(c.id)}">
+        <td><strong>${esc(c.shortId)}</strong><div class="muted" style="font-size:10.5px">${esc(subLine)}</div></td>
+        <td class="num">${fmtTokens(c.tokens)}</td>
+        ${formatEntityLimitCell(c, d, dayLim, dayQPerUsd, false)}
+        ${formatEntityCostCell(c, dayLim, dayQPerUsd)}
+      </tr>`;
+  }).join('');
+}
+
 export function renderToday(d) {
   ui.lastTodayData = d;
   const isDetailed = ui.uiMode === 'detailed';
@@ -12,16 +108,9 @@ export function renderToday(d) {
     return;
   }
 
-  let rows = '';
-  for (const c of (d.topChats || [])) {
-    rows += `
-      <tr class="clickable-row" data-conv="${esc(c.id)}">
-        <td><strong>${esc(c.shortId)}</strong><div class="muted" style="font-size:10.5px">${esc(c.title)}</div></td>
-        <td class="num">${fmtTokens(c.maxWindow)}</td>
-        <td class="num"><span class="${kpiClass(c.score)}" style="padding:1px 6px;border-radius:999px;font-size:11px">${c.score}</span></td>
-        <td class="num"><strong>${fmtUsd(c.cost)}</strong></td>
-      </tr>`;
-  }
+  const period = d.period === '7d' ? '7d' : 'today';
+  if (ui.todayPeriod !== period) ui.todayPeriod = period;
+  const mode = ui.todayGroupMode || 'projects';
 
   const dayLim = getQuotaLimits(d?.quotaLimits);
   const w7q = d?.limits?.window7d?.totalQuota || 0;
@@ -61,17 +150,35 @@ export function renderToday(d) {
     ? `<div style="display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11px;color:var(--muted);margin:-2px 0 10px 0">${daySavParts.join('')}</div>`
     : '';
 
-  const todayChatsCard = d.count > 0 ? `
+  const entityColLabel = mode === 'projects'
+    ? tr('thProject')
+    : mode === 'folders'
+      ? tr('thFolder')
+      : tr('thChat');
+  const costColLabel = ui.heroUnitMode === 'quota' ? tr('thQuotaPct') : '$';
+  const rows = buildBreakdownRows(d, mode, dayLim, dayQPerUsd);
+
+  const breakdownCard = d.count > 0 ? `
     <div class="card${isCardCollapsed('top_chats') ? ' is-collapsed' : ''}" data-card-id="top_chats">
-      <div class="card-head" style="margin-bottom:6px">
-        <div class="card-title">${esc(tr('topChatsTitle'))} <span class="title-pill">${esc(tr('topChatsPill'))}</span></div>
-        ${collapseBtnHtml('top_chats')}
+      <div class="today-card-head">
+        <div class="card-title">${esc(tr('spendingTitle'))}</div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <div class="seg" role="group">
+            <button type="button" class="seg-btn${mode === 'projects' ? ' active' : ''}" data-today-group="projects">${esc(tr('groupProjects'))}</button>
+            <button type="button" class="seg-btn${mode === 'folders' ? ' active' : ''}" data-today-group="folders">${esc(tr('groupFolders'))}</button>
+            <button type="button" class="seg-btn${mode === 'chats' ? ' active' : ''}" data-today-group="chats">${esc(tr('groupChats'))}</button>
+          </div>
+          ${collapseBtnHtml('top_chats')}
+        </div>
       </div>
       <div class="card-body">
         <table>
           <thead>
             <tr>
-              <th>${esc(tr('thChat'))}</th><th class="num">${esc(tr('thPeakWin'))}</th><th class="num">${esc(tr('thKpd'))}</th><th class="num">$</th>
+              <th>${esc(entityColLabel)}</th>
+              <th class="num">${esc(tr('thTokens'))}</th>
+              <th class="num">${esc(tr('thLimitShare'))}</th>
+              <th class="num">${esc(costColLabel)}</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -85,14 +192,26 @@ export function renderToday(d) {
   const dayUnitPill = ui.heroUnitMode === 'quota'
     ? `<span class="hero-unit-pill">${esc(tr('heroUnitUsd'))} | <b>${esc(tr('heroUnitQuota'))}</b></span>`
     : `<span class="hero-unit-pill"><b>${esc(tr('heroUnitUsd'))}</b> | ${esc(tr('heroUnitQuota'))}</span>`;
+  const subQuotaLbl = period === '7d' ? tr('ofQuota7d') : tr('ofQuotaDate', d.date);
+  const subUsdLbl = period === '7d' ? tr('for7d') : tr('forDate', d.date);
   const dayHeroMainHtml = ui.heroUnitMode === 'quota'
     ? `<span class="cost-val" style="font-size:21px">${dayPct5.toFixed(1)}% <span class="muted" style="font-size:14px">/ ${dayPct7.toFixed(1)}%</span></span>
-       <span class="cost-sub">${esc(tr('ofQuotaDate', d.date))}</span> ${dayUnitPill}`
+       <span class="cost-sub">${esc(subQuotaLbl)}</span> ${dayUnitPill}`
     : `<span class="cost-val">~${fmtUsd(d.totalCost)}</span>
-       <span class="cost-sub" title="${esc(tr('apiEquivTip'))}">${esc(tr('forDate', d.date))}</span> ${dayUnitPill}`;
+       <span class="cost-sub" title="${esc(tr('apiEquivTip'))}">${esc(subUsdLbl)}</span> ${dayUnitPill}`;
 
   root.className = '';
   root.innerHTML = `
+    <div class="today-toolbar">
+      <div class="seg" role="group">
+        <button type="button" class="seg-btn${period === 'today' ? ' active' : ''}" data-today-period="today">${esc(tr('periodToday'))}</button>
+        <button type="button" class="seg-btn${period === '7d' ? ' active' : ''}" data-today-period="7d">${esc(tr('period7d'))}</button>
+      </div>
+      <div class="seg" role="group" title="${esc(tr('toggleUnitTip'))}">
+        <button type="button" class="seg-btn${ui.heroUnitMode === 'usd' ? ' active' : ''}" data-today-unit="usd">$</button>
+        <button type="button" class="seg-btn${ui.heroUnitMode === 'quota' ? ' active' : ''}" data-today-unit="quota">%</button>
+      </div>
+    </div>
     <div class="hero">
       <div class="hero-top">
         <div class="cost-group">
@@ -110,7 +229,7 @@ export function renderToday(d) {
         <div class="kpi-cell"><div class="kpi-cell-lbl">${esc(tr('todayTokens'))}</div><div class="kpi-cell-val">${fmtTokens(d.totalTokens)}</div></div>
       </div>
     </div>
-    ${todayChatsCard}
+    ${breakdownCard}
     ${isDetailed ? buildTriggerCard(d.triggerBreakdown, 'today_triggers', 'triggersDayTitle') : ''}
   `;
 
@@ -122,13 +241,44 @@ export function renderToday(d) {
     });
   });
 
+  root.querySelectorAll('[data-today-period]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.getAttribute('data-today-period') === '7d' ? '7d' : 'today';
+      if (next === ui.todayPeriod) return;
+      ui.todayPeriod = next;
+      try { localStorage.setItem('chat_cost_hud_today_period_v1', next); } catch {}
+      ui.onRefresh();
+    });
+  });
+
+  root.querySelectorAll('[data-today-group]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.getAttribute('data-today-group');
+      if (!next || next === ui.todayGroupMode) return;
+      ui.todayGroupMode = next;
+      try { localStorage.setItem('chat_cost_hud_today_group_v1', next); } catch {}
+      if (ui.lastTodayData) renderToday(ui.lastTodayData);
+    });
+  });
+
+  const setUnitMode = (next) => {
+    ui.heroUnitMode = next;
+    try { localStorage.setItem('chat_cost_hud_hero_unit_v1', next); } catch {}
+    persistServerPrefs({ heroUnitMode: next });
+    if (ui.lastTodayData) renderToday(ui.lastTodayData);
+  };
+
+  root.querySelectorAll('[data-today-unit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.getAttribute('data-today-unit') === 'quota' ? 'quota' : 'usd';
+      if (next !== ui.heroUnitMode) setUnitMode(next);
+    });
+  });
+
   const todayToggle = document.getElementById('today-cost-toggle');
   if (todayToggle) {
     todayToggle.addEventListener('click', () => {
-      ui.heroUnitMode = ui.heroUnitMode === 'usd' ? 'quota' : 'usd';
-      try { localStorage.setItem('chat_cost_hud_hero_unit_v1', ui.heroUnitMode); } catch {}
-      persistServerPrefs({ heroUnitMode: ui.heroUnitMode });
-      if (ui.lastTodayData) renderToday(ui.lastTodayData);
+      setUnitMode(ui.heroUnitMode === 'usd' ? 'quota' : 'usd');
     });
   }
 }

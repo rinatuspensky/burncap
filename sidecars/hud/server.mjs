@@ -240,10 +240,11 @@ export function createHudServer(options = {}) {
     }
 
     if (pathname === '/api/today') {
+      const period = urlObj.searchParams.get('period') === '7d' ? '7d' : 'today';
       const todayPayload =
         activeAgent.id === 'codex'
-          ? getTodayDataForCodex(activeAgent, settingsPath)
-          : { agent: 'antigravity', ...getTodayData(BRAIN_DIR, ANNOTATIONS_DIR, settingsPath) };
+          ? getTodayDataForCodex(activeAgent, settingsPath, { period })
+          : { agent: 'antigravity', ...getTodayData(BRAIN_DIR, ANNOTATIONS_DIR, settingsPath, { period }) };
       sendJson(res, { ...todayPayload, theme: getTheme() });
       return;
     }

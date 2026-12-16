@@ -7,7 +7,7 @@ const __dirname = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A
 const HOOKS_DIR = path.resolve(__dirname, '..', '..', 'hooks');
 const CORE_DIR = path.resolve(__dirname, '..', '..', 'core');
 
-const { analyzeConversation, getBaseModelName, sliceConversationForDate } = await import(
+const { analyzeConversation, getBaseModelName, sliceConversationForDate, sliceConversationForSince } = await import(
   pathToFileURL(path.join(HOOKS_DIR, 'calc-chat-cost.mjs')).href
 );
 const {
@@ -16,15 +16,17 @@ const {
   loadPricing,
   resolvePoolWindows,
   getLocalDateStr,
+  detectWorkspaceFromTranscript,
+  resolveWorkspaceFromPaths,
 } = await import(
   pathToFileURL(path.join(CORE_DIR, 'index.mjs')).href
 );
 
 const todayConvCache = new Map();
-let todayResultCache = { at: 0, settingsKey: '', date: '', value: null };
+let todayResultCache = { at: 0, settingsKey: '', date: '', period: 'today', value: null };
 
 export function invalidateTodayCache() {
-  todayResultCache = { at: 0, settingsKey: '', date: '', value: null };
+  todayResultCache = { at: 0, settingsKey: '', date: '', period: 'today', value: null };
 }
 
 function addModelQuota(map, baseModel, step) {
@@ -130,7 +132,77 @@ function aggregateDayTriggers(chats) {
   }));
 }
 
-export function getTodayData(brainDir, annotationsDir, settingsPath) {
+function buildChatRow(id, title, slice, stats, workspace) {
+  if (!slice || slice.steps <= 0) return null;
+  const ws = workspace || {};
+  return {
+    id,
+    shortId: id.slice(0, 8),
+    title,
+    steps: slice.steps,
+    maxWindow: slice.maxWindow,
+    editedFiles: stats.editedFilesCount,
+    score: stats.score,
+    grade: stats.grade,
+    cost: slice.cost,
+    quotaUnits: Number(slice.quotaUnits || 0),
+    savings: slice.savings || 0,
+    routingSavings: slice.routingSavings || 0,
+    compactSavings: slice.compactSavings || 0,
+    compactCount: slice.compactCount || 0,
+    hookBlocks: slice.hookBlocks || 0,
+    tokens: slice.tokens || 0,
+    triggers: Array.isArray(slice.triggers) ? slice.triggers : [],
+    subagentTriggers: Array.isArray(stats.subagentTriggers) ? stats.subagentTriggers : [],
+    projectKey: ws.projectKey || '__none__',
+    projectName: ws.projectName || '',
+    folderKey: ws.folderKey || '__none__',
+    folderName: ws.folderName || '',
+    folderPath: ws.folderPath || '',
+  };
+}
+
+function aggregateByEntity(chats, keyField, nameField, pathField = '') {
+  const map = new Map();
+  for (const c of chats) {
+    const key = c[keyField] || '__none__';
+    let b = map.get(key);
+    if (!b) {
+      b = {
+        key,
+        name: c[nameField] || '',
+        path: pathField ? (c[pathField] || '') : '',
+        projectName: c.projectName || '',
+        cost: 0,
+        quotaUnits: 0,
+        tokens: 0,
+        steps: 0,
+        chatsCount: 0,
+        folderKeys: new Set(),
+        scoreSum: 0,
+      };
+      map.set(key, b);
+    }
+    b.cost += Number(c.cost || 0);
+    b.quotaUnits += Number(c.quotaUnits || 0);
+    b.tokens += Number(c.tokens || 0);
+    b.steps += Number(c.steps || 0);
+    b.chatsCount += 1;
+    b.scoreSum += Number(c.score || 0);
+    if (c.folderKey && c.folderKey !== '__none__') b.folderKeys.add(c.folderKey);
+  }
+  return [...map.values()]
+    .map(({ folderKeys, scoreSum, ...rest }) => ({
+      ...rest,
+      foldersCount: folderKeys.size,
+      avgScore: rest.chatsCount > 0 ? Math.round(scoreSum / rest.chatsCount) : 0,
+    }))
+    .sort((a, b) => b.cost - a.cost || b.tokens - a.tokens)
+    .slice(0, 30);
+}
+
+export function getTodayData(brainDir, annotationsDir, settingsPath, opts = {}) {
+  const period = opts?.period === '7d' ? '7d' : 'today';
   const now = new Date();
   const nowMs = now.getTime();
   const todayStr = getLocalDateStr(now);
@@ -140,6 +212,7 @@ export function getTodayData(brainDir, annotationsDir, settingsPath) {
     todayResultCache.value &&
     todayResultCache.settingsKey === settingsKey &&
     todayResultCache.date === todayStr &&
+    todayResultCache.period === period &&
     nowMs - todayResultCache.at < 2500
   ) {
     return todayResultCache.value;
@@ -151,7 +224,10 @@ export function getTodayData(brainDir, annotationsDir, settingsPath) {
   const quotaLimits = {
     window5h: Number(settings?.quotaLimits?.window5h || pricing?.quotaLimits?.window5h || 150),
     window7d: Number(settings?.quotaLimits?.window7d || pricing?.quotaLimits?.window7d || 1000),
+    claudeWindow5h: Number(settings?.quotaLimits?.claudeWindow5h || pricing?.quotaLimits?.claudeWindow5h || 14),
+    claudeWindow7d: Number(settings?.quotaLimits?.claudeWindow7d || pricing?.quotaLimits?.claudeWindow7d || 50),
   };
+  const projectBudgetUsd = Number(settings?.projectBudgetUsd || 0);
 
   if (!fs.existsSync(brainDir)) {
     const resolvedEmpty = resolvePoolWindows({ steps: [], poolCalibration: settings.poolCalibration, quotaLimits, nowMs });
@@ -159,8 +235,9 @@ export function getTodayData(brainDir, annotationsDir, settingsPath) {
       try { saveBurnCapSettings({ poolCalibration: resolvedEmpty.updatedCalibration }, settingsPath); } catch { /* Non-critical */ }
     }
     return {
-      date: getLocalDateStr(), count: 0, topChats: [], totalCost: 0, totalSteps: 0, totalTokens: 0, totalSavings: 0, avgScore: 0,
-      quotaLimits,
+      period, date: todayStr, count: 0, projects: [], folders: [], topChats: [],
+      totalCost: 0, totalSteps: 0, totalTokens: 0, totalSavings: 0, avgScore: 0,
+      projectBudgetUsd, quotaLimits,
       poolCalibration: resolvedEmpty.calibrationChanged ? resolvedEmpty.updatedCalibration : settings.poolCalibration,
       limits: {
         window5h: { totalQuota: 0, totalCost: 0, totalSteps: 0, totalTokens: 0, byModel: [] },
@@ -196,23 +273,15 @@ export function getTodayData(brainDir, annotationsDir, settingsPath) {
       ) {
         const stats = analyzeConversation(d.name, tf, pricing, new Set(), 3);
         if (!stats || stats.plannerSteps === 0) {
-          todayConvCache.set(d.name, { mtimeMs: st.mtimeMs, size: st.size, pricingKey, todayStr, chatRow: null, steps7d: [] });
+          todayConvCache.set(d.name, { mtimeMs: st.mtimeMs, size: st.size, pricingKey, todayStr, chatRowToday: null, chatRow7d: null, steps7d: [] });
           continue;
         }
+        const title = extractChatTitle(tf, d.name, annotationsDir);
+        const workspace = detectWorkspaceFromTranscript(tf);
         const daySlice = isTodayCandidate ? sliceConversationForDate(stats, todayStr, pricing, st.mtimeMs) : null;
-        const chatRow = daySlice
-          ? {
-              id: d.name, shortId: d.name.slice(0, 8), title: extractChatTitle(tf, d.name, annotationsDir),
-              steps: daySlice.steps, maxWindow: daySlice.maxWindow, editedFiles: stats.editedFilesCount,
-              score: stats.score, grade: stats.grade, cost: daySlice.cost,
-              savings: daySlice.savings,
-              routingSavings: daySlice.routingSavings, compactSavings: daySlice.compactSavings,
-              compactCount: daySlice.compactCount, hookBlocks: daySlice.hookBlocks,
-              tokens: daySlice.tokens,
-              triggers: daySlice.triggers,
-              subagentTriggers: Array.isArray(stats.subagentTriggers) ? stats.subagentTriggers : [],
-            }
-          : null;
+        const weekSlice = isWithin7d ? sliceConversationForSince(stats, cutoff7d, pricing, st.mtimeMs) : null;
+        const chatRowToday = buildChatRow(d.name, title, daySlice, stats, workspace);
+        const chatRow7d = buildChatRow(d.name, title, weekSlice, stats, workspace);
         const steps7d = [];
         for (const p of stats.timeline || []) {
           const stepMs = p.ts ? Date.parse(p.ts) : NaN;
@@ -223,12 +292,13 @@ export function getTodayData(brainDir, annotationsDir, settingsPath) {
             stepQuota: p.stepQuota || 0, stepCost: p.stepCost || 0, inp: p.inp || 0, cache: p.cache || 0, out: p.out || 0,
           });
         }
-        cached = { mtimeMs: st.mtimeMs, size: st.size, pricingKey, todayStr, chatRow, steps7d };
+        cached = { mtimeMs: st.mtimeMs, size: st.size, pricingKey, todayStr, chatRowToday, chatRow7d, steps7d };
         if (todayConvCache.size > 600) todayConvCache.clear();
         todayConvCache.set(d.name, cached);
       }
 
-      if (isTodayCandidate && cached.chatRow) chats.push(cached.chatRow);
+      const activeRow = period === '7d' ? cached.chatRow7d : cached.chatRowToday;
+      if (activeRow) chats.push(activeRow);
 
       if (isWithin7d && cached.steps7d.length > 0) {
         for (const p of cached.steps7d) {
@@ -248,6 +318,7 @@ export function getTodayData(brainDir, annotationsDir, settingsPath) {
   }
 
   const result = {
+    period,
     date: todayStr,
     count: chats.length,
     totalCost: chats.reduce((s, c) => s + c.cost, 0),
@@ -259,22 +330,27 @@ export function getTodayData(brainDir, annotationsDir, settingsPath) {
     totalCompactCount: chats.reduce((s, c) => s + (c.compactCount || 0), 0),
     totalHookBlocks: chats.reduce((s, c) => s + (c.hookBlocks || 0), 0),
     avgScore: chats.length > 0 ? Math.round(chats.reduce((s, c) => s + c.score, 0) / chats.length) : 0,
+    projectBudgetUsd,
     triggerBreakdown: aggregateDayTriggers(chats),
-    topChats: chats.slice(0, 8).map(({ triggers, subagentTriggers, ...rest }) => rest),
+    projects: aggregateByEntity(chats, 'projectKey', 'projectName'),
+    folders: aggregateByEntity(chats, 'folderKey', 'folderName', 'folderPath'),
+    topChats: chats.slice(0, 20).map(({ triggers, subagentTriggers, ...rest }) => rest),
     quotaLimits,
     poolCalibration: resolved.calibrationChanged ? resolved.updatedCalibration : settings.poolCalibration,
     limits: { window5h: finalizeWindow(map5h), window7d: finalizeWindow(map7d), pools: resolved.pools, computedAt: nowMs },
   };
-  todayResultCache = { at: Date.now(), settingsKey, date: todayStr, value: result };
+  todayResultCache = { at: Date.now(), settingsKey, date: todayStr, period, value: result };
   return result;
 }
 
-export function getTodayDataForCodex(codexAdapter, settingsPath) {
+export function getTodayDataForCodex(codexAdapter, settingsPath, opts = {}) {
+  const period = opts?.period === '7d' ? '7d' : 'today';
   const now = new Date();
   const nowMs = now.getTime();
   const pricing = loadPricing() || undefined;
   const settings = loadBurnCapSettings(settingsPath);
   const quotaLimits = pricing?.quotaLimits || { window5h: 150, window7d: 1000 };
+  const projectBudgetUsd = Number(settings?.projectBudgetUsd || 0);
   const cutoff5h = nowMs - 5 * 3600 * 1000;
   const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
   const todayStr = getLocalDateStr(now);
@@ -292,17 +368,23 @@ export function getTodayDataForCodex(codexAdapter, settingsPath) {
       const stats = codexAdapter.analyzeSession(sess.id, pricing, sess.filePath);
       if (!stats || stats.plannerSteps === 0) continue;
       if (!latestCodexRateLimits && stats.codexRateLimits) latestCodexRateLimits = stats.codexRateLimits;
-      if (sess.mtimeMs >= todayStartMs) {
-        const daySlice = sliceConversationForDate(stats, todayStr, pricing, sess.mtimeMs);
-        if (daySlice && daySlice.steps > 0) {
-          chats.push({
-            id: sess.id, shortId: sess.id.slice(0, 8), title: codexAdapter.getSessionTitle(sess.id, sess.filePath),
-            steps: daySlice.steps, maxWindow: daySlice.maxWindow, editedFiles: stats.editedFilesCount,
-            score: stats.score, grade: stats.grade, cost: daySlice.cost, savings: daySlice.savings,
-            routingSavings: daySlice.routingSavings, compactSavings: daySlice.compactSavings,
-            compactCount: daySlice.compactCount, hookBlocks: daySlice.hookBlocks,
-            tokens: daySlice.tokens, triggers: [], subagentTriggers: [],
-          });
+      const inPeriod = period === '7d' ? sess.mtimeMs >= cutoff7d : sess.mtimeMs >= todayStartMs;
+      if (inPeriod) {
+        const slice = period === '7d'
+          ? sliceConversationForSince(stats, cutoff7d, pricing, sess.mtimeMs)
+          : sliceConversationForDate(stats, todayStr, pricing, sess.mtimeMs);
+        if (slice && slice.steps > 0) {
+          const ws = stats.cwd
+            ? resolveWorkspaceFromPaths([stats.cwd])
+            : {
+                projectKey: stats.project ? `proj:${String(stats.project).toLowerCase()}` : '__none__',
+                projectName: stats.project || '',
+                folderKey: stats.project ? `dir:${String(stats.project).toLowerCase()}` : '__none__',
+                folderName: stats.project || '',
+                folderPath: '',
+              };
+          const row = buildChatRow(sess.id, codexAdapter.getSessionTitle(sess.id, sess.filePath), slice, stats, ws);
+          if (row) chats.push(row);
         }
       }
       for (const p of stats.timeline || []) {
@@ -340,13 +422,16 @@ export function getTodayDataForCodex(codexAdapter, settingsPath) {
 
   chats.sort((a, b) => b.cost - a.cost);
   return {
-    agent: 'codex', date: todayStr, count: chats.length, topChats: chats.slice(0, 10),
+    agent: 'codex', period, date: todayStr, count: chats.length,
+    projects: aggregateByEntity(chats, 'projectKey', 'projectName'),
+    folders: aggregateByEntity(chats, 'folderKey', 'folderName', 'folderPath'),
+    topChats: chats.slice(0, 20),
     totalCost: chats.reduce((s, c) => s + c.cost, 0),
     totalSteps: chats.reduce((s, c) => s + c.steps, 0),
     totalTokens: chats.reduce((s, c) => s + c.tokens, 0),
     totalSavings: chats.reduce((s, c) => s + (c.savings || 0), 0),
     avgScore: chats.length > 0 ? Math.round(chats.reduce((s, c) => s + c.score, 0) / chats.length) : 0,
-    quotaLimits, poolCalibration: settings.poolCalibration || {}, codexRateLimits: latestCodexRateLimits,
+    projectBudgetUsd, quotaLimits, poolCalibration: settings.poolCalibration || {}, codexRateLimits: latestCodexRateLimits,
     limits: { window5h: finalizeWindow(map5h), window7d: finalizeWindow(map7d), pools: resolvedPools.pools, computedAt: nowMs },
   };
 }

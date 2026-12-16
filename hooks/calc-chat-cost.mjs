@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { detectUserTurnTriggers } from './cost/triggers.mjs';
 import { loadPricing, getBaseModelName } from './cost/pricing.mjs';
 import { analyzeConversation } from './cost/analyzer.mjs';
-import { sliceConversationForDate } from './cost/kpi-and-steps.mjs';
+import { sliceConversationForDate, sliceConversationForSince } from './cost/kpi-and-steps.mjs';
 import { formatChatCard, formatTodaySummary } from './cost/formatter.mjs';
 import { detectLangFromCommand, getDict, loadBurnCapSettings } from '../core/index.mjs';
 
@@ -20,6 +20,7 @@ export {
   getBaseModelName,
   analyzeConversation,
   sliceConversationForDate,
+  sliceConversationForSince,
   formatChatCard,
   formatTodaySummary,
 };

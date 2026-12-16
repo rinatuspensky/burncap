@@ -107,6 +107,8 @@ export function applyStaticI18n() {
   setText('cfg-img-hint', 'imgHint');
   setText('cfg-newchat-lbl', 'newChatLbl');
   setText('cfg-newchat-hint', 'newChatHint');
+  setText('cfg-proj-budget-lbl', 'projBudgetLbl');
+  setText('cfg-proj-budget-hint', 'projBudgetHint');
   setText('cfg-chat-warnings-lbl', 'chatWarningsLbl');
   setText('cfg-chat-warnings-hint', 'chatWarningsHint');
   setText('cfg-save', 'btnSave');

@@ -31,6 +31,8 @@ export function fillSettingsForm(s) {
   document.getElementById('cfg-max-images').value = s.maxImageCount;
   const ncEl = document.getElementById('cfg-new-chat-m');
   if (ncEl) ncEl.value = s.newChatThresholdM ?? ui.settingsDefaults.newChatThresholdM;
+  const pbEl = document.getElementById('cfg-project-budget');
+  if (pbEl) pbEl.value = s.projectBudgetUsd ?? ui.settingsDefaults.projectBudgetUsd ?? 0;
 
   if (s.poolCalibration && Object.keys(s.poolCalibration).length > 0) {
     ui.memoryPoolCal = s.poolCalibration;
@@ -124,6 +126,7 @@ export async function saveSettings(overrideObj) {
     maxMediaMb: Number(document.getElementById('cfg-max-media-mb').value),
     maxImageCount: Number(document.getElementById('cfg-max-images').value),
     newChatThresholdM: Number(document.getElementById('cfg-new-chat-m')?.value ?? ui.settingsDefaults.newChatThresholdM),
+    projectBudgetUsd: Number(document.getElementById('cfg-project-budget')?.value ?? ui.settingsDefaults.projectBudgetUsd ?? 0),
   };
   try {
     const res = await fetch(apiUrl('/api/settings'), {
@@ -179,7 +182,7 @@ export async function refresh() {
       if (ui.showLimitCfg) ui.lastChatData = data;
       else renderChat(data);
     } else {
-      const res = await fetch(apiUrl('/api/today'));
+      const res = await fetch(apiUrl('/api/today', { period: ui.todayPeriod }));
       const data = await res.json();
       if (data?.theme) applyHostTheme(data.theme);
       syncPoolCalFromToday(data);
@@ -253,6 +256,7 @@ document.getElementById('cfg-reset').addEventListener('click', () => saveSetting
   maxMediaMb: ui.settingsDefaults.maxMediaMb,
   maxImageCount: ui.settingsDefaults.maxImageCount,
   newChatThresholdM: ui.settingsDefaults.newChatThresholdM,
+  projectBudgetUsd: ui.settingsDefaults.projectBudgetUsd ?? 0,
 }));
 document.getElementById('btn-sync-pricing').addEventListener('click', syncPricingNow);
 const maxTextKbEl = document.getElementById('cfg-max-text-kb');

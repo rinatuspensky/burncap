@@ -40,6 +40,11 @@ export {
   findNearestGitRoot,
   detectProjectRootFromTranscript,
 } from './ai-ignore.mjs';
+export {
+  inferProjectName,
+  resolveWorkspaceFromPaths,
+  detectWorkspaceFromTranscript,
+} from './workspace-info.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const PRICING_FILE = path.join(__dirname, 'model-pricing.json');
