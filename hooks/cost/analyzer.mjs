@@ -408,6 +408,6 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     totalSavingsUsd: kpi.totalSavingsUsd, currentTierMultiplier, modelTierThreshold, modelTierMult, isFlatTier,
     lastStepCost: lastPt ? lastPt.stepCost || 0 : 0,
     counterfactualMaxCost: kpi.counterfactualMaxCost, maxSpecLabel: kpi.maxSpec?.label || '',
-    penalties: kpi.penalties, score: kpi.score, grade: kpi.grade, timeline, bgTimeline,
+    penalties: kpi.penalties, stepsPerUnit: kpi.stepsPerUnit, score: kpi.score, grade: kpi.grade, timeline, bgTimeline,
   };
 }

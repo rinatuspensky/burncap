@@ -10,6 +10,10 @@ import { collectSubagentIdsFromOutput, isUserRootConversation } from '../hooks/c
 import { buildAlertInstruction } from '../hooks/watchdog/messages.mjs';
 import { getLocalDateStr, loadPricing } from '../core/index.mjs';
 import { getTodayData, invalidateTodayCache } from '../sidecars/hud/today.mjs';
+import { sanitizeChatTitle } from '../sidecars/hud/conversations.mjs';
+import { summarizeSubagentTask, computeSavingsAndEfficiency } from '../hooks/cost/kpi-and-steps.mjs';
+import { RU_DICT } from '../sidecars/hud/assets/js/i18n-ru.js';
+import { EN_DICT } from '../sidecars/hud/assets/js/i18n-en.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -440,4 +444,47 @@ test('collectSubagentIdsFromOutput: ignores arbitrary UUIDs in parallel outputs 
   } finally {
     fs.rmSync(brainDir, { recursive: true, force: true });
   }
+});
+
+test('qa-fixes: sanitizeChatTitle & summarizeSubagentTask strip <SYSTEM_MESSAGE> wrappers', () => {
+  const rawSys = 'The following is a <SYSTEM_MESSAGE>Internal instruction</SYSTEM_MESSAGE>\n<USER_REQUEST>Почини график</USER_REQUEST>';
+  assert.equal(sanitizeChatTitle(rawSys, 'fallback'), 'Почини график');
+  assert.equal(summarizeSubagentTask(rawSys), 'Почини график');
+
+  const unclosedSys = 'The following is a <SYSTEM_MESSAGE>Only system text without user request';
+  assert.equal(sanitizeChatTitle(unclosedSys, 'abcd1234'), 'abcd1234');
+  assert.equal(summarizeSubagentTask(unclosedSys), '');
+});
+
+test('qa-fixes: KPI penalties with pts > 0 always have non-zero cause in meta', () => {
+  const pricing = loadPricing();
+  const kpi = computeSavingsAndEfficiency({
+    pricing,
+    byModel: new Map([['neon', { label: 'Neon' }]]),
+    stepTokens: [{ modelId: 'neon', win: 20000, inp: 15000, cache: 5000, out: 500 }],
+    timeline: [],
+    ownCost: 0.1,
+    plannerSteps: 12,
+    windowSum: 240000,
+    truncatedToolOutputs: 0,
+    largeSpikeSteps: 3,
+    errorSteps: 0,
+    hookBlocks: 2,
+    fileEditCounts: new Map(),
+    editedFilesSize: 0,
+    firstEditStep: 0,
+    substantialReplies: 0,
+    userTurns: 1,
+    greenChecks: 0,
+    gitCommits: 0,
+  });
+  assert.ok(kpi.penalties.pBloat > 0);
+  assert.ok(kpi.penalties.pThrash + kpi.penalties.pIdle > 0);
+
+  const ruBloat = RU_DICT.penBloatMeta(0, 3);
+  assert.ok(ruBloat && !ruBloat.includes('0 обр.'), `expected non-zero bloat meta, got: ${ruBloat}`);
+  const ruThrash = RU_DICT.penThrashMeta(0, kpi.penalties.pThrash > 0 ? 2 : 0, 0, kpi.penalties.pIdle, kpi.stepsPerUnit);
+  assert.ok(ruThrash && !ruThrash.includes('0 ош.'), `expected non-zero thrash meta, got: ${ruThrash}`);
+  const enThrash = EN_DICT.penThrashMeta(0, 2, 0, kpi.penalties.pIdle, kpi.stepsPerUnit);
+  assert.ok(enThrash && !enThrash.includes('0 err.'), `expected non-zero EN thrash meta, got: ${enThrash}`);
 });

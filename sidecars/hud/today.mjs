@@ -110,11 +110,15 @@ function aggregateDayTriggers(chats) {
     .map(({ examplesMap, ...t }) => {
       const totalCost = (t.directCost || 0) + (t.subagentCost || 0);
       const runs = Math.max(1, t.hits || t.subagentCount || 1);
-      const examples = [...examplesMap.values()]
+      const sortedExamples = [...examplesMap.values()]
         .filter((x) => x.cost > 0 || x.subagents > 0)
-        .sort((a, b) => b.cost - a.cost)
-        .slice(0, 5);
-      return { ...t, totalCost, avgCost: totalCost / runs, examples };
+        .sort((a, b) => b.cost - a.cost);
+      const examples = sortedExamples.slice(0, 5);
+      const hiddenExamples = sortedExamples.slice(5);
+      const hiddenExamplesCount = hiddenExamples.length;
+      const hiddenExamplesCost = hiddenExamples.reduce((s, x) => s + (x.cost || 0), 0);
+      const hiddenSubagentsCount = hiddenExamples.reduce((s, x) => s + (x.subagents || 0), 0);
+      return { ...t, totalCost, avgCost: totalCost / runs, examples, hiddenExamplesCount, hiddenExamplesCost, hiddenSubagentsCount };
     })
     .filter((t) => t.hits > 0 || t.subagentCount > 0 || t.totalCost > 0)
     .sort((a, b) => b.totalCost - a.totalCost || b.subagentCount - a.subagentCount || b.hits - a.hits);

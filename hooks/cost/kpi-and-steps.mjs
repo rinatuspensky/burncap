@@ -12,6 +12,8 @@ export function summarizeSubagentTask(raw, maxLen = 140) {
   if (!s) return '';
   const m = s.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
   if (m) s = m[1].trim();
+  s = s.replace(/The following is a\s*<SYSTEM_MESSAGE>[\s\S]*?<\/SYSTEM_MESSAGE>/gi, ' ');
+  s = s.replace(/The following is a\s*<SYSTEM_MESSAGE>[\s\S]*/gi, ' ');
   s = s.replace(/<\/?(?:original_task|prior_attempt|user_request|system_message|context)[^>]*>/gi, ' ');
   s = s.replace(/\*{0,2}(?:Task|Additional Context)\*{0,2}\s*:\s*/gi, ' ');
   s = s.replace(/\s+/g, ' ').trim();
@@ -320,6 +322,7 @@ export function computeSavingsAndEfficiency({
     isCodingMode,
     preEditSteps,
     penalties: { pBloat, pThrash, pWindow, pIdle, routingBonus, qualityBonus },
+    stepsPerUnit: Math.round(stepsPerUnit * 10) / 10,
     score,
     grade,
   };

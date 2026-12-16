@@ -9,6 +9,7 @@ export function updateCompactBadge(win, capInfo, sessionReset) {
   const sr = sessionReset ?? ui.lastChatData?.sessionReset ?? ui.lastChatData?.stats?.sessionReset ?? null;
   if (Date.now() < ui.compactCopiedUntil) {
     btn.className = 'compact-alert copied';
+    btn.classList.toggle('hidden', ui.activeTab !== 'chat');
     btn.textContent = ui.compactCopiedMode === 'new_chat' ? tr('newChatCopied') : tr('compactCopied');
     return;
   }
@@ -19,6 +20,7 @@ export function updateCompactBadge(win, capInfo, sessionReset) {
     btn.dataset.mode = 'new_chat';
     btn.title = tr('newChatBtnTitle', proc, thrM);
     btn.className = isCrit ? 'compact-alert crit' : 'compact-alert warn';
+    btn.classList.toggle('hidden', ui.activeTab !== 'chat');
     btn.textContent = isCrit ? tr('newChatUrgent') : tr('newChatSoon');
     return;
   }
@@ -26,6 +28,7 @@ export function updateCompactBadge(win, capInfo, sessionReset) {
   btn.title = tr('compactBtnTitle');
   if (!win || win < c.yellow) {
     btn.className = 'compact-alert';
+    btn.classList.toggle('hidden', ui.activeTab !== 'chat');
     btn.textContent = '';
     return;
   }
@@ -36,6 +39,7 @@ export function updateCompactBadge(win, capInfo, sessionReset) {
     btn.className = 'compact-alert warn';
     btn.textContent = tr('compactSoon');
   }
+  btn.classList.toggle('hidden', ui.activeTab !== 'chat');
 }
 
 export async function copyCompactCommand() {
@@ -83,7 +87,7 @@ export async function copyCompactCommand() {
 export function renderPenaltyRow(label, pts, meta) {
   const fillPct = Math.min(100, Math.round((pts / 30) * 100));
   const col = pts >= 15 ? 'var(--red)' : (pts >= 6 ? 'var(--yellow)' : 'var(--green)');
-  const u = tr('ptsUnit');
+  const u = tr('ptsUnit', pts);
   const valText = pts > 0 ? `−${pts} ${u}` : `0 ${u}`;
   return `
     <div class="pen-row">
@@ -129,13 +133,16 @@ export function buildTriggerCard(triggers, cardId, titleKey, webSearch = null) {
 
     let exHtml = '';
     if (isOpen && examples.length > 0) {
+      const hiddenHtml = (t.hiddenExamplesCount || 0) > 0
+        ? `<div class="trig-ex-item muted" style="cursor:default"><span class="trig-ex-title">${esc(tr('trigHiddenMore', t.hiddenExamplesCount, fmtUsd(t.hiddenExamplesCost || 0), t.hiddenSubagentsCount || 0))}</span></div>`
+        : '';
       exHtml = `<tr class="trig-ex-row"><td colspan="4"><div class="trig-ex-list">${examples.map((ex) => {
         const subPart = ex.subagents > 0 ? ` · ${ex.subagents} ${tr('thSubs').toLowerCase()}` : '';
         return `<div class="trig-ex-item" data-conv="${esc(ex.convId)}" title="${esc(ex.title)}">
           <span class="trig-ex-title">↳ ${esc(ex.title)}${esc(subPart)}</span>
           <span class="trig-ex-val">${fmtUsd(ex.cost || 0)}</span>
         </div>`;
-      }).join('')}</div></td></tr>`;
+      }).join('')}${hiddenHtml}</div></td></tr>`;
     } else if (isOpen && subs.length > 0) {
       const subItems = [];
       for (const a of subs) {

@@ -15,6 +15,8 @@ import {
   evaluateSessionReset,
 } from '../core/index.mjs';
 import { createHudServer, isValidConvId, buildHandoffPrompt } from '../sidecars/hud/server.mjs';
+import { RU_DICT } from '../sidecars/hud/assets/js/i18n-ru.js';
+import { EN_DICT } from '../sidecars/hud/assets/js/i18n-en.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_HTML_PATH = path.resolve(__dirname, '..', 'sidecars', 'hud', 'ui.html');
@@ -279,4 +281,19 @@ test('server: /assets/* blocks path traversal and non-whitelisted extensions', a
 
   const r3 = await fetch(`${base}/assets/secret.json`);
   assert.ok(r3.status === 403 || r3.status === 404, `expected 403/404 for .json asset, got ${r3.status}`);
+});
+
+test('qa-fixes: i18n pluralization for RU (1/2/5/11/21) and EN (0/1/2)', () => {
+  assert.equal(RU_DICT.stepsPill(1), '1 шаг');
+  assert.equal(RU_DICT.stepsPill(2), '2 шага');
+  assert.equal(RU_DICT.stepsPill(5), '5 шагов');
+  assert.equal(RU_DICT.stepsPill(11), '11 шагов');
+  assert.equal(RU_DICT.stepsPill(21), '21 шаг');
+
+  assert.equal(EN_DICT.stopsBadge(0), '🛡 0 stops');
+  assert.equal(EN_DICT.stopsBadge(1), '🛡 1 stop');
+  assert.equal(EN_DICT.stopsBadge(2), '🛡 2 stops');
+  assert.equal(EN_DICT.ptsUnit(0), 'pts');
+  assert.equal(EN_DICT.ptsUnit(1), 'pt');
+  assert.equal(EN_DICT.ptsUnit(2), 'pts');
 });
