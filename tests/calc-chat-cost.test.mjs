@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeConversation, detectUserTurnTriggers, sliceConversationForDate } from '../hooks/calc-chat-cost.mjs';
+import { collectSubagentIdsFromOutput, isUserRootConversation } from '../hooks/cost/subagents.mjs';
 import { buildAlertInstruction } from '../hooks/watchdog/messages.mjs';
 import { getLocalDateStr, loadPricing } from '../core/index.mjs';
 import { getTodayData, invalidateTodayCache } from '../sidecars/hud/today.mjs';
@@ -43,7 +44,7 @@ test('detectUserTurnTriggers: parses slash commands, XML tags, skills and ignore
   assert.ok(t2.some((x) => x.key === 'cmd:/plan' && x.mode === 'manual'));
   assert.ok(t2.some((x) => x.key === 'cmd:/grill-me' && x.mode === 'manual'));
 
-  const t3 = detectUserTurnTriggers('<USER_REQUEST>проверь экран</USER_REQUEST>\n<SKILL>The user requested you read and use the "ux" skill. The path to the skill file is: C:\\Users\\Rinat\\.gemini\\config\\skills\\ux\\SKILL.md</SKILL>');
+  const t3 = detectUserTurnTriggers('<USER_REQUEST>проверь экран</USER_REQUEST>\n<SKILL>The user requested you read and use the "ux" skill. The path to the skill file is: C:\\Users\\dev\\.gemini\\config\\skills\\ux\\SKILL.md</SKILL>');
   assert.deepEqual(t3, [{ key: 'skill:ux:manual', label: 'ux', kind: 'skill', mode: 'manual' }]);
 
   const t4 = detectUserTurnTriggers('<USER_REQUEST>🔥 BurnCap: окно 171K — сделай /compact</USER_REQUEST>');
@@ -68,7 +69,7 @@ test('analyzeConversation: tracks manual commands, auto-skills and triggerBreakd
       cache_read_tokens: 10000,
       output_tokens: 500,
       tool_calls: [
-        { name: 'read_file', args: { Path: 'C:\\Users\\Rinat\\.gemini\\config\\skills\\verification-loop\\SKILL.md' } },
+        { name: 'read_file', args: { Path: 'C:\\Users\\dev\\.gemini\\config\\skills\\verification-loop\\SKILL.md' } },
       ],
     }),
     JSON.stringify({
@@ -368,5 +369,75 @@ test('context-watchdog: crossing 200K mid-turn triggers hard-stop terminate (not
     assert.deepEqual(JSON.parse(outNext), {}, 'next fresh user message must snooze hard-stop cleanly');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('collectSubagentIdsFromOutput: ignores arbitrary UUIDs in parallel outputs and rejects USER_EXPLICIT root chats', () => {
+  const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-sub-guard-'));
+  const parentId = '11111111-1111-4111-8111-111111111111';
+  const rootChatId = '22222222-2222-4222-8222-222222222222';
+  const realSubId = '33333333-3333-4333-8333-333333333333';
+
+  try {
+    fs.mkdirSync(path.join(brainDir, rootChatId, '.system_generated', 'logs'), { recursive: true });
+    fs.writeFileSync(
+      path.join(brainDir, rootChatId, '.system_generated', 'logs', 'transcript.jsonl'),
+      JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'hi' }) + '\n',
+      'utf8',
+    );
+    fs.mkdirSync(path.join(brainDir, realSubId, '.system_generated', 'logs'), { recursive: true });
+    fs.writeFileSync(
+      path.join(brainDir, realSubId, '.system_generated', 'logs', 'transcript.jsonl'),
+      JSON.stringify({ step_index: 0, source: 'SYSTEM_SDK', type: 'SYSTEM_MESSAGE', content: 'sub' }) + '\n',
+      'utf8',
+    );
+
+    assert.equal(isUserRootConversation(brainDir, rootChatId), true);
+    assert.equal(isUserRootConversation(brainDir, realSubId), false);
+
+    const subagentIds = new Set();
+    const subagentMeta = new Map();
+    const pendingMeta = [{ role: 'Researcher', typeName: 'DeepInvestigator', requestedModel: 'inherit' }];
+
+    // 1. Parallel tool output (e.g. /cena report mentioning another chat UUID) must NOT be captured
+    const afterNoise = collectSubagentIdsFromOutput({
+      content: `Top chats today: ${realSubId} ($12.40), ${rootChatId} ($4.10)`,
+      convId: parentId,
+      brainDir,
+      subagentCallsPending: 1,
+      pendingSubagentCalls: pendingMeta,
+      subagentIds,
+      subagentMeta,
+    });
+    assert.equal(afterNoise, 1);
+    assert.equal(subagentIds.size, 0);
+
+    // 2. Even a spawn-like payload referencing a USER_EXPLICIT root chat must be rejected
+    collectSubagentIdsFromOutput({
+      content: `Created the following subagent:\n{"conversationId":"${rootChatId}"}`,
+      convId: parentId,
+      brainDir,
+      subagentCallsPending: 1,
+      pendingSubagentCalls: pendingMeta,
+      subagentIds,
+      subagentMeta,
+    });
+    assert.equal(subagentIds.has(rootChatId), false);
+
+    // 3. Genuine subagent spawn output IS captured cleanly with metadata
+    const afterReal = collectSubagentIdsFromOutput({
+      content: `Created the following subagent:\n{"conversationId":"${realSubId}"}`,
+      convId: parentId,
+      brainDir,
+      subagentCallsPending: 1,
+      pendingSubagentCalls: pendingMeta,
+      subagentIds,
+      subagentMeta,
+    });
+    assert.equal(afterReal, 0);
+    assert.equal(subagentIds.has(realSubId), true);
+    assert.equal(subagentMeta.get(realSubId)?.role, 'Researcher');
+  } finally {
+    fs.rmSync(brainDir, { recursive: true, force: true });
   }
 });

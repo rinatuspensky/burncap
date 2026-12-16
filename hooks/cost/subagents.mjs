@@ -39,18 +39,64 @@ export function parseSubagentToolCall(name, args, callerModel, currentTurnTrigge
   return null;
 }
 
+const STRUCTURED_SUBAGENT_ID_RE =
+  /"(?:conversationId|conversation_id|childConversationId|taskConversationId|subagentConversationId)"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/gi;
+const RAW_UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+const SUBAGENT_OUTPUT_MARKER_RE =
+  /Created the following subagent:|"conversationId"\s*:|"conversation_id"\s*:|spawned\s+(?:worker|subagent)|workflow\s+started/i;
+
+/**
+ * Checks whether a conversation transcript was started explicitly by a human user (root chat)
+ * rather than spawned as a system/subagent conversation.
+ * @param {string} brainDir
+ * @param {string} candidateId
+ * @returns {boolean}
+ */
+export function isUserRootConversation(brainDir, candidateId) {
+  try {
+    const tf = path.join(brainDir, candidateId, '.system_generated', 'logs', 'transcript.jsonl');
+    if (!fs.existsSync(tf)) return false;
+    const fd = fs.openSync(tf, 'r');
+    const buf = Buffer.alloc(512);
+    const bytes = fs.readSync(fd, buf, 0, 512, 0);
+    fs.closeSync(fd);
+    const firstLine = buf.toString('utf8', 0, bytes).split('\n')[0] || '';
+    return /"source"\s*:\s*"USER(?:_EXPLICIT)?"/.test(firstLine);
+  } catch {
+    return false;
+  }
+}
+
 export function collectSubagentIdsFromOutput({ content, convId, brainDir, subagentCallsPending, pendingSubagentCalls, subagentIds, subagentMeta }) {
-  if (subagentCallsPending > 0 || content.includes('Created the following subagent:')) {
-    const uuidRe = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
-    const validIds = (content.match(uuidRe) || []).filter((m) => m !== convId && fs.existsSync(path.join(brainDir, m)));
-    if (validIds.length > 0) {
-      const meta = pendingSubagentCalls.length > 0 ? pendingSubagentCalls.shift() : null;
-      for (const m of validIds) {
-        subagentIds.add(m);
-        if (meta && !subagentMeta.has(m)) subagentMeta.set(m, meta);
-      }
-      if (subagentCallsPending > 0) return Math.max(0, subagentCallsPending - 1);
+  const text = String(content || '');
+  const hasExplicitSpawnHeader = text.includes('Created the following subagent:');
+  if (subagentCallsPending <= 0 && !hasExplicitSpawnHeader) {
+    return subagentCallsPending;
+  }
+  if (!SUBAGENT_OUTPUT_MARKER_RE.test(text)) {
+    return subagentCallsPending;
+  }
+
+  const extracted = [];
+  let match;
+  STRUCTURED_SUBAGENT_ID_RE.lastIndex = 0;
+  while ((match = STRUCTURED_SUBAGENT_ID_RE.exec(text)) !== null) {
+    extracted.push(match[1]);
+  }
+  if (extracted.length === 0 && subagentCallsPending > 0 && text.length <= 2000) {
+    extracted.push(...(text.match(RAW_UUID_RE) || []));
+  }
+
+  const validIds = [...new Set(extracted)].filter(
+    (m) => m !== convId && fs.existsSync(path.join(brainDir, m)) && !isUserRootConversation(brainDir, m),
+  );
+  if (validIds.length > 0) {
+    const meta = pendingSubagentCalls.length > 0 ? pendingSubagentCalls.shift() : null;
+    for (const m of validIds) {
+      subagentIds.add(m);
+      if (meta && !subagentMeta.has(m)) subagentMeta.set(m, meta);
     }
+    if (subagentCallsPending > 0) return Math.max(0, subagentCallsPending - 1);
   }
   return subagentCallsPending;
 }
