@@ -8,8 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { analyzeConversation, detectUserTurnTriggers, sliceConversationForDate } from '../hooks/calc-chat-cost.mjs';
 import { collectSubagentIdsFromOutput, isUserRootConversation } from '../hooks/cost/subagents.mjs';
 import { buildAlertInstruction } from '../hooks/watchdog/messages.mjs';
-import { getLocalDateStr, loadPricing } from '../core/index.mjs';
+import { getLocalDateStr, loadPricing, resolveWorkspaceFromPaths } from '../core/index.mjs';
 import { getTodayData, invalidateTodayCache } from '../sidecars/hud/today.mjs';
+import { sanitizeChatTitle } from '../sidecars/hud/conversations.mjs';
+import { summarizeSubagentTask, computeSavingsAndEfficiency } from '../hooks/cost/kpi-and-steps.mjs';
+import { RU_DICT } from '../sidecars/hud/assets/js/i18n-ru.js';
+import { EN_DICT } from '../sidecars/hud/assets/js/i18n-en.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -447,5 +451,136 @@ test('collectSubagentIdsFromOutput: ignores arbitrary UUIDs in parallel outputs 
     assert.equal(subagentMeta.get(realSubId)?.role, 'Researcher');
   } finally {
     fs.rmSync(brainDir, { recursive: true, force: true });
+  }
+});
+
+test('qa-fixes: sanitizeChatTitle & summarizeSubagentTask strip <SYSTEM_MESSAGE> wrappers', () => {
+  const rawSys = 'The following is a <SYSTEM_MESSAGE>Internal instruction</SYSTEM_MESSAGE>\n<USER_REQUEST>Почини график</USER_REQUEST>';
+  assert.equal(sanitizeChatTitle(rawSys, 'fallback'), 'Почини график');
+  assert.equal(summarizeSubagentTask(rawSys), 'Почини график');
+
+  const unclosedSys = 'The following is a <SYSTEM_MESSAGE>Only system text without user request';
+  assert.equal(sanitizeChatTitle(unclosedSys, 'abcd1234'), 'abcd1234');
+  assert.equal(summarizeSubagentTask(unclosedSys), '');
+});
+
+test('qa-fixes: KPI penalties with pts > 0 always have non-zero cause in meta', () => {
+  const pricing = loadPricing();
+  const kpi = computeSavingsAndEfficiency({
+    pricing,
+    byModel: new Map([['neon', { label: 'Neon' }]]),
+    stepTokens: [{ modelId: 'neon', win: 20000, inp: 15000, cache: 5000, out: 500 }],
+    timeline: [],
+    ownCost: 0.1,
+    plannerSteps: 12,
+    windowSum: 240000,
+    truncatedToolOutputs: 0,
+    largeSpikeSteps: 3,
+    errorSteps: 0,
+    hookBlocks: 2,
+    fileEditCounts: new Map(),
+    editedFilesSize: 0,
+    firstEditStep: 0,
+    substantialReplies: 0,
+    userTurns: 1,
+    greenChecks: 0,
+    gitCommits: 0,
+  });
+  assert.ok(kpi.penalties.pBloat > 0);
+  assert.ok(kpi.penalties.pThrash + kpi.penalties.pIdle > 0);
+
+  const ruBloat = RU_DICT.penBloatMeta(0, 3);
+  assert.ok(ruBloat && !ruBloat.includes('0 обр.'), `expected non-zero bloat meta, got: ${ruBloat}`);
+  const ruThrash = RU_DICT.penThrashMeta(0, kpi.penalties.pThrash > 0 ? 2 : 0, 0, kpi.penalties.pIdle, kpi.stepsPerUnit);
+  assert.ok(ruThrash && !ruThrash.includes('0 ош.'), `expected non-zero thrash meta, got: ${ruThrash}`);
+  const enThrash = EN_DICT.penThrashMeta(0, 2, 0, kpi.penalties.pIdle, kpi.stepsPerUnit);
+  assert.ok(enThrash && !enThrash.includes('0 err.'), `expected non-zero EN thrash meta, got: ${enThrash}`);
+});
+
+test('workspace-info & today.mjs: groups by project, folder, and chat for today and 7d', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-ws-'));
+  try {
+    const repoDir = path.join(tmpRoot, 'angela-voip');
+    const botDir = path.join(repoDir, 'bot');
+    const webDir = path.join(repoDir, 'web');
+    fs.mkdirSync(path.join(repoDir, '.git'), { recursive: true });
+    fs.mkdirSync(botDir, { recursive: true });
+    fs.mkdirSync(webDir, { recursive: true });
+
+    const wsBot = resolveWorkspaceFromPaths([path.join(botDir, 'index.mjs')]);
+    assert.equal(wsBot.projectName, 'angela-voip');
+    assert.equal(wsBot.folderName, 'angela-voip/bot');
+
+    const wsWeb = resolveWorkspaceFromPaths([path.join(webDir, 'app.tsx')]);
+    assert.equal(wsWeb.projectName, 'angela-voip');
+    assert.equal(wsWeb.folderName, 'angela-voip/web');
+    assert.equal(wsBot.projectKey, wsWeb.projectKey);
+    assert.notEqual(wsBot.folderKey, wsWeb.folderKey);
+
+    // Worktree resolution
+    const wtDir = path.join(tmpRoot, 'worktrees', 'chat-cost-hud', 'feature-x');
+    fs.mkdirSync(wtDir, { recursive: true });
+    fs.writeFileSync(path.join(wtDir, '.git'), `gitdir: ${path.join(tmpRoot, 'chat-cost-hud', '.git', 'worktrees', 'feature-x')}\n`);
+    const wsWt = resolveWorkspaceFromPaths([path.join(wtDir, 'file.mjs')]);
+    assert.equal(wsWt.projectName, 'chat-cost-hud');
+    assert.equal(wsWt.folderName, 'feature-x');
+
+    // Empty paths
+    const wsEmpty = resolveWorkspaceFromPaths([]);
+    assert.equal(wsEmpty.projectKey, '__none__');
+    assert.equal(wsEmpty.folderKey, '__none__');
+
+    // Period aggregation (today vs 7d)
+    const brainDir = path.join(tmpRoot, 'brain');
+    const settingsPath = path.join(tmpRoot, 'settings.json');
+    fs.writeFileSync(settingsPath, JSON.stringify({ projectBudgetUsd: 10 }));
+
+    const nowMs = Date.now();
+    const threeDaysAgoIso = new Date(nowMs - 3 * 24 * 3600 * 1000).toISOString();
+    const todayIso = new Date(nowMs).toISOString();
+
+    const makeConv = (id, ts, fileTarget) => {
+      const logDir = path.join(brainDir, id, '.system_generated', 'logs');
+      fs.mkdirSync(logDir, { recursive: true });
+      const tf = path.join(logDir, 'transcript.jsonl');
+      fs.writeFileSync(tf, [
+        JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: ts, content: `Work on ${id}` }),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          created_at: ts,
+          model: 'claude-sonnet-4-6',
+          input_tokens: 1000,
+          cache_read_tokens: 5000,
+          output_tokens: 400,
+          tool_calls: [{ name: 'read_file', args: { Path: fileTarget } }],
+        }),
+      ].join('\n'));
+    };
+
+    makeConv('conv-today-bot', todayIso, path.join(botDir, 'index.mjs'));
+    makeConv('conv-3d-web', threeDaysAgoIso, path.join(webDir, 'app.tsx'));
+
+    invalidateTodayCache();
+    const dataToday = getTodayData(brainDir, '', settingsPath, { period: 'today' });
+    assert.equal(dataToday.period, 'today');
+    assert.equal(dataToday.projectBudgetUsd, 10);
+    assert.equal(dataToday.count, 1);
+    assert.equal(dataToday.projects.length, 1);
+    assert.equal(dataToday.projects[0].name, 'angela-voip');
+    assert.equal(dataToday.folders.length, 1);
+    assert.equal(dataToday.folders[0].name, 'angela-voip/bot');
+
+    invalidateTodayCache();
+    const data7d = getTodayData(brainDir, '', settingsPath, { period: '7d' });
+    assert.equal(data7d.period, '7d');
+    assert.equal(data7d.count, 2);
+    assert.equal(data7d.projects.length, 1);
+    assert.equal(data7d.projects[0].foldersCount, 2);
+    assert.equal(data7d.folders.length, 2);
+    assert.ok(data7d.totalTokens > dataToday.totalTokens);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

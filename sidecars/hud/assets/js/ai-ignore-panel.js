@@ -61,7 +61,7 @@ export function renderAiIgnoreScan() {
   const platforms = Array.isArray(data.platforms) ? data.platforms : [];
   platWrap.innerHTML = platforms.map((p) => {
     const checked = p.defaultSelected ? 'checked' : '';
-    const badge = p.detected ? `<span class="ai-ign-det" title="${esc(p.relPath)}">●</span>` : '';
+    const badge = p.detected ? `<span class="ai-ign-det" title="${esc(p.relPath)}">${esc(tr('aiIgnDetected'))}</span>` : '';
     return `<label class="ai-ign-chip" title="${esc(p.relPath)}">` +
       `<input type="checkbox" value="${esc(p.id)}" ${checked} />` +
       `<span>${esc(p.label)}</span>${badge}</label>`;

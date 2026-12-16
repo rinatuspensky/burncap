@@ -7,6 +7,14 @@ import { renderChat } from './render-chat.js';
 import { renderToday } from './render-today.js';
 import { initAiIgnorePanel, loadAiIgnoreScan, renderAiIgnoreScan } from './ai-ignore-panel.js';
 
+export function updateTextLimitHint() {
+  const input = document.getElementById('cfg-max-text-kb');
+  const hint = document.getElementById('cfg-text-hint');
+  if (!input || !hint) return;
+  const kb = Math.max(1, Number(input.value || 40) || 40);
+  hint.textContent = tr('textHint', kb, Math.max(1, Math.round(kb * 0.3)));
+}
+
 export function fillSettingsForm(s) {
   if (!s) return;
   document.getElementById('cfg-file-guard').checked = Boolean(s.fileGuardEnabled);
@@ -17,11 +25,14 @@ export function fillSettingsForm(s) {
   const cwEl = document.getElementById('cfg-chat-warnings');
   if (cwEl) cwEl.checked = Boolean(s.chatWarningsEnabled ?? ui.settingsDefaults.chatWarningsEnabled);
   document.getElementById('cfg-max-text-kb').value = s.maxTextKb;
+  updateTextLimitHint();
   document.getElementById('cfg-max-pdf-mb').value = s.maxPdfMb;
   document.getElementById('cfg-max-media-mb').value = s.maxMediaMb;
   document.getElementById('cfg-max-images').value = s.maxImageCount;
   const ncEl = document.getElementById('cfg-new-chat-m');
   if (ncEl) ncEl.value = s.newChatThresholdM ?? ui.settingsDefaults.newChatThresholdM;
+  const pbEl = document.getElementById('cfg-project-budget');
+  if (pbEl) pbEl.value = s.projectBudgetUsd ?? ui.settingsDefaults.projectBudgetUsd ?? 0;
 
   if (s.poolCalibration && Object.keys(s.poolCalibration).length > 0) {
     ui.memoryPoolCal = s.poolCalibration;
@@ -115,6 +126,7 @@ export async function saveSettings(overrideObj) {
     maxMediaMb: Number(document.getElementById('cfg-max-media-mb').value),
     maxImageCount: Number(document.getElementById('cfg-max-images').value),
     newChatThresholdM: Number(document.getElementById('cfg-new-chat-m')?.value ?? ui.settingsDefaults.newChatThresholdM),
+    projectBudgetUsd: Number(document.getElementById('cfg-project-budget')?.value ?? ui.settingsDefaults.projectBudgetUsd ?? 0),
   };
   try {
     const res = await fetch(apiUrl('/api/settings'), {
@@ -143,6 +155,7 @@ export function switchTab(tab) {
   document.getElementById('view-chat').classList.toggle('hidden', tab !== 'chat');
   document.getElementById('view-today').classList.toggle('hidden', tab !== 'today');
   document.getElementById('view-settings').classList.toggle('hidden', tab !== 'settings');
+  document.getElementById('compact-alert')?.classList.toggle('hidden', tab !== 'chat');
 }
 
 export async function refresh() {
@@ -169,7 +182,7 @@ export async function refresh() {
       if (ui.showLimitCfg) ui.lastChatData = data;
       else renderChat(data);
     } else {
-      const res = await fetch(apiUrl('/api/today'));
+      const res = await fetch(apiUrl('/api/today', { period: ui.todayPeriod }));
       const data = await res.json();
       if (data?.theme) applyHostTheme(data.theme);
       syncPoolCalFromToday(data);
@@ -243,8 +256,15 @@ document.getElementById('cfg-reset').addEventListener('click', () => saveSetting
   maxMediaMb: ui.settingsDefaults.maxMediaMb,
   maxImageCount: ui.settingsDefaults.maxImageCount,
   newChatThresholdM: ui.settingsDefaults.newChatThresholdM,
+  projectBudgetUsd: ui.settingsDefaults.projectBudgetUsd ?? 0,
 }));
 document.getElementById('btn-sync-pricing').addEventListener('click', syncPricingNow);
+const maxTextKbEl = document.getElementById('cfg-max-text-kb');
+if (maxTextKbEl) {
+  maxTextKbEl.addEventListener('input', updateTextLimitHint);
+  maxTextKbEl.addEventListener('change', updateTextLimitHint);
+}
+updateTextLimitHint();
 initAiIgnorePanel();
 document.getElementById('conv-select').addEventListener('change', (e) => {
   ui.selectedConv = e.target.value;

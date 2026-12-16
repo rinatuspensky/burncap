@@ -40,6 +40,11 @@ export {
   findNearestGitRoot,
   detectProjectRootFromTranscript,
 } from './ai-ignore.mjs';
+export {
+  inferProjectName,
+  resolveWorkspaceFromPaths,
+  detectWorkspaceFromTranscript,
+} from './workspace-info.mjs';
 
 export {
   isVerifyCommand,

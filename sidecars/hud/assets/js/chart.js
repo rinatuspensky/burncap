@@ -1,5 +1,5 @@
 import { ui, TOKEN_CATS, fmtTokens, fmtUsd, esc, shortModelLabel, modelBandColor } from './state.js';
-import { tr, catLabel, fmtTime } from './i18n.js';
+import { tr, catLabel, fmtTime, fmtTimeSec } from './i18n.js';
 
 export function buildPlotPoints(timeline, mode) {
   if (mode === 'step' || mode === false) return timeline;
@@ -200,22 +200,48 @@ export function buildChartBlock(timeline, bgTimeline = []) {
   }
 
   let eventLinesSvg = '', eventTagsHtml = '';
+  const swEvents = [];
+  const cpEvents = [];
   pts.forEach((p, i) => {
     if (!p.switched && !p.compacted) return;
-    const x = xAt(i).toFixed(1), pct = xPct(i).toFixed(2);
+    const x = xAt(i).toFixed(1), pctVal = xPct(i);
     if (p.switched) {
       eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#c084fc" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
-      eventTagsHtml += `<span class="event-tag sw" style="left:${pct}%">⚡</span>`;
+      swEvents.push({ pctVal, step: i + 1, label: shortModelLabel(p.model) });
     }
     if (p.compacted) {
       const prevWin = i > 0 ? (timeline[i - 1]?.win || 0) : 0;
       const curWin = timeline[i]?.win || 0;
       const savedWin = prevWin > curWin ? prevWin - curWin : 0;
-      const cpTitle = savedWin > 0 ? `/compact: ${fmtTokens(prevWin)} → ${fmtTokens(curWin)} (−${fmtTokens(savedWin)})` : '/compact';
+      const cpTitle = savedWin > 0 ? `/compact (#${i + 1}): ${fmtTokens(prevWin)} → ${fmtTokens(curWin)} (−${fmtTokens(savedWin)})` : `/compact (#${i + 1})`;
       eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#2dd4bf" stroke-opacity="0.6" stroke-width="1.2" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
-      eventTagsHtml += `<span class="event-tag cp" style="left:${pct}%" title="${cpTitle}">✂</span>`;
+      cpEvents.push({ pctVal, title: cpTitle });
     }
   });
+  const clusterEvents = (evts, minGapPct = 3.5) => {
+    const out = [];
+    for (const ev of evts) {
+      const prev = out[out.length - 1];
+      if (prev && Math.abs(ev.pctVal - prev.pctVal) < minGapPct) {
+        prev.items.push(ev);
+      } else {
+        out.push({ pctVal: ev.pctVal, items: [ev] });
+      }
+    }
+    return out;
+  };
+  for (const cl of clusterEvents(swEvents)) {
+    const pct = Math.max(1.5, Math.min(98.5, cl.pctVal)).toFixed(2);
+    const tip = cl.items.map((e) => `#${e.step} → ${e.label}`).join('\n');
+    const txt = cl.items.length > 1 ? `⚡×${cl.items.length}` : '⚡';
+    eventTagsHtml += `<span class="event-tag sw" style="left:${pct}%" title="${esc(tip)}">${txt}</span>`;
+  }
+  for (const cl of clusterEvents(cpEvents)) {
+    const pct = Math.max(1.5, Math.min(98.5, cl.pctVal)).toFixed(2);
+    const tip = cl.items.map((e) => e.title).join('\n');
+    const txt = cl.items.length > 1 ? `✂×${cl.items.length}` : '✂';
+    eventTagsHtml += `<span class="event-tag cp" style="left:${pct}%" title="${esc(tip)}">${txt}</span>`;
+  }
 
   const wsRaw = [];
   const tTimesAll = pts.map((p) => (p.ts ? Date.parse(p.ts) : NaN)).filter(Number.isFinite);
@@ -287,7 +313,7 @@ export function buildChartBlock(timeline, bgTimeline = []) {
     const rightGap = idx === segments.length - 1 ? 0 : 1;
     const posStyle = leftPct >= 99.5 && pct < 1.5
       ? 'right:0;width:4px'
-      : `left:${leftGap ? `calc(${leftPct.toFixed(2)}% + ${leftGap}px)` : '0%'};width:${(leftGap + rightGap) ? `calc(${pct.toFixed(2)}% - ${leftGap + rightGap}px)` : `${pct.toFixed(2)}%`};min-width:4px`;
+      : `left:${leftGap ? `calc(${leftPct.toFixed(2)}% + ${leftGap}px)` : '0%'};width:${(leftGap + rightGap) ? `calc(${pct.toFixed(2)}% - ${leftGap + rightGap}px)` : `${pct.toFixed(2)}%`};min-width:2px`;
     return `<div class="ribbon-seg" style="${posStyle};background:${col}28;border:1px solid ${col}66" title="${esc(tr('ribbonTip', seg.label, seg.start + 1, seg.end + 1))}">${pct >= 14 ? esc(seg.label) : ''}</div>`;
   }).join('');
 
@@ -331,7 +357,21 @@ export function buildChartBlock(timeline, bgTimeline = []) {
         </div>
         <div class="model-ribbon">${ribbonHtml}</div>
         ${buildBgRibbonHtml(pts, bgTimeline)}
-        <div class="x-axis"><span>${esc(fmtTime(pts[0].ts) || '#1')}</span><span>${esc(fmtTime(pts[Math.floor(n / 2)].ts) || `#${Math.floor(n / 2) + 1}`)}</span><span>${esc(fmtTime(pts[n - 1].ts) || `#${n}`)}</span></div>
+        ${(() => {
+          const midIdx = Math.floor(n / 2);
+          const t0 = fmtTime(pts[0].ts);
+          const tMid = fmtTime(pts[midIdx].ts);
+          const tEnd = fmtTime(pts[n - 1].ts);
+          const sameMinute = Boolean(t0 && t0 === tEnd);
+          const s0 = sameMinute ? fmtTimeSec(pts[0].ts) : t0;
+          const sMid = sameMinute ? fmtTimeSec(pts[midIdx].ts) : tMid;
+          const sEnd = sameMinute ? fmtTimeSec(pts[n - 1].ts) : tEnd;
+          const useSteps = !s0 || (sameMinute && s0 === sEnd);
+          const x0 = useSteps ? '#1' : s0;
+          const xM = useSteps ? `#${midIdx + 1}` : (sMid || `#${midIdx + 1}`);
+          const xE = useSteps ? `#${n}` : (sEnd || `#${n}`);
+          return `<div class="x-axis"><span>${esc(x0)}</span><span>${esc(xM)}</span><span>${esc(xE)}</span></div>`;
+        })()}
       </div>
       ${rightAxisHtml}
     </div>

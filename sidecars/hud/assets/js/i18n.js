@@ -33,6 +33,15 @@ export function fmtTime(ts) {
   }
 }
 
+export function fmtTimeSec(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleTimeString(tr('locale'), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
 export function buildTip(s, capInfo, sessionReset) {
   const c = capInfo || { cap: 150000, yellow: 105000, red: 142500 };
   const sr = sessionReset || s?.sessionReset;
@@ -86,7 +95,10 @@ export function applyStaticI18n() {
   setText('cfg-thrashing-lbl', 'thrashingLbl');
   setText('cfg-thrashing-hint', 'thrashingHint');
   setText('cfg-text-lbl', 'textLbl');
-  setText('cfg-text-hint', 'textHint');
+  const kbEl = document.getElementById('cfg-max-text-kb');
+  const kbVal = Math.max(1, Number(kbEl?.value || 40) || 40);
+  const textHintEl = document.getElementById('cfg-text-hint');
+  if (textHintEl) textHintEl.textContent = tr('textHint', kbVal, Math.max(1, Math.round(kbVal * 0.3)));
   setText('cfg-pdf-lbl', 'pdfLbl');
   setText('cfg-pdf-hint', 'pdfHint');
   setText('cfg-media-lbl', 'mediaLbl');
@@ -95,6 +107,8 @@ export function applyStaticI18n() {
   setText('cfg-img-hint', 'imgHint');
   setText('cfg-newchat-lbl', 'newChatLbl');
   setText('cfg-newchat-hint', 'newChatHint');
+  setText('cfg-proj-budget-lbl', 'projBudgetLbl');
+  setText('cfg-proj-budget-hint', 'projBudgetHint');
   setText('cfg-chat-warnings-lbl', 'chatWarningsLbl');
   setText('cfg-chat-warnings-hint', 'chatWarningsHint');
   setText('cfg-save', 'btnSave');

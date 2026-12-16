@@ -496,6 +496,47 @@ tr:last-child td { border-bottom: none; }
   flex-shrink: 0;
 }
 
+/* Period tab toolbar & entity limit bars */
+.today-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.today-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.ent-bar-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: flex-end;
+}
+.ent-bar-track {
+  width: 36px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  overflow: hidden;
+  display: inline-block;
+}
+.ent-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.ent-bar-fill.warn { background: #fbbf24; }
+.ent-bar-fill.danger { background: #f87171; }
+.ent-pct-warn { color: #fbbf24; font-weight: 600; }
+.ent-pct-danger { color: #f87171; font-weight: 700; }
+
 /* Outcome & waste widgets */
 .hero-top {
   flex-wrap: wrap;

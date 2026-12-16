@@ -1,6 +1,7 @@
 import {
   ui,
   getQuotaLimits,
+  getModelPool,
   persistServerPrefs,
   saveVisibleCats,
   fmtTokens,
@@ -65,9 +66,13 @@ export function renderChat(data) {
   };
 
   const pct = Math.min(100, Math.round((s.currentWindow / capInfo.cap) * 100));
+  const ncCompacts = sr?.compactCount ?? s.compactCount ?? 0;
+  const ncReason = ncCompacts >= 2
+    ? tr('newChatReasonCompacts', ncCompacts)
+    : tr('newChatReasonVolume', fmtTokens(sr?.totalProcessed || s.totalProcessed || s.grandTotalTokens || 0));
   const capSuffix = capInfo.hasTier
     ? tr('toTier', capInfo.mult)
-    : (sr?.shouldStartNewChat ? tr('toNewChat') : tr('toCompact'));
+    : (sr?.shouldStartNewChat ? tr('toNewChatReason', ncReason) : tr('toCompact'));
   const totalSav = s.totalSavingsUsd ?? s.routingSavingsUsd ?? 0;
   const savLines = [];
   if ((s.compactCount || 0) > 0) savLines.push(tr('savCompact', s.compactCount, fmtVal(s.compactSavingsUsd || 0)));
@@ -80,13 +85,13 @@ export function renderChat(data) {
   const savParts = [];
   if (isDetailed) {
     if ((s.compactCount || 0) > 0 && (s.compactSavingsUsd || 0) >= 0.01) {
-      savParts.push(`<span>✂ <strong>/compact (${s.compactCount}×):</strong> −${fmtVal(s.compactSavingsUsd)}</span>`);
+      savParts.push(`<span>${esc(tr('savCompact', s.compactCount, fmtVal(s.compactSavingsUsd)))}</span>`);
     }
     if (s.routingSavingsUsd >= 0.01 && s.byModel.length > 1) {
-      savParts.push(`<span>⚡ <strong>${esc(tr('savModelsShort'))}:</strong> −${fmtVal(s.routingSavingsUsd)}</span>`);
+      savParts.push(`<span>${esc(tr('savRouting', fmtVal(s.routingSavingsUsd)))}</span>`);
     }
     if ((s.hookBlocks || 0) > 0) {
-      savParts.push(`<span>🛑 <strong>${esc(tr('savStopsShort'))}:</strong> ${s.hookBlocks}</span>`);
+      savParts.push(`<span>🛡 <strong>${esc(tr('savStopsShort'))}:</strong> ${s.hookBlocks}</span>`);
     }
   }
   const savBreakdownHtml = savParts.length > 0
@@ -95,7 +100,7 @@ export function renderChat(data) {
 
   const tierMult = s.currentTierMultiplier || 1;
   const tierColor = tierMult > 1 ? '#f87171' : (!capInfo.hasTier ? '#38bdf8' : '#34d399');
-  const tierLabel = !capInfo.hasTier ? tr('tierFlat') : `${tierMult}x`;
+  const tierLabel = !capInfo.hasTier ? tr('tierFlat') : (tierMult > 1 ? tr('tierDoubled', tierMult) : tr('tierFlat'));
   const tierTip = !capInfo.hasTier
     ? tr('tierFlatTip')
     : (tierMult > 1 ? tr('tierOverTip', fmtTokens(capInfo.cap), tierMult) : tr('tierBaseTip', fmtTokens(capInfo.cap), capInfo.mult));
@@ -105,17 +110,16 @@ export function renderChat(data) {
   const showModeToggle = isDetailed && ui.chartView !== 'overview';
   const prevChartView = ui.chartView;
   if (!isDetailed) ui.chartView = 'overview';
-  const chartCardHtml = `
+  const chartCardHtml = isDetailed ? `
     <div class="card${isCardCollapsed('chart') ? ' is-collapsed' : ''}" data-card-id="chart">
       <div class="card-head">
         <div class="card-title">${esc(tr('chartTitle'))} <span class="title-pill">${esc(tr('stepsPill', tlRaw.length))}</span></div>
         <div class="ctrl-group">
-          ${isDetailed ? `
-            <div class="seg">
-              <button type="button" class="seg-btn${ui.chartView === 'overview' ? ' active' : ''}" data-view="overview">${esc(tr('viewOverview'))}</button>
-              <button type="button" class="seg-btn${ui.chartView === 'tokens' ? ' active' : ''}" data-view="tokens">${esc(tr('viewTokens'))}</button>
-              <button type="button" class="seg-btn${ui.chartView === 'cache' ? ' active' : ''}" data-view="cache">${esc(tr('viewCache'))}</button>
-            </div>` : ''}
+          <div class="seg">
+            <button type="button" class="seg-btn${ui.chartView === 'overview' ? ' active' : ''}" data-view="overview">${esc(tr('viewOverview'))}</button>
+            <button type="button" class="seg-btn${ui.chartView === 'tokens' ? ' active' : ''}" data-view="tokens">${esc(tr('viewTokens'))}</button>
+            <button type="button" class="seg-btn${ui.chartView === 'cache' ? ' active' : ''}" data-view="cache">${esc(tr('viewCache'))}</button>
+          </div>
           ${showModeToggle ? `
             <div class="seg">
               <button type="button" class="seg-btn${(ui.chartMode === 'cum' || (ui.chartView === 'tokens' && ui.chartMode === 'step')) ? ' active' : ''}" data-mode="cum">${esc(tr('modeCum'))}</button>
@@ -126,10 +130,10 @@ export function renderChat(data) {
         </div>
       </div>
       <div class="card-body">
-        ${buildChartBlock(tlRaw, isDetailed ? bgRaw : [])}
+        ${buildChartBlock(tlRaw, bgRaw)}
       </div>
     </div>
-  `;
+  ` : '';
   ui.chartView = prevChartView;
 
   let detailedTablesHtml = '';
@@ -196,28 +200,31 @@ export function renderChat(data) {
     `;
   }
 
-  const kpdCardHtml = `
+  const kpdCardHtml = isDetailed ? `
     <div class="card${isCardCollapsed('kpd') ? ' is-collapsed' : ''}" data-card-id="kpd">
       <div class="card-head" style="margin-bottom:4px">
         <div class="card-title">${esc(tr('kpdTitle'))} <span class="title-pill">${s.score}/100</span></div>
         ${collapseBtnHtml('kpd')}
       </div>
       <div class="card-body">
-        ${renderPenaltyRow(tr('penBloat'), p.pBloat || 0, tr('penBloatMeta', s.truncatedToolOutputs))}
-        ${renderPenaltyRow(tr('penThrash'), (p.pThrash || 0) + (p.pIdle || 0), tr('penThrashMeta', s.errorSteps))}
+        ${renderPenaltyRow(tr('penBloat'), p.pBloat || 0, tr('penBloatMeta', s.truncatedToolOutputs || 0, s.largeSpikeSteps || 0))}
+        ${renderPenaltyRow(tr('penThrash'), (p.pThrash || 0) + (p.pIdle || 0), tr('penThrashMeta', s.errorSteps || 0, s.hookBlocks || 0, s.repeatedFileEdits || 0, p.pIdle || 0, s.stepsPerUnit || 0))}
         ${renderPenaltyRow(tr('penWindow'), p.pWindow || 0, `${s.stepMultiplier}x`)}
         <div class="tip ${tipObj.cls}">${esc(tipObj.text)}</div>
       </div>
     </div>
-  `;
+  ` : '';
 
   const chatPct5 = heroLim5 > 0 ? (chatQuota / heroLim5) * 100 : 0;
   const chatPct7 = heroLim7 > 0 ? (chatQuota / heroLim7) * 100 : 0;
+  const unitPillHtml = ui.heroUnitMode === 'quota'
+    ? `<span class="hero-unit-pill">${esc(tr('heroUnitUsd'))} | <b>${esc(tr('heroUnitQuota'))}</b></span>`
+    : `<span class="hero-unit-pill"><b>${esc(tr('heroUnitUsd'))}</b> | ${esc(tr('heroUnitQuota'))}</span>`;
   const heroMainHtml = ui.heroUnitMode === 'quota'
     ? `<span class="cost-val" style="font-size:21px">${chatPct5.toFixed(1)}% <span class="muted" style="font-size:14px">/ ${chatPct7.toFixed(1)}%</span></span>
-       <span class="cost-sub">${esc(tr('ofQuota'))} ⇄</span>`
-    : `<span class="cost-val">${fmtUsd(s.grandCost)}</span>
-       <span class="cost-sub">${esc(tr('apiEquiv'))} ⇄</span>`;
+       <span class="cost-sub">${esc(tr('ofQuota'))}</span> ${unitPillHtml}`
+    : `<span class="cost-val">~${fmtUsd(s.grandCost)}</span>
+       <span class="cost-sub" title="${esc(tr('apiEquivTip'))}">${esc(tr('apiEquiv'))}</span> ${unitPillHtml}`;
 
   root.className = '';
   root.innerHTML = `

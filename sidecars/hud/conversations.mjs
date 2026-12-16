@@ -28,6 +28,18 @@ export function readAnnotationTitle(convId, annotationsDir) {
   }
 }
 
+export function sanitizeChatTitle(raw, fallback = '') {
+  let txt = String(raw || '');
+  const m = txt.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
+  if (m) txt = m[1];
+  txt = txt.replace(/The following is a\s*<SYSTEM_MESSAGE>[\s\S]*?<\/SYSTEM_MESSAGE>/gi, ' ');
+  txt = txt.replace(/The following is a\s*<SYSTEM_MESSAGE>[\s\S]*/gi, ' ');
+  txt = txt.replace(/<\/?(?:SYSTEM_MESSAGE|USER_REQUEST|ADDITIONAL_METADATA|CONTEXT)[^>]*>/gi, ' ');
+  txt = txt.replace(/\s+/g, ' ').trim();
+  if (!txt) return fallback;
+  return txt.length > 52 ? `${txt.slice(0, 52)}…` : txt;
+}
+
 export function extractChatTitle(transcriptPath, fallbackId, annotationsDir) {
   const liveTitle = annotationsDir ? readAnnotationTitle(fallbackId, annotationsDir) : '';
   if (liveTitle) return liveTitle;
@@ -39,12 +51,7 @@ export function extractChatTitle(transcriptPath, fallbackId, annotationsDir) {
     const firstLine = buf.toString('utf8', 0, bytes).split('\n')[0];
     if (!firstLine) return fallbackId.slice(0, 8);
     const obj = JSON.parse(firstLine);
-    let txt = String(obj.content || '');
-    const m = txt.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
-    if (m) txt = m[1];
-    txt = txt.replace(/\s+/g, ' ').trim();
-    if (!txt) return fallbackId.slice(0, 8);
-    return txt.length > 52 ? `${txt.slice(0, 52)}…` : txt;
+    return sanitizeChatTitle(obj.content, fallbackId.slice(0, 8));
   } catch {
     return fallbackId.slice(0, 8);
   }

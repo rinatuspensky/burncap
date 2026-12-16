@@ -12,7 +12,7 @@
   <div class="header">
     <div class="tabs">
       <button class="tab active" id="tab-chat">Текущий чат</button>
-      <button class="tab" id="tab-today">За период</button>
+      <button class="tab" id="tab-today">Сегодня</button>
       <button class="tab tab-icon" id="tab-settings" title="Настройки BurnCap">⚙</button>
     </div>
     <div class="pulse">
@@ -147,6 +147,13 @@
           <span class="cfg-hint" id="cfg-newchat-hint">После этого объёма (или двух /compact) BurnCap предложит новый чат</span>
         </div>
         <input type="number" class="cfg-input" id="cfg-new-chat-m" min="1" max="20" step="0.5" value="4" />
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
+          <span class="cfg-title" id="cfg-proj-budget-lbl">Бюджет на проект / папку ($/период)</span>
+          <span class="cfg-hint" id="cfg-proj-budget-hint">Подсветит перерасход во вкладке «За период» (0 = выкл)</span>
+        </div>
+        <input type="number" class="cfg-input" id="cfg-project-budget" min="0" max="10000" step="1" value="0" />
       </div>
       <div class="cfg-row">
         <div class="cfg-label">

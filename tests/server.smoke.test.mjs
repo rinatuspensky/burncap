@@ -15,6 +15,8 @@ import {
   evaluateSessionReset,
 } from '../core/index.mjs';
 import { createHudServer, isValidConvId, buildHandoffPrompt } from '../sidecars/hud/server.mjs';
+import { RU_DICT } from '../sidecars/hud/assets/js/i18n-ru.js';
+import { EN_DICT } from '../sidecars/hud/assets/js/i18n-en.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_HTML_PATH = path.resolve(__dirname, '..', 'sidecars', 'hud', 'ui.html');
@@ -242,6 +244,13 @@ test('server: security, CORS, convId validation, and settings persistence', asyn
     assert.ok(chatRes.stats.outcome && typeof chatRes.stats.outcome === 'object', '/api/chat stats must include outcome');
     assert.equal(Number.isNaN(chatRes.stats.outcome.waste?.totalUsd), false);
   }
+  assert.equal(today.period, 'today');
+  assert.ok(Array.isArray(today.projects), '/api/today must return projects array');
+  assert.ok(Array.isArray(today.folders), '/api/today must return folders array');
+
+  const week = await (await fetch(`${base}/api/today?period=7d`)).json();
+  assert.equal(week.period, '7d');
+  assert.ok(Array.isArray(week.projects), '/api/today?period=7d must return projects array');
 
   const s3 = await (await fetch(`${base}/api/settings`)).json();
   assert.equal(s3.settings.poolCalibration.gemini['7d'].resetAt, expired7d + 7 * 24 * 3600 * 1000);
@@ -423,4 +432,19 @@ test('today: getTodayData and getTodayDataForCodex aggregate outcome and period7
   assert.equal(codexToday.period7d.label, '7d');
   assert.equal(codexToday.period7d.count, 1);
   assert.equal(codexToday.period7d.outcome.linesAdded, 10);
+});
+
+test('qa-fixes: i18n pluralization for RU (1/2/5/11/21) and EN (0/1/2)', () => {
+  assert.equal(RU_DICT.stepsPill(1), '1 шаг');
+  assert.equal(RU_DICT.stepsPill(2), '2 шага');
+  assert.equal(RU_DICT.stepsPill(5), '5 шагов');
+  assert.equal(RU_DICT.stepsPill(11), '11 шагов');
+  assert.equal(RU_DICT.stepsPill(21), '21 шаг');
+
+  assert.equal(EN_DICT.stopsBadge(0), '🛡 0 stops');
+  assert.equal(EN_DICT.stopsBadge(1), '🛡 1 stop');
+  assert.equal(EN_DICT.stopsBadge(2), '🛡 2 stops');
+  assert.equal(EN_DICT.ptsUnit(0), 'pts');
+  assert.equal(EN_DICT.ptsUnit(1), 'pt');
+  assert.equal(EN_DICT.ptsUnit(2), 'pts');
 });
