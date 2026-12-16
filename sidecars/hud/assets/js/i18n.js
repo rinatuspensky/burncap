@@ -76,6 +76,10 @@ export function applyStaticI18n() {
   setText('cfg-guard-desc', 'guardDesc');
   setText('cfg-guard-enable-lbl', 'guardEnableLbl');
   setText('cfg-guard-enable-hint', 'guardEnableHint');
+  setText('cfg-antibloat-lbl', 'antiBloatLbl');
+  setText('cfg-antibloat-hint', 'antiBloatHint');
+  setText('cfg-thrashing-lbl', 'thrashingLbl');
+  setText('cfg-thrashing-hint', 'thrashingHint');
   setText('cfg-text-lbl', 'textLbl');
   setText('cfg-text-hint', 'textHint');
   setText('cfg-pdf-lbl', 'pdfLbl');
@@ -86,6 +90,8 @@ export function applyStaticI18n() {
   setText('cfg-img-hint', 'imgHint');
   setText('cfg-newchat-lbl', 'newChatLbl');
   setText('cfg-newchat-hint', 'newChatHint');
+  setText('cfg-chat-warnings-lbl', 'chatWarningsLbl');
+  setText('cfg-chat-warnings-hint', 'chatWarningsHint');
   setText('cfg-save', 'btnSave');
   setText('cfg-reset', 'btnReset');
   setText('cfg-pricing-title', 'pricingTitle');

@@ -13,13 +13,16 @@ export const SETTINGS_FILE = path.resolve(__dirname, '..', 'settings.json');
 
 export const DEFAULT_SETTINGS = Object.freeze({
   fileGuardEnabled: true,
+  antiBloatGuardEnabled: true,
+  thrashingGuardEnabled: true,
+  chatWarningsEnabled: true,
   maxTextKb: 40,
   maxPdfMb: 2,
   maxMediaMb: 5,
   maxImageCount: 4,
   newChatThresholdM: 4,
   poolCalibration: {},
-  quotaLimits: { window5h: 150, window7d: 1000 },
+  quotaLimits: { window5h: 150, window7d: 1000, claudeWindow5h: 14, claudeWindow7d: 50 },
   hudThemeMode: 'auto',
   heroUnitMode: 'usd',
   uiMode: 'minimal',
@@ -42,9 +45,13 @@ function normalizeQuotaLimits(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const w5 = Number(src.window5h);
   const w7 = Number(src.window7d);
+  const cw5 = Number(src.claudeWindow5h);
+  const cw7 = Number(src.claudeWindow7d);
   return {
     window5h: Number.isFinite(w5) && w5 > 0 ? Math.round(w5 * 100) / 100 : DEFAULT_SETTINGS.quotaLimits.window5h,
     window7d: Number.isFinite(w7) && w7 > 0 ? Math.round(w7 * 100) / 100 : DEFAULT_SETTINGS.quotaLimits.window7d,
+    claudeWindow5h: Number.isFinite(cw5) && cw5 > 0 ? Math.round(cw5 * 100) / 100 : DEFAULT_SETTINGS.quotaLimits.claudeWindow5h,
+    claudeWindow7d: Number.isFinite(cw7) && cw7 > 0 ? Math.round(cw7 * 100) / 100 : DEFAULT_SETTINGS.quotaLimits.claudeWindow7d,
   };
 }
 
@@ -94,6 +101,12 @@ export function normalizeBurnCapSettings(raw) {
   return {
     fileGuardEnabled:
       typeof src.fileGuardEnabled === 'boolean' ? src.fileGuardEnabled : DEFAULT_SETTINGS.fileGuardEnabled,
+    antiBloatGuardEnabled:
+      typeof src.antiBloatGuardEnabled === 'boolean' ? src.antiBloatGuardEnabled : DEFAULT_SETTINGS.antiBloatGuardEnabled,
+    thrashingGuardEnabled:
+      typeof src.thrashingGuardEnabled === 'boolean' ? src.thrashingGuardEnabled : DEFAULT_SETTINGS.thrashingGuardEnabled,
+    chatWarningsEnabled:
+      typeof src.chatWarningsEnabled === 'boolean' ? src.chatWarningsEnabled : DEFAULT_SETTINGS.chatWarningsEnabled,
     maxTextKb: clampNum(src.maxTextKb, DEFAULT_SETTINGS.maxTextKb, 5, 2000, 0),
     maxPdfMb: clampNum(src.maxPdfMb, DEFAULT_SETTINGS.maxPdfMb, 0.5, 100, 1),
     maxMediaMb: clampNum(src.maxMediaMb, DEFAULT_SETTINGS.maxMediaMb, 0.5, 200, 1),
@@ -109,7 +122,7 @@ export function normalizeBurnCapSettings(raw) {
   };
 }
 
-export function loadBurnCapSettings(settingsPath = SETTINGS_FILE) {
+export function loadBurnCapSettings(settingsPath = process.env.BURNCAP_SETTINGS_FILE || SETTINGS_FILE) {
   try {
     if (!fs.existsSync(settingsPath)) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8').replace(/^\uFEFF/, ''));

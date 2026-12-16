@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { getLocalDateStr } from '../../core/index.mjs';
 import { getModelSpec, getBaseModelName, calcStepCost, YELLOW_WINDOW, RED_WINDOW } from './pricing.mjs';
 
 export function countTextLines(str) {
@@ -177,6 +178,7 @@ export function aggregateSubagentTimelines(subagents, localBgTimeline) {
         inp: p.inp || 0,
         cache: p.cache || 0,
         out: p.out || 0,
+        webSearch: p.webSearch || 0,
         source: 'subagent',
         role: a.role || '',
         typeName: a.typeName || '',
@@ -354,4 +356,130 @@ export function buildTriggerBreakdown(triggerMap) {
     ...t,
     sharePct: sumCost > 0 ? Math.min(100, Math.round((t.totalCost / sumCost) * 100)) : 0,
   }));
+}
+
+/**
+ * Extracts per-day metrics for a conversation on `targetDateStr` (YYYY-MM-DD in local time).
+ * Prevents multi-day conversations from attributing historical steps/costs/compacts to today.
+ * Returns null if the conversation has 0 own steps on `targetDateStr`.
+ */
+export function sliceConversationForDate(stats, targetDateStr, pricing, fallbackMtimeMs = 0) {
+  if (!stats || !stats.plannerSteps) return null;
+
+  const mainTimeline = Array.isArray(stats.timeline) ? stats.timeline : [];
+  const ownParallel = Array.isArray(stats.bgTimeline)
+    ? stats.bgTimeline.filter((b) => b && b.source === 'parallel' && (!b.convId || b.convId === stats.convId))
+    : [];
+
+  const isOnDate = (ts) => {
+    const ms = ts ? Date.parse(ts) : NaN;
+    const effMs = Number.isFinite(ms) ? ms : fallbackMtimeMs;
+    if (!Number.isFinite(effMs) || effMs <= 0) return false;
+    return getLocalDateStr(new Date(effMs)) === targetDateStr;
+  };
+
+  const todayMain = [];
+  const todayMainFlags = [];
+  for (const p of mainTimeline) {
+    const hit = isOnDate(p.ts);
+    todayMainFlags.push(hit);
+    if (hit) todayMain.push(p);
+  }
+  const todayParallel = ownParallel.filter((b) => isOnDate(b.ts));
+
+  const totalOwnTimelineSteps = mainTimeline.length + ownParallel.length;
+  const todaySteps = todayMain.length + todayParallel.length;
+  if (todaySteps === 0) return null;
+
+  const isFullConversation = totalOwnTimelineSteps > 0 && todaySteps === totalOwnTimelineSteps;
+  if (isFullConversation) {
+    return {
+      isPartialDay: false,
+      steps: stats.plannerSteps,
+      cost: stats.ownCost,
+      tokens: (stats.totalInp || 0) + (stats.totalCache || 0) + (stats.totalOut || 0),
+      maxWindow: stats.maxWindow || 0,
+      routingSavings: stats.routingSavingsUsd || 0,
+      compactSavings: stats.compactSavingsUsd || 0,
+      compactCount: stats.compactCount || 0,
+      savings: stats.totalSavingsUsd ?? stats.routingSavingsUsd ?? 0,
+      hookBlocks: stats.hookBlocks || 0,
+      triggers: Array.isArray(stats.triggerBreakdown) ? stats.triggerBreakdown : [],
+    };
+  }
+
+  const todayAll = [...todayMain, ...todayParallel];
+  let cost = 0;
+  let tokens = 0;
+  let maxWindow = 0;
+  const modelsUsed = new Map();
+
+  for (const p of todayAll) {
+    const inp = Number(p.inp || 0);
+    const cache = Number(p.cache || 0);
+    const out = Number(p.out || 0);
+    const win = Number(p.win || inp + cache);
+    cost += Number(p.stepCost || 0);
+    tokens += inp + cache + out;
+    if (win > maxWindow) maxWindow = win;
+    const mKey = p.modelId || p.model || 'unknown';
+    if (pricing && !modelsUsed.has(mKey)) modelsUsed.set(mKey, getModelSpec(pricing, mKey));
+  }
+
+  let routingSavings = 0;
+  if (modelsUsed.size > 1 && pricing) {
+    let maxSpec = null;
+    for (const sp of modelsUsed.values()) {
+      if (!maxSpec || sp.output > maxSpec.output) maxSpec = sp;
+    }
+    if (maxSpec) {
+      const thresh = pricing.tieredThreshold || 200_000;
+      const cfCost = todayAll.reduce(
+        (sum, p) => sum + calcStepCost(maxSpec, thresh, Number(p.inp || 0), Number(p.cache || 0), Number(p.out || 0)),
+        0,
+      );
+      routingSavings = Math.max(0, cfCost - cost);
+    }
+  }
+
+  let compactCount = 0;
+  let compactSavings = 0;
+  let virtualExtraWin = 0;
+  for (let i = 0; i < mainTimeline.length; i += 1) {
+    const p = mainTimeline[i];
+    const hit = todayMainFlags[i];
+    if (p.compacted) {
+      const prevW = i > 0 ? mainTimeline[i - 1].win || 0 : 0;
+      virtualExtraWin += Math.max(0, prevW - (p.win || 0));
+      if (hit) compactCount += 1;
+    } else if (virtualExtraWin > 0 && hit && pricing) {
+      const sp = getModelSpec(pricing, p.modelId || p.model);
+      const thresh = sp.tieredThreshold || pricing.tieredThreshold || 200_000;
+      const noCompactCost = calcStepCost(
+        sp,
+        thresh,
+        Number(p.inp || 0),
+        Number(p.cache || 0) + virtualExtraWin,
+        Number(p.out || 0),
+      );
+      compactSavings += Math.max(0, noCompactCost - Number(p.stepCost || 0));
+    }
+  }
+
+  const hookBlockTimestamps = Array.isArray(stats.hookBlockTimestamps) ? stats.hookBlockTimestamps : null;
+  const hookBlocks = hookBlockTimestamps ? hookBlockTimestamps.filter((ts) => isOnDate(ts)).length : 0;
+
+  return {
+    isPartialDay: true,
+    steps: todaySteps,
+    cost,
+    tokens,
+    maxWindow,
+    routingSavings,
+    compactSavings,
+    compactCount,
+    savings: routingSavings + compactSavings,
+    hookBlocks,
+    triggers: [],
+  };
 }

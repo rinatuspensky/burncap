@@ -94,6 +94,26 @@
       </div>
       <div class="cfg-row">
         <div class="cfg-label">
+          <span class="cfg-title" id="cfg-antibloat-lbl">Защита от перекорма (файлы, дампы, SQL)</span>
+          <span class="cfg-hint" id="cfg-antibloat-hint">Стоп при чтении файлов >20 КБ целиком, сырых дампов/JSON и SQL без LIMIT</span>
+        </div>
+        <label class="cfg-toggle">
+          <input type="checkbox" id="cfg-anti-bloat-guard" checked />
+          <span class="cfg-slider"></span>
+        </label>
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
+          <span class="cfg-title" id="cfg-thrashing-lbl">Защита от зацикливания и длинного вывода</span>
+          <span class="cfg-hint" id="cfg-thrashing-hint">Стоп при 3–5 правках/ошибках подряд и диета вывода терминала (>12 КБ)</span>
+        </div>
+        <label class="cfg-toggle">
+          <input type="checkbox" id="cfg-thrashing-guard" checked />
+          <span class="cfg-slider"></span>
+        </label>
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
           <span class="cfg-title" id="cfg-text-lbl">Текст / логи / JSON / код (КБ)</span>
           <span class="cfg-hint" id="cfg-text-hint">40 КБ ≈ 12K токенов за сообщение</span>
         </div>
@@ -126,6 +146,16 @@
           <span class="cfg-hint" id="cfg-newchat-hint">После этого объёма (или двух /compact) BurnCap предложит новый чат</span>
         </div>
         <input type="number" class="cfg-input" id="cfg-new-chat-m" min="1" max="20" step="0.5" value="4" />
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
+          <span class="cfg-title" id="cfg-chat-warnings-lbl">Предупреждения в чате</span>
+          <span class="cfg-hint" id="cfg-chat-warnings-hint">Показывать в ответах блоки BurnCap (WARNING/CAUTION про /compact и новый чат)</span>
+        </div>
+        <label class="cfg-toggle">
+          <input type="checkbox" id="cfg-chat-warnings" checked />
+          <span class="cfg-slider"></span>
+        </label>
       </div>
       <div class="cfg-actions">
         <button type="button" class="cfg-btn primary" id="cfg-save">Сохранить</button>

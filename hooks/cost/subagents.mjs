@@ -88,12 +88,40 @@ export function analyzeChildSubagents({
       subStats.trigger = { key: 'model:subagent', label: 'model', kind: 'model', mode: 'auto' };
     }
 
+function flattenChildSummaries(children, out = []) {
+  for (const c of children || []) {
+    out.push({
+      convId: c.convId,
+      typeName: c.typeName || '',
+      role: c.role || '',
+      model: c.byModel?.[0]?.label || '',
+      steps: c.ownCost !== undefined ? c.plannerSteps : (c.grandSteps || 0),
+      cost: c.ownCost ?? (c.grandCost || 0),
+      webSearchHits: c.webSearch?.ownHits ?? (c.webSearch?.hits || 0),
+    });
+    if (Array.isArray(c.subagents) && c.subagents.length > 0) flattenChildSummaries(c.subagents, out);
+  }
+  return out;
+}
+
     const trBucket = ensureTriggerBucket(subStats.trigger);
     if (trBucket) {
       if (subStats.trigger.kind === 'model') trBucket.hits += 1;
       trBucket.subagentCount += 1;
       trBucket.subagentSteps += subStats.grandSteps || 0;
       trBucket.subagentCost += subStats.grandCost || 0;
+      if (Array.isArray(trBucket.subagents)) {
+        trBucket.subagents.push({
+          convId: subId,
+          typeName: subStats.typeName || '',
+          role: subStats.role || '',
+          model: subStats.byModel?.[0]?.label || '',
+          steps: subStats.grandSteps || 0,
+          cost: subStats.grandCost || 0,
+          webSearchHits: subStats.webSearch?.hits || 0,
+          children: flattenChildSummaries(subStats.subagents),
+        });
+      }
     }
 
     subStats.spawnedBy = depth === 0 ? '__main__' : '';

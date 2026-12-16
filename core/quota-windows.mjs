@@ -69,11 +69,13 @@ function sameCalEntry(a, b) {
 export function resolvePoolWindows({
   steps = [],
   poolCalibration = {},
-  quotaLimits = { window5h: 150, window7d: 1000 },
+  quotaLimits = { window5h: 150, window7d: 1000, claudeWindow5h: 14, claudeWindow7d: 50 },
   nowMs = Date.now(),
 } = {}) {
   const lim5 = Number(quotaLimits?.window5h) > 0 ? Number(quotaLimits.window5h) : 150;
   const lim7 = Number(quotaLimits?.window7d) > 0 ? Number(quotaLimits.window7d) : 1000;
+  const claudeLim5 = Number(quotaLimits?.claudeWindow5h) > 0 ? Number(quotaLimits.claudeWindow5h) : 14;
+  const claudeLim7 = Number(quotaLimits?.claudeWindow7d) > 0 ? Number(quotaLimits.claudeWindow7d) : 50;
 
   const byPool = { gemini: [], claude: [] };
   for (const raw of steps || []) {
@@ -97,7 +99,9 @@ export function resolvePoolWindows({
 
     for (const winKey of WINDOWS) {
       const winMs = winKey === '5h' ? MS_5H : MS_7D;
-      const limit = winKey === '5h' ? lim5 : lim7;
+      const limit = pool === 'claude'
+        ? (winKey === '5h' ? claudeLim5 : claudeLim7)
+        : (winKey === '5h' ? lim5 : lim7);
       const cal = poolCalibration?.[pool]?.[winKey] || null;
       const rollingQuota = sumStepsInRange(poolSteps, nowMs - winMs, nowMs);
 

@@ -11,12 +11,14 @@ import { fileURLToPath } from 'node:url';
 import { detectUserTurnTriggers } from './cost/triggers.mjs';
 import { loadPricing, getBaseModelName } from './cost/pricing.mjs';
 import { analyzeConversation } from './cost/analyzer.mjs';
+import { sliceConversationForDate } from './cost/kpi-and-steps.mjs';
 import { formatChatCard, formatTodaySummary } from './cost/formatter.mjs';
 
 export {
   detectUserTurnTriggers,
   getBaseModelName,
   analyzeConversation,
+  sliceConversationForDate,
   formatChatCard,
   formatTodaySummary,
 };
@@ -99,7 +101,7 @@ if (isDirectRun) {
         injectSteps: [
           {
             errorMessage: {
-              userMessage: `${card}\n\n(⚡ BurnCap — мгновенный расчёт перехватчиком: потрачено 0 токенов модели. Для живого разбора с советами напиши /цена разбери)`,
+              userMessage: `${card}\n\n(⚡ BurnCap: 0 токенов модели. Нужен разбор с советами — напиши /цена разбери)`,
             },
           },
         ],

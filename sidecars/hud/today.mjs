@@ -7,7 +7,7 @@ const __dirname = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A
 const HOOKS_DIR = path.resolve(__dirname, '..', '..', 'hooks');
 const CORE_DIR = path.resolve(__dirname, '..', '..', 'core');
 
-const { analyzeConversation, getBaseModelName } = await import(
+const { analyzeConversation, getBaseModelName, sliceConversationForDate } = await import(
   pathToFileURL(path.join(HOOKS_DIR, 'calc-chat-cost.mjs')).href
 );
 const {
@@ -21,10 +21,10 @@ const {
 );
 
 const todayConvCache = new Map();
-let todayResultCache = { at: 0, settingsKey: '', value: null };
+let todayResultCache = { at: 0, settingsKey: '', date: '', value: null };
 
 export function invalidateTodayCache() {
-  todayResultCache = { at: 0, settingsKey: '', value: null };
+  todayResultCache = { at: 0, settingsKey: '', date: '', value: null };
 }
 
 function addModelQuota(map, baseModel, step) {
@@ -127,9 +127,17 @@ function aggregateDayTriggers(chats) {
 }
 
 export function getTodayData(brainDir, annotationsDir, settingsPath) {
-  const nowMs = Date.now();
+  const now = new Date();
+  const nowMs = now.getTime();
+  const todayStr = getLocalDateStr(now);
+  const todayStartMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const settingsKey = String(settingsPath || '');
-  if (todayResultCache.value && todayResultCache.settingsKey === settingsKey && nowMs - todayResultCache.at < 2500) {
+  if (
+    todayResultCache.value &&
+    todayResultCache.settingsKey === settingsKey &&
+    todayResultCache.date === todayStr &&
+    nowMs - todayResultCache.at < 2500
+  ) {
     return todayResultCache.value;
   }
 
@@ -160,7 +168,6 @@ export function getTodayData(brainDir, annotationsDir, settingsPath) {
 
   const cutoff5h = nowMs - 5 * 3600 * 1000;
   const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
-  const todayStr = getLocalDateStr();
   const chats = [];
   const map5h = new Map();
   const map7d = new Map();
@@ -171,28 +178,37 @@ export function getTodayData(brainDir, annotationsDir, settingsPath) {
     const tf = path.join(brainDir, d.name, '.system_generated', 'logs', 'transcript.jsonl');
     try {
       const st = fs.statSync(tf);
-      const isToday = getLocalDateStr(st.mtime) === todayStr;
+      const isTodayCandidate = st.mtimeMs >= todayStartMs;
       const isWithin7d = st.mtimeMs >= cutoff7d;
-      if (!isToday && !isWithin7d) continue;
+      if (!isTodayCandidate && !isWithin7d) continue;
 
       let cached = todayConvCache.get(d.name);
-      if (!cached || cached.mtimeMs !== st.mtimeMs || cached.size !== st.size || cached.pricingKey !== pricingKey) {
+      if (
+        !cached ||
+        cached.mtimeMs !== st.mtimeMs ||
+        cached.size !== st.size ||
+        cached.pricingKey !== pricingKey ||
+        cached.todayStr !== todayStr
+      ) {
         const stats = analyzeConversation(d.name, tf, pricing, new Set(), 3);
         if (!stats || stats.plannerSteps === 0) {
-          todayConvCache.set(d.name, { mtimeMs: st.mtimeMs, size: st.size, pricingKey, chatRow: null, steps7d: [] });
+          todayConvCache.set(d.name, { mtimeMs: st.mtimeMs, size: st.size, pricingKey, todayStr, chatRow: null, steps7d: [] });
           continue;
         }
-        const chatRow = {
-          id: d.name, shortId: d.name.slice(0, 8), title: extractChatTitle(tf, d.name, annotationsDir),
-          steps: stats.plannerSteps, maxWindow: stats.maxWindow, editedFiles: stats.editedFilesCount,
-          score: stats.score, grade: stats.grade, cost: stats.ownCost,
-          savings: stats.totalSavingsUsd ?? stats.routingSavingsUsd,
-          routingSavings: stats.routingSavingsUsd || 0, compactSavings: stats.compactSavingsUsd || 0,
-          compactCount: stats.compactCount || 0, hookBlocks: stats.hookBlocks || 0,
-          tokens: stats.totalInp + stats.totalCache + stats.totalOut,
-          triggers: Array.isArray(stats.triggerBreakdown) ? stats.triggerBreakdown : [],
-          subagentTriggers: Array.isArray(stats.subagentTriggers) ? stats.subagentTriggers : [],
-        };
+        const daySlice = isTodayCandidate ? sliceConversationForDate(stats, todayStr, pricing, st.mtimeMs) : null;
+        const chatRow = daySlice
+          ? {
+              id: d.name, shortId: d.name.slice(0, 8), title: extractChatTitle(tf, d.name, annotationsDir),
+              steps: daySlice.steps, maxWindow: daySlice.maxWindow, editedFiles: stats.editedFilesCount,
+              score: stats.score, grade: stats.grade, cost: daySlice.cost,
+              savings: daySlice.savings,
+              routingSavings: daySlice.routingSavings, compactSavings: daySlice.compactSavings,
+              compactCount: daySlice.compactCount, hookBlocks: daySlice.hookBlocks,
+              tokens: daySlice.tokens,
+              triggers: daySlice.triggers,
+              subagentTriggers: Array.isArray(stats.subagentTriggers) ? stats.subagentTriggers : [],
+            }
+          : null;
         const steps7d = [];
         for (const p of stats.timeline || []) {
           const stepMs = p.ts ? Date.parse(p.ts) : NaN;
@@ -203,13 +219,12 @@ export function getTodayData(brainDir, annotationsDir, settingsPath) {
             stepQuota: p.stepQuota || 0, stepCost: p.stepCost || 0, inp: p.inp || 0, cache: p.cache || 0, out: p.out || 0,
           });
         }
-        cached = { mtimeMs: st.mtimeMs, size: st.size, pricingKey, chatRow, steps7d };
+        cached = { mtimeMs: st.mtimeMs, size: st.size, pricingKey, todayStr, chatRow, steps7d };
         if (todayConvCache.size > 600) todayConvCache.clear();
         todayConvCache.set(d.name, cached);
       }
 
-      if (!cached.chatRow) continue;
-      if (isToday) chats.push(cached.chatRow);
+      if (isTodayCandidate && cached.chatRow) chats.push(cached.chatRow);
 
       if (isWithin7d && cached.steps7d.length > 0) {
         for (const p of cached.steps7d) {
@@ -246,18 +261,20 @@ export function getTodayData(brainDir, annotationsDir, settingsPath) {
     poolCalibration: resolved.calibrationChanged ? resolved.updatedCalibration : settings.poolCalibration,
     limits: { window5h: finalizeWindow(map5h), window7d: finalizeWindow(map7d), pools: resolved.pools, computedAt: nowMs },
   };
-  todayResultCache = { at: Date.now(), settingsKey, value: result };
+  todayResultCache = { at: Date.now(), settingsKey, date: todayStr, value: result };
   return result;
 }
 
 export function getTodayDataForCodex(codexAdapter, settingsPath) {
-  const nowMs = Date.now();
+  const now = new Date();
+  const nowMs = now.getTime();
   const pricing = loadPricing() || undefined;
   const settings = loadBurnCapSettings(settingsPath);
   const quotaLimits = pricing?.quotaLimits || { window5h: 150, window7d: 1000 };
   const cutoff5h = nowMs - 5 * 3600 * 1000;
   const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
-  const todayStr = getLocalDateStr();
+  const todayStr = getLocalDateStr(now);
+  const todayStartMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 
   const recent7d = codexAdapter.listRecentSessions({ sinceMs: cutoff7d, limit: 200 });
   const chats = [];
@@ -271,14 +288,18 @@ export function getTodayDataForCodex(codexAdapter, settingsPath) {
       const stats = codexAdapter.analyzeSession(sess.id, pricing, sess.filePath);
       if (!stats || stats.plannerSteps === 0) continue;
       if (!latestCodexRateLimits && stats.codexRateLimits) latestCodexRateLimits = stats.codexRateLimits;
-      if (getLocalDateStr(new Date(sess.mtimeMs)) === todayStr) {
-        chats.push({
-          id: sess.id, shortId: sess.id.slice(0, 8), title: codexAdapter.getSessionTitle(sess.id, sess.filePath),
-          steps: stats.plannerSteps, maxWindow: stats.maxWindow, editedFiles: stats.editedFilesCount,
-          score: stats.score, grade: stats.grade, cost: stats.ownCost, savings: stats.totalSavingsUsd || 0,
-          routingSavings: 0, compactSavings: 0, compactCount: stats.compactCount || 0, hookBlocks: 0,
-          tokens: stats.totalInp + stats.totalCache + stats.totalOut, triggers: [], subagentTriggers: [],
-        });
+      if (sess.mtimeMs >= todayStartMs) {
+        const daySlice = sliceConversationForDate(stats, todayStr, pricing, sess.mtimeMs);
+        if (daySlice && daySlice.steps > 0) {
+          chats.push({
+            id: sess.id, shortId: sess.id.slice(0, 8), title: codexAdapter.getSessionTitle(sess.id, sess.filePath),
+            steps: daySlice.steps, maxWindow: daySlice.maxWindow, editedFiles: stats.editedFilesCount,
+            score: stats.score, grade: stats.grade, cost: daySlice.cost, savings: daySlice.savings,
+            routingSavings: daySlice.routingSavings, compactSavings: daySlice.compactSavings,
+            compactCount: daySlice.compactCount, hookBlocks: daySlice.hookBlocks,
+            tokens: daySlice.tokens, triggers: [], subagentTriggers: [],
+          });
+        }
       }
       for (const p of stats.timeline || []) {
         const stepMs = p.ts ? Date.parse(p.ts) : NaN;

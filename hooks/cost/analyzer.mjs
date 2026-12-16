@@ -76,7 +76,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     if (!triggerMap.has(trItem.key)) {
       triggerMap.set(trItem.key, {
         key: trItem.key, label: trItem.label, kind: trItem.kind, mode: trItem.mode || 'auto',
-        hits: 0, directSteps: 0, directCost: 0, subagentCount: 0, subagentSteps: 0, subagentCost: 0,
+        hits: 0, directSteps: 0, directCost: 0, subagentCount: 0, subagentSteps: 0, subagentCost: 0, subagents: [],
       });
     }
     const bucket = triggerMap.get(trItem.key);
@@ -90,13 +90,16 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   let truncatedToolOutputs = 0, largeSpikeSteps = 0, errorSteps = 0, hookBlocks = 0, commandsRun = 0;
   let substantialReplies = 0, subagentCallsPending = 0, firstEditStep = 0, greenChecks = 0, gitCommits = 0;
   let prevWin = 0, maxMainStepIndex = -1, runningCumCost = 0, pendingCompaction = false;
+  let ownWebSearchHits = 0, ownWebSearchCost = 0, lastEventTs = '';
   const localBgTimeline = [];
+  const hookBlockTimestamps = [];
   let pendingToolKinds = [], pendingCmdKinds = [];
   let pendingWeights = { code: 0, docs: 0, terminal: 0, user: 0 };
 
   for (const line of lines) {
     let obj;
     try { obj = JSON.parse(line); } catch { continue; }
+    if (obj.created_at) lastEventTs = obj.created_at;
 
     if (obj.type === 'CHECKPOINT') {
       if (Number.isFinite(obj.step_index)) maxMainStepIndex = Math.max(maxMainStepIndex, obj.step_index);
@@ -182,8 +185,16 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
         }
       }
 
+      const stepWebSearch = Array.isArray(obj.tool_calls)
+        ? obj.tool_calls.filter((tc) => tc?.name === 'search_web' || tc?.name === 'read_url_content' || tc?.name === 'web_search').length
+        : 0;
+      if (stepWebSearch > 0) {
+        ownWebSearchHits += stepWebSearch;
+        ownWebSearchCost += stepCost;
+      }
+
       if (isStaleParallelStep) {
-        localBgTimeline.push({ ts: obj.created_at || '', model: spec.label, baseModel, convId, stepCost, inp, cache, out, source: 'parallel' });
+        localBgTimeline.push({ ts: obj.created_at || '', model: spec.label, baseModel, convId, stepCost, inp, cache, out, webSearch: stepWebSearch, source: 'parallel' });
         if (timeline.length > 0) timeline[timeline.length - 1].cumCost = runningCumCost;
       } else {
         timeline.push({
@@ -191,6 +202,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
           win, inp, inpCacheRebuild, inpCode, inpDocs, inpTerm, inpUser,
           cache, out, outAnswer, outText, outTools, outThink,
           stepCost, stepQuota, cumCost: runningCumCost, switched: switchedHere, compacted: compactedHere,
+          ...(stepWebSearch > 0 ? { webSearch: stepWebSearch } : {}),
         });
       }
 
@@ -288,8 +300,8 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       });
 
       if (obj.status === 'ERROR' || obj.type === 'ERROR_MESSAGE') {
-        const isHookBlock = errText.includes('hook') || /anti-bloat-guard|thrashing-watchdog|prod-safety-gate|sql-schema-guard|test-runner-guard/.test(content);
-        if (isHookBlock) hookBlocks += 1; else errorSteps += 1;
+        const isHookBlock = errText.includes('hook') || /anti-bloat-guard|thrashing-watchdog|prod-safety-gate|sql-schema-guard|test-runner-guard|burncap-anti-bloat|burncap-thrashing/.test(content);
+        if (isHookBlock) { hookBlocks += 1; hookBlockTimestamps.push(obj.created_at || lastEventTs); } else errorSteps += 1;
       } else if (cmdKind === 'verify' && !/exited with code [1-9]\d*\b/i.test(content)) {
         greenChecks += 1;
       } else if (cmdKind === 'commit' && !/exited with code [1-9]\d*\b/i.test(content)) {
@@ -312,10 +324,36 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   const subCache = subagents.reduce((s, a) => s + a.grandCache, 0);
   const subOut = subagents.reduce((s, a) => s + a.grandOut, 0);
   const subSteps = subagents.reduce((s, a) => s + a.grandSteps, 0);
+  const subWebSearchHits = subagents.reduce((s, a) => s + (a.webSearch?.hits || 0), 0);
+  const subWebSearchCost = subagents.reduce((s, a) => s + (a.webSearch?.cost || 0), 0);
   const { subByModel, bgTimeline } = aggregateSubagentTimelines(subagents, localBgTimeline);
 
   const ownCost = [...byModel.values()].reduce((s, m) => s + m.cost, 0);
   const grandCost = ownCost + subCost;
+
+  if (timeline.length > 0 && subCost > 0) {
+    const rootParallelSet = new Set(localBgTimeline);
+    const subStepsTimeline = bgTimeline.filter((b) => !rootParallelSet.has(b));
+    let subCursor = 0;
+    let runningSubCost = 0;
+    const lastIdx = timeline.length - 1;
+    for (let i = 0; i < timeline.length; i++) {
+      if (i === lastIdx) {
+        runningSubCost = subCost;
+      } else {
+        const ptMs = timeline[i].ts ? Date.parse(timeline[i].ts) : NaN;
+        if (Number.isFinite(ptMs)) {
+          while (subCursor < subStepsTimeline.length) {
+            const bMs = subStepsTimeline[subCursor].ts ? Date.parse(subStepsTimeline[subCursor].ts) : NaN;
+            if (!Number.isFinite(bMs) || bMs > ptMs) break;
+            runningSubCost += subStepsTimeline[subCursor].stepCost || 0;
+            subCursor += 1;
+          }
+        }
+      }
+      timeline[i].cumCost = (timeline[i].cumCost || 0) + runningSubCost;
+    }
+  }
   const grandInp = totalInp + subInp;
   const grandCache = totalCache + subCache;
   const grandOut = totalOut + subOut;
@@ -324,7 +362,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
 
   const kpi = computeSavingsAndEfficiency({
     pricing, byModel, stepTokens, timeline, ownCost, plannerSteps, windowSum,
-    truncatedToolOutputs, largeSpikeSteps, errorSteps, hookBlocks, fileEditCounts,
+    truncatedToolOutputs, largeSpikeSteps, errorSteps, hookBlocks, hookBlockTimestamps, fileEditCounts,
     editedFilesSize: editedFiles.size, firstEditStep, substantialReplies, userTurns, greenChecks, gitCommits,
   });
 
@@ -350,6 +388,12 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     grandSteps, userTurns, modelSwitches,
     byModel: [...byModel.values()].sort((a, b) => b.cost - a.cost),
     subByModel, subagents, triggerBreakdown: buildTriggerBreakdown(triggerMap), subagentTriggers,
+    webSearch: {
+      hits: ownWebSearchHits + subWebSearchHits,
+      ownHits: ownWebSearchHits,
+      subHits: subWebSearchHits,
+      cost: ownWebSearchCost + subWebSearchCost,
+    },
     totalInp, totalCache, totalOut, totalProcessed,
     grandInp, grandCache, grandOut, grandTotalTokens, sessionReset,
     ownCost, subCost, grandCost, currentWindow, maxWindow, avgWindow: kpi.avgWindow,
@@ -358,7 +402,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     costPer1kLoc: grossLinesAdded > 0 ? Number(((grandCost / grossLinesAdded) * 1000).toFixed(2)) : null,
     unpricedModels: [...unpricedModels], routingMap, preEditSteps: kpi.preEditSteps,
     greenChecks, gitCommits, commandsRun, substantialReplies,
-    truncatedToolOutputs, largeSpikeSteps, errorSteps, hookBlocks,
+    truncatedToolOutputs, largeSpikeSteps, errorSteps, hookBlocks, hookBlockTimestamps,
     repeatedFileEdits: kpi.repeatedFileEdits, flagshipRoutineSteps: kpi.flagshipRoutineSteps,
     routingSavingsUsd: kpi.routingSavingsUsd, compactCount: kpi.compactCount, compactSavingsUsd: kpi.compactSavingsUsd,
     totalSavingsUsd: kpi.totalSavingsUsd, currentTierMultiplier, modelTierThreshold, modelTierMult, isFlatTier,

@@ -74,6 +74,7 @@
 }
 .event-tag.sw { color: #c084fc; border-color: rgba(192, 132, 252, 0.35); }
 .event-tag.cp { color: #2dd4bf; border-color: rgba(45, 212, 191, 0.4); }
+.event-tag.ws { color: #fbbf24; border-color: rgba(251, 191, 36, 0.4); pointer-events: auto; cursor: default; }
 .thresh-label {
   position: absolute;
   right: 5px;

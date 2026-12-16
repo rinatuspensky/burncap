@@ -58,7 +58,9 @@ export function buildLimitsCard(d) {
   const calcUsedPct = (poolKey, winKey, used) => {
     const r = getResolvedWin(poolKey, winKey);
     if (r && typeof r.usedPct === 'number') return r.usedPct;
-    const total = winKey === '5h' ? lim.window5h : lim.window7d;
+    const total = poolKey === 'claude'
+      ? (winKey === '5h' ? (lim.claudeWindow5h || 14) : (lim.claudeWindow7d || 50))
+      : (winKey === '5h' ? lim.window5h : lim.window7d);
     const c = cal[poolKey]?.[winKey];
     const active = c && (!c.resetAt || nowMs < c.resetAt) && !(c.usedPct === 100 && used === 0);
     if (active && typeof c.usedPct === 'number' && used >= (c.base || 0)) {

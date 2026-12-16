@@ -3,6 +3,7 @@ import path from 'node:path';
 import { getLocalDateStr } from '../../core/index.mjs';
 import { loadPricing, YELLOW_WINDOW, RED_WINDOW } from './pricing.mjs';
 import { BRAIN_DIR, analyzeSingleNoSubagents } from './analyzer.mjs';
+import { sliceConversationForDate } from './kpi-and-steps.mjs';
 
 export function fmtTokens(n) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -149,7 +150,9 @@ export function formatTodaySummary(pricing = loadPricing()) {
   if (!fs.existsSync(BRAIN_DIR)) {
     return '> 📅 Папка `brain/` не найдена.';
   }
-  const todayStr = getLocalDateStr();
+  const now = new Date();
+  const todayStr = getLocalDateStr(now);
+  const todayStartMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const dirs = fs.readdirSync(BRAIN_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
 
   const todayChats = [];
@@ -157,11 +160,22 @@ export function formatTodaySummary(pricing = loadPricing()) {
     const tf = path.join(BRAIN_DIR, d.name, '.system_generated', 'logs', 'transcript.jsonl');
     if (!fs.existsSync(tf)) continue;
     const stat = fs.statSync(tf);
-    if (getLocalDateStr(stat.mtime) !== todayStr) continue;
+    if (stat.mtimeMs < todayStartMs) continue;
 
     const single = analyzeSingleNoSubagents(d.name, tf, pricing);
-    if (single && single.plannerSteps > 0) {
-      todayChats.push(single);
+    const daySlice = sliceConversationForDate(single, todayStr, pricing, stat.mtimeMs);
+    if (daySlice && daySlice.steps > 0) {
+      todayChats.push({
+        convId: single.convId,
+        editedFilesCount: single.editedFilesCount,
+        score: single.score,
+        grade: single.grade,
+        ownCost: daySlice.cost,
+        plannerSteps: daySlice.steps,
+        tokens: daySlice.tokens,
+        maxWindow: daySlice.maxWindow,
+        routingSavingsUsd: daySlice.routingSavings,
+      });
     }
   }
 
@@ -172,7 +186,7 @@ export function formatTodaySummary(pricing = loadPricing()) {
   todayChats.sort((a, b) => b.ownCost - a.ownCost);
   const totalCost = todayChats.reduce((s, c) => s + c.ownCost, 0);
   const totalSteps = todayChats.reduce((s, c) => s + c.plannerSteps, 0);
-  const totalTokens = todayChats.reduce((s, c) => s + c.totalInp + c.totalCache + c.totalOut, 0);
+  const totalTokens = todayChats.reduce((s, c) => s + c.tokens, 0);
   const totalSavings = todayChats.reduce((s, c) => s + c.routingSavingsUsd, 0);
   const avgScore = Math.round(todayChats.reduce((s, c) => s + c.score, 0) / todayChats.length);
 

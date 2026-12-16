@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { analyzeCodexSession } from './parser.mjs';
-import { loadPricing, getModelPricingInfo } from '../../../core/index.mjs';
+import { loadPricing, getModelPricingInfo, loadBurnCapSettings } from '../../../core/index.mjs';
 
 const YELLOW_WINDOW = 70_000;
 const RED_WINDOW = 110_000;
@@ -60,8 +60,8 @@ export function evaluateCodexHookEvent(payload, opts = {}) {
       if (st.isFile() && st.size > maxFileBytes) {
         const kb = Math.round(st.size / 1024);
         const reason =
-          `[BurnCap Watchdog] Блокировка чтения огромного файла целиком (${path.basename(resolved)}, ${kb} KB > ${Math.round(maxFileBytes / 1024)} KB). ` +
-          'Используй head/tail, Select-Object -First или точечный поиск (rg/Select-String), чтобы не сжечь контекст.';
+          `🛑 BurnCap: файл ${path.basename(resolved)} слишком большой (${kb} КБ) — чтение целиком сожжёт контекст. ` +
+          'Возьми нужную часть через head/tail, Select-Object -First или поиск (rg/Select-String).';
         return {
           exitCode: 2,
           stdout: JSON.stringify({ permissionDecision: 'deny', reason }),
@@ -76,6 +76,12 @@ export function evaluateCodexHookEvent(payload, opts = {}) {
 
   // 2. UserPromptSubmit: 0-token context window alert before hitting 2x pricing / bloat
   if (eventName === 'UserPromptSubmit') {
+    const chatWarningsEnabled =
+      typeof opts.chatWarningsEnabled === 'boolean'
+        ? opts.chatWarningsEnabled
+        : loadBurnCapSettings().chatWarningsEnabled;
+    if (!chatWarningsEnabled) return { exitCode: 0 };
+
     const transcriptPath = String(payload.transcript_path || '');
     if (!transcriptPath || !fs.existsSync(transcriptPath)) return { exitCode: 0 };
 
@@ -90,21 +96,17 @@ export function evaluateCodexHookEvent(payload, opts = {}) {
     const tierThreshold = tierInfo.tieredMultiplier > 1 ? tierInfo.tieredThreshold : 272_000;
 
     if (stats.currentWindow >= tierThreshold && tierInfo.tieredMultiplier > 1) {
-      const msg =
-        `[BurnCap Watchdog] 🔴 КРИТИЧЕСКОЕ ОКНО: ${fmtK(stats.currentWindow)} токенов (тариф ${tierInfo.tieredMultiplier}x после ${fmtK(tierThreshold)}). ` +
-        `Текущий чек: $${stats.grandCost.toFixed(2)}. Сделай /compact или перенеси задачу в новый чат через handoff в BurnCap HUD.`;
+      const mult = tierInfo.tieredMultiplier === 2 ? 'в 2 раза' : `в ${tierInfo.tieredMultiplier} раза`;
+      const msg = `[BurnCap] 🔴 Чат переполнен — дальше ${mult} дороже (чек $${stats.grandCost.toFixed(2)}). Напиши /compact или открой новый чат в BurnCap.`;
       return { exitCode: 0, stdout: msg };
     }
 
     if (stats.currentWindow >= RED_WINDOW) {
-      const msg =
-        `[BurnCap Watchdog] 🟠 Высокое окно контекста: ${fmtK(stats.currentWindow)} токенов (чек $${stats.grandCost.toFixed(2)}, рост ${stats.stepMultiplier}x). ` +
-        'После завершения текущего шага рекомендуется выполнить /compact.';
+      const msg = `[BurnCap] 🟠 Чат раздувается (чек $${stats.grandCost.toFixed(2)}). После этого шага напиши /compact, чтобы не переплачивать.`;
       return { exitCode: 0, stdout: msg };
     }
 
-    const msg =
-      `[BurnCap Watchdog] 🟡 Окно контекста: ${fmtK(stats.currentWindow)} токенов (чек $${stats.grandCost.toFixed(2)}). Держи вывод команд компактным.`;
+    const msg = `[BurnCap] 🟡 Чат растёт (чек $${stats.grandCost.toFixed(2)}). Не выводи длинные логи целиком.`;
     return { exitCode: 0, stdout: msg };
   }
 

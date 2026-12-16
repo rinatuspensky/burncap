@@ -138,7 +138,7 @@ export function renderBgHoverTip(sp) {
     ${trigRowHtml}
     ${!isParallel ? `<div class="bg-tip-row"><span>${esc(tr('bgTipCaller'))}</span> <b>${esc(callerFull)}</b></div>` : ''}
     <div class="bg-tip-row"><span>${esc(tr('bgTipModel'))}</span> <b>${esc(sp.fullModel || sp.label)}</b>${reqPart}</div>
-    <div class="bg-tip-row"><b>${esc(tr('bgTipStats', sp.steps, fmtUsd(sp.cost), tokStr))}</b></div>
+    <div class="bg-tip-row"><b>${esc(tr('bgTipStats', sp.steps, fmtUsd(sp.cost), tokStr))}${sp.webSearch > 0 ? ` · 🌐 ${esc(tr('bgTipWebSearch', sp.webSearch))}` : ''}</b></div>
     ${activityText ? `<div class="bg-tip-row"><span>${esc(tr('bgTipActivity'))}</span> <b>${esc(activityText)}</b></div>` : ''}
     ${filesText ? `<div class="bg-tip-row"><span>${esc(tr('bgTipFiles'))}</span> <b>${esc(filesText)}</b></div>` : ''}
     <div class="bg-tip-task">

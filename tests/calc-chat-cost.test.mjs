@@ -5,7 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { analyzeConversation, detectUserTurnTriggers } from '../hooks/calc-chat-cost.mjs';
+import { analyzeConversation, detectUserTurnTriggers, sliceConversationForDate } from '../hooks/calc-chat-cost.mjs';
+import { buildAlertInstruction } from '../hooks/watchdog/messages.mjs';
+import { getLocalDateStr, loadPricing } from '../core/index.mjs';
+import { getTodayData, invalidateTodayCache } from '../sidecars/hud/today.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -110,6 +113,12 @@ test('analyzeConversation: detects subagent when invoke_subagent runs in paralle
   assert.equal(sub.typeName, 'self');
   assert.equal(sub.requestedModel, 'inherit');
   assert.ok(res.bgTimeline.some((p) => p.convId === '688ef0ab-a4f7-40c3-96e6-eae9d1afb39a'));
+  assert.ok(res.subCost > 0 && res.timeline.length > 0);
+  const lastCumCost = res.timeline[res.timeline.length - 1].cumCost;
+  assert.ok(
+    Math.abs(lastCumCost - res.grandCost) < 1e-9,
+    `expected last timeline cumCost (${lastCumCost}) to match grandCost (${res.grandCost})`,
+  );
 });
 
 test('context-watchdog: formats WARNING alert with blank quote line, bullets and clean BurnCap link', () => {
@@ -150,7 +159,7 @@ test('context-watchdog: formats WARNING alert with blank quote line, bullets and
     const parsed = JSON.parse(out);
     const msg = parsed?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
     assert.ok(msg.includes('> [!WARNING]\n> **BurnCap · '), 'expected WARNING alert header');
-    assert.ok(msg.includes('\n>\n> - **Почему:**'), 'expected blank quote line and bullet list');
+    assert.ok(msg.includes('\n>\n> '), 'expected blank quote line and message body');
     assert.ok(msg.includes('ОДНОКРАТНО'), 'expected explicit one-shot instruction to prevent repeats');
     assert.ok(msg.includes('[BurnCap](sidecar://chat-cost-hud/hud/)'), 'expected clean BurnCap link without double flame');
     assert.ok(!msg.includes('[🔥 BurnCap]'), 'must not include extra flame emoji inside sidecar link');
@@ -200,6 +209,163 @@ test('context-watchdog: formats WARNING alert with blank quote line, bullets and
       encoding: 'utf8',
     });
     assert.deepEqual(JSON.parse(outSide), {}, 'Side Question starting at high parent step_index must not hard-stop');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('sliceConversationForDate & getTodayData: attributes only today steps for multi-day conversations', () => {
+  const pricing = loadPricing();
+  const now = new Date();
+  const todayStr = getLocalDateStr(now);
+  const todayIso = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0).toISOString();
+  const oldIso = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 3, 12, 0, 0).toISOString();
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-today-slice-'));
+  try {
+    const convId = 'multiday-1111-2222-3333-444444444444';
+    const logsDir = path.join(tmpRoot, convId, '.system_generated', 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    const tf = path.join(logsDir, 'transcript.jsonl');
+
+    const lines = [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: oldIso, content: '<USER_REQUEST>старая задача</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: oldIso, model: 'claude-opus-4-6', input_tokens: 100000, cache_read_tokens: 0, output_tokens: 2000, content: 'ok' }),
+      JSON.stringify({ step_index: 2, type: 'CHECKPOINT', created_at: oldIso }),
+      JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', created_at: oldIso, model: 'claude-opus-4-6', input_tokens: 20000, cache_read_tokens: 0, output_tokens: 1000, content: 'ok' }),
+      JSON.stringify({ step_index: 4, type: 'ERROR_MESSAGE', created_at: oldIso, status: 'ERROR', error: 'pre-tool hook', content: 'anti-bloat-guard' }),
+      JSON.stringify({ step_index: 5, type: 'USER_INPUT', created_at: todayIso, content: '<USER_REQUEST>один шаг сегодня</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 6, type: 'PLANNER_RESPONSE', created_at: todayIso, model: 'gemini-3-flash', input_tokens: 5000, cache_read_tokens: 10000, output_tokens: 500, content: 'done' }),
+    ];
+    fs.writeFileSync(tf, lines.join('\n'), 'utf8');
+
+    const stats = analyzeConversation(convId, tf, pricing, new Set(), 3);
+    assert.equal(stats.plannerSteps, 3);
+    assert.equal(stats.compactCount, 1);
+    assert.equal(stats.hookBlocks, 1);
+
+    // Slice for today: must include ONLY step 6 (gemini-3-flash), 0 compacts today, 0 hookBlocks today
+    const slice = sliceConversationForDate(stats, todayStr, pricing, Date.now());
+    assert.ok(slice);
+    assert.equal(slice.isPartialDay, true);
+    assert.equal(slice.steps, 1);
+    assert.equal(slice.tokens, 15500);
+    assert.equal(slice.maxWindow, 15000);
+    assert.equal(slice.compactCount, 0);
+    assert.equal(slice.hookBlocks, 0);
+    assert.ok(slice.cost < stats.ownCost * 0.2, `today cost (${slice.cost}) must exclude old opus steps (${stats.ownCost})`);
+
+    // Slice for a date with no steps returns null
+    const emptyDate = getLocalDateStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+    assert.equal(sliceConversationForDate(stats, emptyDate, pricing, Date.now()), null);
+
+    // getTodayData must reflect only today's slice
+    invalidateTodayCache();
+    const todayData = getTodayData(tmpRoot, tmpRoot, path.join(tmpRoot, 'settings.json'));
+    assert.equal(todayData.count, 1);
+    assert.equal(todayData.totalSteps, 1);
+    assert.equal(todayData.totalTokens, 15500);
+    assert.equal(todayData.totalCompactCount, 0);
+    assert.equal(todayData.totalHookBlocks, 0);
+    assert.ok(Math.abs(todayData.totalCost - slice.cost) < 1e-9);
+    assert.equal(todayData.topChats[0].steps, 1);
+    assert.equal(todayData.topChats[0].maxWindow, 15000);
+  } finally {
+    invalidateTodayCache();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('watchdog messages: red alert distinguishes near-threshold vs already-over-threshold', () => {
+  const base = {
+    targetTier: 'red',
+    effectiveSteps: 20,
+    totalProcessed: 1_500_000,
+    compactCount: 0,
+    hardStopWindow: 200_000,
+    redWindow: 190_000,
+    tieredMultiplier: 2,
+    isHeavyModel: false,
+    isCarbon: false,
+    preferNewChat: false,
+    sessionReset: { thresholdM: 4 },
+  };
+
+  const near = buildAlertInstruction({ ...base, currentWindow: 195_000 });
+  assert.ok(near.includes('**BurnCap · Скоро станет в 2 раза дороже**'), 'below 200K should warn about upcoming x2');
+  assert.ok(near.includes('спасёт от двойной цены'));
+
+  const over = buildAlertInstruction({ ...base, currentWindow: 203_000 });
+  assert.ok(over.includes('**BurnCap · Дальше в 2 раза дороже**'), 'at 203K/200K must state already x2');
+  assert.ok(over.includes('вернуть обычную цену шага'));
+  assert.ok(!over.includes('Скоро станет'));
+
+  const flatOver = buildAlertInstruction({
+    ...base,
+    currentWindow: 310_000,
+    hardStopWindow: 300_000,
+    redWindow: 285_000,
+    tieredMultiplier: 1,
+  });
+  assert.ok(flatOver.includes('**BurnCap · Чат переполнен**'));
+});
+
+test('context-watchdog: crossing 200K mid-turn triggers hard-stop terminate (not soft warning) and snoozes on next user message', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-midturn-stop-'));
+  try {
+    const tf = path.join(tmpDir, 'transcript.jsonl');
+    const lines = [
+      JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: '<USER_REQUEST>почини баг</USER_REQUEST>' }),
+      JSON.stringify({
+        step_index: 2,
+        type: 'PLANNER_RESPONSE',
+        model: 'gemini-4-neon-medium',
+        input_tokens: 13_000,
+        cache_read_tokens: 190_000,
+        output_tokens: 500,
+      }),
+    ];
+    fs.writeFileSync(tf, lines.join('\n'), 'utf8');
+
+    const watchdogPath = path.resolve(__dirname, '..', 'hooks', 'context-watchdog.mjs');
+    const convId = `test-midturn-${Date.now()}`;
+
+    // Mid-turn (invocationNum: 8) at 203K/200K must terminate with hard-stop errorMessage
+    const outMid = execFileSync(process.execPath, [watchdogPath], {
+      input: JSON.stringify({
+        conversationId: convId,
+        invocationNum: 8,
+        initialNumSteps: 10,
+        transcriptPath: tf,
+        lastUserInput: '<USER_REQUEST>почини баг</USER_REQUEST>',
+      }),
+      encoding: 'utf8',
+    });
+    const parsedMid = JSON.parse(outMid);
+    assert.equal(parsedMid.terminationBehavior, 'terminate');
+    assert.equal(
+      parsedMid?.injectSteps?.[0]?.errorMessage?.userMessage,
+      '🛑 Чат переполнен — дальше в 2 раза дороже. Напиши /compact, чтобы сжать, или отправь сообщение ещё раз.',
+      'mid-turn >= 200K must emit crisp human-readable hard-stop error banner',
+    );
+
+    // Next fresh user message snoozes hard-stop (+45K) instead of looping
+    fs.appendFileSync(
+      tf,
+      `\n${JSON.stringify({ step_index: 3, type: 'USER_INPUT', content: '<USER_REQUEST>ок, доделай</USER_REQUEST>' })}`,
+      'utf8',
+    );
+    const outNext = execFileSync(process.execPath, [watchdogPath], {
+      input: JSON.stringify({
+        conversationId: convId,
+        invocationNum: 0,
+        initialNumSteps: 11,
+        transcriptPath: tf,
+        lastUserInput: '<USER_REQUEST>ок, доделай</USER_REQUEST>',
+      }),
+      encoding: 'utf8',
+    });
+    assert.deepEqual(JSON.parse(outNext), {}, 'next fresh user message must snooze hard-stop cleanly');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

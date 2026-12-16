@@ -338,7 +338,7 @@ test('Codex watchdog hook: blocks huge unfiltered file dump (PreToolUse) and war
       model: 'gpt-5.3-codex',
     });
     assert.equal(warn.exitCode, 0);
-    assert.ok(warn.stdout.includes('BurnCap Watchdog'));
+    assert.ok(warn.stdout.includes('[BurnCap]'));
     assert.ok(warn.stdout.includes('/compact'));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

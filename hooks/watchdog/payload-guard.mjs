@@ -73,7 +73,7 @@ export function checkLargeUserPayload(rawLastInput, userText, settings) {
 
   const textBytes = Buffer.byteLength(userText || '', 'utf8');
   if (textBytes > maxTextBytes) {
-    reasons.push(`вставленный текст (${fmtBytes(textBytes)}, ~${fmtTokens(Math.round(textBytes / 3.5))} токенов)`);
+    reasons.push(`текст ${fmtBytes(textBytes)}`);
   }
 
   const paths = extractAttachedFilePaths(rawLastInput);
@@ -93,13 +93,13 @@ export function checkLargeUserPayload(rawLastInput, userText, settings) {
       if (IMAGE_EXT_RE.test(base)) imageCount += 1;
 
       if (TEXT_EXT_RE.test(base) && stat.size > maxTextBytes) {
-        reasons.push(`файл ${base} (${fmtBytes(stat.size)}, ~${fmtTokens(Math.round(stat.size / 3.5))} токенов)`);
+        reasons.push(`${base}, ${fmtBytes(stat.size)}`);
         hasIndividualSizeReason = true;
       } else if (PDF_DOC_EXT_RE.test(base) && stat.size > maxPdfBytes) {
-        reasons.push(`документ ${base} (${fmtBytes(stat.size)})`);
+        reasons.push(`${base}, ${fmtBytes(stat.size)}`);
         hasIndividualSizeReason = true;
       } else if (stat.size > maxMediaBytes) {
-        reasons.push(`файл ${base} (${fmtBytes(stat.size)})`);
+        reasons.push(`${base}, ${fmtBytes(stat.size)}`);
         hasIndividualSizeReason = true;
       }
     } catch {
@@ -108,19 +108,15 @@ export function checkLargeUserPayload(rawLastInput, userText, settings) {
   }
 
   if (imageCount > maxImageCount) {
-    reasons.push(`${imageCount} изображений за раз (лимит ${maxImageCount})`);
+    reasons.push(`${imageCount} картинок`);
   }
 
   if (fileCount > 1 && totalBytes > maxMediaBytes && !hasIndividualSizeReason) {
-    reasons.push(`суммарно ${fileCount} файлов (${fmtBytes(totalBytes)})`);
+    reasons.push(`${fileCount} файла, ${fmtBytes(totalBytes)}`);
   }
 
   if (reasons.length === 0) return null;
 
-  return (
-    `⛔ BurnCap остановил отправку (0 токенов): слишком большой файл — ${reasons.join('; ')}.\n` +
-    `Он раздует контекст и сделает дороже каждый следующий шаг.\n` +
-    `• Удали сообщение и передай путь к файлу — агент прочитает нужные части.\n` +
-    `• Или напиши «продолжай», чтобы отправить целиком.`
-  );
+  const what = reasons.length === 1 ? reasons[0] : `${reasons.length} тяжёлых вложения`;
+  return `⛔ Слишком тяжёлое вложение (${what}) — раздует чат и сделает шаги дороже. Передай путь к файлу вместо вложения или напиши «продолжай», чтобы отправить целиком.`;
 }

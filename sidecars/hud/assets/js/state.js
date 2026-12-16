@@ -59,7 +59,7 @@ export const ui = {
   memoryPoolCal: null,
   compactCopiedUntil: 0,
   compactCopiedMode: 'compact',
-  settingsDefaults: { fileGuardEnabled: true, maxTextKb: 40, maxPdfMb: 2, maxMediaMb: 5, maxImageCount: 4, newChatThresholdM: 4 },
+  settingsDefaults: { fileGuardEnabled: true, antiBloatGuardEnabled: true, thrashingGuardEnabled: true, chatWarningsEnabled: true, maxTextKb: 40, maxPdfMb: 2, maxMediaMb: 5, maxImageCount: 4, newChatThresholdM: 4 },
   todayInFlight: false,
   activeBgSeg: null,
   expandedTriggerKeys: new Set(),
@@ -110,17 +110,25 @@ export function saveVisibleCats() {
 export function getQuotaLimits(defaults) {
   const def5 = Number(defaults?.window5h || 150);
   const def7 = Number(defaults?.window7d || 1000);
+  const defC5 = Number(defaults?.claudeWindow5h || 14);
+  const defC7 = Number(defaults?.claudeWindow7d || 50);
   if (ui.memoryQuotaLimits && Number(ui.memoryQuotaLimits.window5h) > 0 && Number(ui.memoryQuotaLimits.window7d) > 0) {
-    return ui.memoryQuotaLimits;
+    return {
+      claudeWindow5h: defC5,
+      claudeWindow7d: defC7,
+      ...ui.memoryQuotaLimits,
+    };
   }
   const p = readJsonStorage('chat_cost_hud_quota_limits_v1', null);
   if (p) {
     return {
       window5h: Number(p.window5h) > 0 ? Number(p.window5h) : def5,
       window7d: Number(p.window7d) > 0 ? Number(p.window7d) : def7,
+      claudeWindow5h: Number(p.claudeWindow5h) > 0 ? Number(p.claudeWindow5h) : defC5,
+      claudeWindow7d: Number(p.claudeWindow7d) > 0 ? Number(p.claudeWindow7d) : defC7,
     };
   }
-  return { window5h: def5, window7d: def7 };
+  return { window5h: def5, window7d: def7, claudeWindow5h: defC5, claudeWindow7d: defC7 };
 }
 
 export function getModelPool(name) {

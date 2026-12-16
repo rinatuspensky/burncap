@@ -59,6 +59,18 @@ function layoutAbsTicks(ticks, minGap = 11) {
   ).join('');
 }
 
+function subagentBandColor(sp) {
+  const key = `${sp.typeName || ''} ${sp.role || ''}`.toLowerCase();
+  if (/deepinvestigatorworker|worker/.test(key) && /investigat/.test(key)) return '#38bdf8';
+  if (/deepinvestigatorimprovement|improvement/.test(key) && /investigat/.test(key)) return '#2dd4bf';
+  if (/deepinvestigator/.test(key)) return '#a78bfa';
+  if (/deepcoderworker|deepcoderimprovement/.test(key)) return '#34d399';
+  if (/deepcoder/.test(key)) return '#10b981';
+  if (/browser/.test(key)) return '#fb923c';
+  if (/research/.test(key)) return '#f59e0b';
+  return modelBandColor(sp.label);
+}
+
 function buildBgRibbonHtml(pts, bgTimeline) {
   window.__bgSpanTips = [];
   if (!Array.isArray(bgTimeline) || bgTimeline.length === 0) return '';
@@ -79,6 +91,7 @@ function buildBgRibbonHtml(pts, bgTimeline) {
       last.cost += b.stepCost || 0;
       last.inp += (b.inp || 0) + (b.cache || 0);
       last.out += b.out || 0;
+      last.webSearch = (last.webSearch || 0) + (b.webSearch || 0);
       if (!last.role && b.role) last.role = b.role;
       if (!last.typeName && b.typeName) last.typeName = b.typeName;
       if (!last.task && b.task) last.task = b.task;
@@ -95,6 +108,7 @@ function buildBgRibbonHtml(pts, bgTimeline) {
         toolSummary: b.toolSummary || '', touchedFiles: Array.isArray(b.touchedFiles) ? b.touchedFiles : [],
         trigger: b.trigger || null, startMs: ms, endMs: ms, steps: 1,
         cost: b.stepCost || 0, inp: (b.inp || 0) + (b.cache || 0), out: b.out || 0,
+        webSearch: b.webSearch || 0,
       });
     }
   }
@@ -102,10 +116,12 @@ function buildBgRibbonHtml(pts, bgTimeline) {
   const segsHtml = bgSpans.map((sp, idx) => {
     const leftPct = Math.max(0, Math.min(96, ((sp.startMs - tMin) / span) * 100));
     const widthPct = Math.max(2.5, Math.min(100 - leftPct, ((sp.endMs - sp.startMs) / span) * 100 + 2.5));
-    const col = modelBandColor(sp.label);
+    const col = subagentBandColor(sp);
     const barText = sp.typeName || sp.role || sp.label;
+    const wsPrefix = sp.webSearch > 0 ? '🌐 ' : '';
+    const visText = widthPct >= 14 ? `${wsPrefix}${barText}` : (sp.webSearch > 0 && widthPct >= 5 ? '🌐' : '');
     window.__bgSpanTips[idx] = sp;
-    return `<div class="bg-seg" tabindex="0" data-bg-idx="${idx}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${col}38;border:1px solid ${col}88">${widthPct >= 14 ? esc(barText) : ''}</div>`;
+    return `<div class="bg-seg" tabindex="0" data-bg-idx="${idx}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${col}38;border:1px solid ${col}88">${esc(visText)}</div>`;
   }).join('');
 
   return `<div class="bg-ribbon" aria-label="${esc(tr('bgRibbonTitle'))}"><span class="bg-ribbon-lbl">${esc(tr('bgTag'))}</span><div class="bg-ribbon-track">${segsHtml}</div></div>`;
@@ -201,6 +217,35 @@ export function buildChartBlock(timeline, bgTimeline = []) {
     }
   });
 
+  const wsRaw = [];
+  const tTimesAll = pts.map((p) => (p.ts ? Date.parse(p.ts) : NaN)).filter(Number.isFinite);
+  const tMinAll = tTimesAll.length ? Math.min(...tTimesAll) : 0;
+  const tMaxAll = tTimesAll.length ? Math.max(...tTimesAll) : 1;
+  const spanAll = Math.max(1000, tMaxAll - tMinAll);
+  pts.forEach((p, i) => {
+    if ((p.webSearch || 0) > 0) wsRaw.push({ pctVal: xPct(i), count: p.webSearch });
+  });
+  for (const b of bgTimeline || []) {
+    if ((b.webSearch || 0) > 0) {
+      const ms = b.ts ? Date.parse(b.ts) : tMaxAll;
+      const pctVal = Number.isFinite(ms) ? Math.max(0, Math.min(100, ((ms - tMinAll) / spanAll) * 100)) : 100;
+      wsRaw.push({ pctVal, count: b.webSearch });
+    }
+  }
+  wsRaw.sort((a, b) => a.pctVal - b.pctVal);
+  const wsMerged = [];
+  for (const w of wsRaw) {
+    const prev = wsMerged[wsMerged.length - 1];
+    if (prev && Math.abs(w.pctVal - prev.pctVal) < 2.5) prev.count += w.count;
+    else wsMerged.push({ ...w });
+  }
+  for (const w of wsMerged) {
+    const x = ((w.pctVal / 100) * VW).toFixed(1);
+    const pct = Math.max(1.5, Math.min(98.5, w.pctVal)).toFixed(2);
+    eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
+    eventTagsHtml += `<span class="event-tag ws" style="left:${pct}%" title="${esc(tr('webSearchTip', w.count))}">🌐</span>`;
+  }
+
   let pathsSvg = '';
   for (const s of series) {
     const d = makePath(s.get, s.axis === 'right' ? yRight : yLeft);
@@ -221,8 +266,9 @@ export function buildChartBlock(timeline, bgTimeline = []) {
       `<div class="legend-row"><span class="legend-row-lbl">${esc(tr('legIn'))} · ${fmtTokens(inSum)}</span>${TOKEN_CATS.filter((c) => c.dir === 'in').map(mkBtn).join('')}</div>` +
       `<div class="legend-row"><span class="legend-row-lbl">${esc(tr('legOut'))} · ${fmtTokens(outSum)}</span>${TOKEN_CATS.filter((c) => c.dir === 'out').map(mkBtn).join('')}</div>`;
   } else {
+    const wsLeg = wsMerged.length > 0 ? `<span class="leg-static" style="color:#fbbf24">${esc(tr('legWebSearch'))}</span>` : '';
     legendHtml = series.map((s) => `<span class="leg-static"><span class="leg-line" style="background:${s.color}"></span>${esc(s.label)}</span>`).join('') +
-      `<span class="leg-static" style="color:#c084fc">${esc(tr('legSwitch'))}</span><span class="leg-static" style="color:#2dd4bf">${esc(tr('legCompact'))}</span>`;
+      `<span class="leg-static" style="color:#c084fc">${esc(tr('legSwitch'))}</span><span class="leg-static" style="color:#2dd4bf">${esc(tr('legCompact'))}</span>${wsLeg}`;
   }
 
   const segments = [];

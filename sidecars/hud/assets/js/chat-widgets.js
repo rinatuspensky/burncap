@@ -93,10 +93,12 @@ export function renderPenaltyRow(label, pts, meta) {
     </div>`;
 }
 
-export function buildTriggerCard(triggers, cardId, titleKey) {
-  if (!Array.isArray(triggers) || triggers.length === 0) return '';
-  const sumCost = triggers.reduce((s, t) => s + (t.totalCost || 0), 0);
-  const top = triggers[0];
+export function buildTriggerCard(triggers, cardId, titleKey, webSearch = null) {
+  const hasWs = Boolean(webSearch && webSearch.hits > 0);
+  if ((!Array.isArray(triggers) || triggers.length === 0) && !hasWs) return '';
+  const list = Array.isArray(triggers) ? triggers : [];
+  const sumCost = list.reduce((s, t) => s + (t.totalCost || 0), 0);
+  const top = list[0];
   const topMeta = top ? formatTriggerMeta(top) : null;
   const topShare = top && sumCost > 0 ? Math.min(100, Math.round(((top.totalCost || 0) / sumCost) * 100)) : 0;
   const topRuns = top ? Math.max(1, top.hits || top.subagentCount || 1) : 1;
@@ -105,35 +107,61 @@ export function buildTriggerCard(triggers, cardId, titleKey) {
     ? `<div class="trig-summary">${esc(tr('trigSummaryTop', topMeta.name, fmtUsd(top.totalCost), topShare, fmtUsd(topAvg)))}</div>`
     : '';
 
-  const rows = triggers.slice(0, 12).map((t) => {
+  const rows = list.slice(0, 12).map((t) => {
     const meta = formatTriggerMeta(t);
     const runs = Math.max(1, t.hits || t.subagentCount || 1);
     const avgCost = t.avgCost ?? ((t.totalCost || 0) / runs);
     const sharePct = Number.isFinite(t.sharePct)
       ? t.sharePct
       : (sumCost > 0 ? Math.min(100, Math.round(((t.totalCost || 0) / sumCost) * 100)) : 0);
+    const subs = Array.isArray(t.subagents) ? t.subagents : [];
+    const nestedCount = subs.reduce((s, a) => s + (Array.isArray(a.children) ? a.children.length : 0), 0);
     const metaParts = [];
     if (sharePct > 0) metaParts.push(`${sharePct}%`);
-    if ((t.subagentCount || 0) > 0) metaParts.push(tr('trigMetaSubs', t.subagentCount, fmtUsd(t.subagentCost || 0)));
+    if ((t.subagentCount || 0) > 0) {
+      const baseSub = tr('trigMetaSubs', t.subagentCount, fmtUsd(t.subagentCost || 0));
+      metaParts.push(nestedCount > 0 ? `${baseSub} (${tr('trigMetaNested', nestedCount)})` : baseSub);
+    }
     const examples = Array.isArray(t.examples) ? t.examples : [];
-    const hasEx = examples.length > 0;
+    const hasExpandable = examples.length > 0 || subs.length > 0;
     const rowKey = `${cardId}:${t.key || meta.name}`;
-    const isOpen = hasEx && ui.expandedTriggerKeys.has(rowKey);
+    const isOpen = hasExpandable && ui.expandedTriggerKeys.has(rowKey);
 
-    const exHtml = isOpen
-      ? `<tr class="trig-ex-row"><td colspan="4"><div class="trig-ex-list">${examples.map((ex) => {
-          const subPart = ex.subagents > 0 ? ` · ${ex.subagents} ${tr('thSubs').toLowerCase()}` : '';
-          return `<div class="trig-ex-item" data-conv="${esc(ex.convId)}" title="${esc(ex.title)}">
-            <span class="trig-ex-title">↳ ${esc(ex.title)}${esc(subPart)}</span>
-            <span class="trig-ex-val">${fmtUsd(ex.cost || 0)}</span>
-          </div>`;
-        }).join('')}</div></td></tr>`
-      : '';
+    let exHtml = '';
+    if (isOpen && examples.length > 0) {
+      exHtml = `<tr class="trig-ex-row"><td colspan="4"><div class="trig-ex-list">${examples.map((ex) => {
+        const subPart = ex.subagents > 0 ? ` · ${ex.subagents} ${tr('thSubs').toLowerCase()}` : '';
+        return `<div class="trig-ex-item" data-conv="${esc(ex.convId)}" title="${esc(ex.title)}">
+          <span class="trig-ex-title">↳ ${esc(ex.title)}${esc(subPart)}</span>
+          <span class="trig-ex-val">${fmtUsd(ex.cost || 0)}</span>
+        </div>`;
+      }).join('')}</div></td></tr>`;
+    } else if (isOpen && subs.length > 0) {
+      const subItems = [];
+      for (const a of subs) {
+        const aName = a.typeName || a.role || tr('bgTag');
+        const aRole = a.role && a.role !== aName ? ` (${a.role})` : '';
+        const wsBadge = a.webSearchHits > 0 ? ` · 🌐×${a.webSearchHits}` : '';
+        subItems.push(`<div class="trig-ex-item" style="cursor:default">
+          <span class="trig-ex-title">🤖 <b>${esc(aName)}</b>${esc(aRole)} · ${a.steps || 0} ${esc(tr('thSteps').toLowerCase())}${esc(wsBadge)}</span>
+          <span class="trig-ex-val">${fmtUsd(a.cost || 0)}</span>
+        </div>`);
+        for (const c of a.children || []) {
+          const cName = c.typeName || c.role || tr('bgTag');
+          const cWs = c.webSearchHits > 0 ? ` · 🌐×${c.webSearchHits}` : '';
+          subItems.push(`<div class="trig-ex-item" style="cursor:default;padding-left:14px">
+            <span class="trig-ex-title muted">↳ ${esc(cName)} · ${c.steps || 0} ${esc(tr('thSteps').toLowerCase())}${esc(cWs)}</span>
+            <span class="trig-ex-val muted">${fmtUsd(c.cost || 0)}</span>
+          </div>`);
+        }
+      }
+      exHtml = `<tr class="trig-ex-row"><td colspan="4"><div class="trig-ex-list">${subItems.join('')}</div></td></tr>`;
+    }
 
     return `
-      <tr class="trig-row${hasEx ? ' is-expandable' : ''}${isOpen ? ' is-open' : ''}" ${hasEx ? `data-trig-key="${esc(rowKey)}" title="${esc(tr('trigExpandTip'))}"` : ''}>
+      <tr class="trig-row${hasExpandable ? ' is-expandable' : ''}${isOpen ? ' is-open' : ''}" ${hasExpandable ? `data-trig-key="${esc(rowKey)}" title="${esc(tr('trigExpandTip'))}"` : ''}>
         <td>
-          <div>${hasEx ? '<span class="trig-caret">▸</span>' : ''}${meta.icon} <strong>${esc(meta.name)}</strong><span class="trig-pill ${meta.cls}">${esc(meta.badge)}</span></div>
+          <div>${hasExpandable ? '<span class="trig-caret">▸</span>' : ''}${meta.icon} <strong>${esc(meta.name)}</strong><span class="trig-pill ${meta.cls}">${esc(meta.badge)}</span></div>
           <div class="trig-bar-wrap">
             <div class="trig-bar-track"><div class="trig-bar-fill ${meta.cls}" style="width:${Math.max(4, sharePct)}%"></div></div>
             <span class="trig-meta">${esc(metaParts.join(' · '))}</span>
@@ -144,6 +172,17 @@ export function buildTriggerCard(triggers, cardId, titleKey) {
         <td class="num"><strong>${fmtUsd(t.totalCost || 0)}</strong></td>
       </tr>${exHtml}`;
   }).join('');
+
+  const wsRowHtml = hasWs
+    ? `<tr class="trig-row">
+        <td>
+          <div>🌐 <strong>${esc(tr('webSearchRow'))}</strong><span class="trig-pill auto">${esc(tr('webSearchBadge'))}</span></div>
+        </td>
+        <td class="num">${webSearch.hits}</td>
+        <td class="num muted">${fmtUsd((webSearch.cost || 0) / Math.max(1, webSearch.hits))}</td>
+        <td class="num muted">${esc(tr('webSearchIncl', fmtUsd(webSearch.cost || 0)))}</td>
+      </tr>`
+    : '';
 
   return `
     <div class="card${isCardCollapsed(cardId) ? ' is-collapsed' : ''}" data-card-id="${esc(cardId)}">
@@ -162,7 +201,7 @@ export function buildTriggerCard(triggers, cardId, titleKey) {
               <th class="num">${esc(tr('thTotal'))}</th>
             </tr>
           </thead>
-          <tbody>${rows}</tbody>
+          <tbody>${rows}${wsRowHtml}</tbody>
         </table>
       </div>
     </div>

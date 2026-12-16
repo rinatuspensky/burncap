@@ -31,7 +31,8 @@ export function renderChat(data) {
   for (const r of (data.recent || [])) {
     const opt = document.createElement('option');
     opt.value = r.id;
-    opt.textContent = `${r.hasSubagents ? '🤖 ' : ''}${r.title}`;
+    const prefix = r.isBtw ? '💬 /btw · ' : (r.hasSubagents ? '🤖 ' : '');
+    opt.textContent = `${prefix}${r.title}`;
     sel.appendChild(opt);
   }
   sel.value = prevVal;
@@ -48,12 +49,15 @@ export function renderChat(data) {
   const bgRaw = s.bgTimeline || [];
   const chatQuota = [...tlRaw, ...bgRaw].reduce((sum, pt) => sum + Number(pt.stepQuota || 0), 0);
   const heroLim = getQuotaLimits(ui.lastTodayData?.quotaLimits);
+  const heroPool = getModelPool(s.byModel?.[0]?.label || s.timeline?.[s.timeline.length - 1]?.model || '');
+  const heroLim5 = heroPool === 'claude' ? (heroLim.claudeWindow5h || 14) : heroLim.window5h;
+  const heroLim7 = heroPool === 'claude' ? (heroLim.claudeWindow7d || 50) : heroLim.window7d;
   const qPerUsd = s.grandCost > 0 && chatQuota > 0 ? chatQuota / s.grandCost : 0;
   const fmtVal = (usd) => {
     if (ui.heroUnitMode === 'quota' && qPerUsd > 0) {
       const q = usd * qPerUsd;
-      const p5 = heroLim.window5h > 0 ? (q / heroLim.window5h) * 100 : 0;
-      const p7 = heroLim.window7d > 0 ? (q / heroLim.window7d) * 100 : 0;
+      const p5 = heroLim5 > 0 ? (q / heroLim5) * 100 : 0;
+      const p7 = heroLim7 > 0 ? (q / heroLim7) * 100 : 0;
       return `${p5.toFixed(1)}% / ${p7.toFixed(1)}%`;
     }
     return fmtUsd(usd);
@@ -187,7 +191,7 @@ export function renderChat(data) {
           </table>
         </div>
       </div>
-      ${buildTriggerCard(s.triggerBreakdown, 'triggers', 'triggersTitle')}
+      ${buildTriggerCard(s.triggerBreakdown, 'triggers', 'triggersTitle', s.webSearch)}
     `;
   }
 
@@ -206,8 +210,8 @@ export function renderChat(data) {
     </div>
   `;
 
-  const chatPct5 = heroLim.window5h > 0 ? (chatQuota / heroLim.window5h) * 100 : 0;
-  const chatPct7 = heroLim.window7d > 0 ? (chatQuota / heroLim.window7d) * 100 : 0;
+  const chatPct5 = heroLim5 > 0 ? (chatQuota / heroLim5) * 100 : 0;
+  const chatPct7 = heroLim7 > 0 ? (chatQuota / heroLim7) * 100 : 0;
   const heroMainHtml = ui.heroUnitMode === 'quota'
     ? `<span class="cost-val" style="font-size:21px">${chatPct5.toFixed(1)}% <span class="muted" style="font-size:14px">/ ${chatPct7.toFixed(1)}%</span></span>
        <span class="cost-sub">${esc(tr('ofQuota'))} ⇄</span>`

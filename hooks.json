@@ -4,7 +4,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node \"C:/Users/Rinat/.gemini/config/plugins/chat-cost-hud/hooks/calc-chat-cost.mjs\"",
+        "command": "node ./hooks/calc-chat-cost.mjs",
         "timeout": 5
       }
     ]
@@ -14,7 +14,56 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node \"C:/Users/Rinat/.gemini/config/plugins/chat-cost-hud/hooks/context-watchdog.mjs\"",
+        "command": "node ./hooks/context-watchdog.mjs",
+        "timeout": 5
+      }
+    ]
+  },
+  "burncap-token-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "read_file|view_file|call_mcp_tool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/token-guard.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "burncap-thrashing-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|call_mcp_tool|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/thrashing-guard.mjs pre-tool",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/thrashing-guard.mjs post-tool",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/thrashing-guard.mjs pre-invocation",
         "timeout": 5
       }
     ]

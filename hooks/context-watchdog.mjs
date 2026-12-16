@@ -118,7 +118,10 @@ try {
           lastHardStopAt: 0,
         };
 
-  const interval = prev.tier === 'red' || prev.tier === 'hard_stop' ? RED_CHECK_INTERVAL : MID_TURN_CHECK_INTERVAL;
+  const interval =
+    prev.tier === 'yellow' || prev.tier === 'red' || prev.tier === 'hard_stop'
+      ? RED_CHECK_INTERVAL
+      : MID_TURN_CHECK_INTERVAL;
   if (invocationNum > 0 && invocationNum % interval !== 0) {
     respond({});
     process.exit(0);
@@ -219,11 +222,12 @@ try {
   const sessionReset = evaluateSessionReset({ totalProcessed, compactCount, settings: burncapSettings });
   const preferNewChat = sessionReset.shouldStartNewChat;
 
-  // Hard-stop only on a fresh user message (invocationNum === 0 && isFreshUserTurn) and never twice on the same user turn.
-  // Trigger strictly after currentWindow actually crosses the model's price-tier threshold (or 300K default for flat-rate models).
+  // Hard-stop triggers on turn start (fresh user message) AND mid-turn as soon as currentWindow crosses the threshold.
+  // Never fire on background/subagent wakeups (invocationNum === 0 && !isFreshUserTurn) or twice on the same user turn.
   // Never trigger step-based fallback before any PLANNER_RESPONSE exists (e.g. Side Question / btw forked at parent step_index >= 95).
   const allowStepFallback = currentWindow === 0 && (!transcriptPath || plannerCallsSinceCompact > 0);
-  const canHardStop = invocationNum === 0 && isFreshUserTurn && !sameUserTurnAsLastHardStop;
+  const isBackgroundWakeup = invocationNum === 0 && !isFreshUserTurn;
+  const canHardStop = !isBackgroundWakeup && !sameUserTurnAsLastHardStop;
   const overHardCap =
     currentWindow > 0 ? currentWindow >= hardStopWindow : allowStepFallback && effectiveSteps >= hardStopSteps;
   const isHardStop = canHardStop && !snoozed && overHardCap;
@@ -297,6 +301,12 @@ try {
 
   // Never nag on subagent / background task wakeups (not a fresh user message)
   if (invocationNum === 0 && !isFreshUserTurn) {
+    respond({});
+    process.exit(0);
+  }
+
+  // User disabled WARNING/CAUTION chat callouts in BurnCap settings
+  if (!burncapSettings.chatWarningsEnabled) {
     respond({});
     process.exit(0);
   }

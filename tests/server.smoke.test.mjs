@@ -22,15 +22,18 @@ const UI_HTML_PATH = path.resolve(__dirname, '..', 'sidecars', 'hud', 'ui.html')
 test('core/settings: defaults to minimal uiMode and ru lang', () => {
   assert.equal(DEFAULT_SETTINGS.uiMode, 'minimal');
   assert.equal(DEFAULT_SETTINGS.lang, 'ru');
+  assert.equal(DEFAULT_SETTINGS.chatWarningsEnabled, true);
 
-  const norm = normalizeBurnCapSettings({ uiMode: 'invalid', lang: 'fr' });
+  const norm = normalizeBurnCapSettings({ uiMode: 'invalid', lang: 'fr', chatWarningsEnabled: 'nope' });
   assert.equal(norm.uiMode, 'minimal');
   assert.equal(norm.lang, 'ru');
+  assert.equal(norm.chatWarningsEnabled, true);
 
-  const detailed = normalizeBurnCapSettings({ uiMode: 'detailed', lang: 'en-US', newChatThresholdM: 6.5 });
+  const detailed = normalizeBurnCapSettings({ uiMode: 'detailed', lang: 'en-US', newChatThresholdM: 6.5, chatWarningsEnabled: false });
   assert.equal(detailed.uiMode, 'detailed');
   assert.equal(detailed.lang, 'en');
   assert.equal(detailed.newChatThresholdM, 6.5);
+  assert.equal(detailed.chatWarningsEnabled, false);
 
   const clamped = normalizeBurnCapSettings({ newChatThresholdM: 999 });
   assert.equal(clamped.newChatThresholdM, 20);

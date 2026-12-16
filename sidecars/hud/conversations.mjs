@@ -50,6 +50,22 @@ export function extractChatTitle(transcriptPath, fallbackId, annotationsDir) {
   }
 }
 
+export function isBtwTranscript(transcriptPath, fallbackId, annotationsDir) {
+  if (annotationsDir && readAnnotationTitle(fallbackId, annotationsDir)) return false;
+  try {
+    const fd = fs.openSync(transcriptPath, 'r');
+    const buf = Buffer.alloc(4096);
+    const bytes = fs.readSync(fd, buf, 0, 4096, 0);
+    fs.closeSync(fd);
+    const firstLine = buf.toString('utf8', 0, bytes).split('\n')[0];
+    if (!firstLine) return false;
+    const obj = JSON.parse(firstLine);
+    return Number(obj?.step_index) > 0;
+  } catch {
+    return false;
+  }
+}
+
 export function hasSubagentCalls(transcriptPath, stat = null) {
   try {
     const st = stat || fs.statSync(transcriptPath);
@@ -116,5 +132,6 @@ export function listRecentConversations(brainDir, annotationsDir, limit = 15) {
     mtimeMs: it.mtimeMs,
     title: extractChatTitle(it.transcriptPath, it.id, annotationsDir),
     hasSubagents: hasSubagentCalls(it.transcriptPath, it.stat),
+    isBtw: isBtwTranscript(it.transcriptPath, it.id, annotationsDir),
   }));
 }

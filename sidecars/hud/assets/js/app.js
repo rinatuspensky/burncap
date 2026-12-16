@@ -10,6 +10,12 @@ import { initAiIgnorePanel, loadAiIgnoreScan, renderAiIgnoreScan } from './ai-ig
 export function fillSettingsForm(s) {
   if (!s) return;
   document.getElementById('cfg-file-guard').checked = Boolean(s.fileGuardEnabled);
+  const abEl = document.getElementById('cfg-anti-bloat-guard');
+  if (abEl) abEl.checked = Boolean(s.antiBloatGuardEnabled ?? ui.settingsDefaults.antiBloatGuardEnabled);
+  const thEl = document.getElementById('cfg-thrashing-guard');
+  if (thEl) thEl.checked = Boolean(s.thrashingGuardEnabled ?? ui.settingsDefaults.thrashingGuardEnabled);
+  const cwEl = document.getElementById('cfg-chat-warnings');
+  if (cwEl) cwEl.checked = Boolean(s.chatWarningsEnabled ?? ui.settingsDefaults.chatWarningsEnabled);
   document.getElementById('cfg-max-text-kb').value = s.maxTextKb;
   document.getElementById('cfg-max-pdf-mb').value = s.maxPdfMb;
   document.getElementById('cfg-max-media-mb').value = s.maxMediaMb;
@@ -101,6 +107,9 @@ export async function saveSettings(overrideObj) {
   const st = document.getElementById('cfg-status');
   const payload = overrideObj || {
     fileGuardEnabled: document.getElementById('cfg-file-guard').checked,
+    antiBloatGuardEnabled: document.getElementById('cfg-anti-bloat-guard')?.checked ?? ui.settingsDefaults.antiBloatGuardEnabled,
+    thrashingGuardEnabled: document.getElementById('cfg-thrashing-guard')?.checked ?? ui.settingsDefaults.thrashingGuardEnabled,
+    chatWarningsEnabled: document.getElementById('cfg-chat-warnings')?.checked ?? ui.settingsDefaults.chatWarningsEnabled,
     maxTextKb: Number(document.getElementById('cfg-max-text-kb').value),
     maxPdfMb: Number(document.getElementById('cfg-max-pdf-mb').value),
     maxMediaMb: Number(document.getElementById('cfg-max-media-mb').value),
@@ -226,6 +235,9 @@ if (themeSelectEl) {
 document.getElementById('cfg-save').addEventListener('click', () => saveSettings(null));
 document.getElementById('cfg-reset').addEventListener('click', () => saveSettings({
   fileGuardEnabled: ui.settingsDefaults.fileGuardEnabled,
+  antiBloatGuardEnabled: ui.settingsDefaults.antiBloatGuardEnabled,
+  thrashingGuardEnabled: ui.settingsDefaults.thrashingGuardEnabled,
+  chatWarningsEnabled: ui.settingsDefaults.chatWarningsEnabled,
   maxTextKb: ui.settingsDefaults.maxTextKb,
   maxPdfMb: ui.settingsDefaults.maxPdfMb,
   maxMediaMb: ui.settingsDefaults.maxMediaMb,

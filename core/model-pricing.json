@@ -3,7 +3,9 @@
   "tieredThreshold": 200000,
   "quotaLimits": {
     "window5h": 150,
-    "window7d": 1000
+    "window7d": 1000,
+    "claudeWindow5h": 14,
+    "claudeWindow7d": 50
   },
   "defaultModel": {
     "label": "Gemini 4 Hydrogen (Med)",

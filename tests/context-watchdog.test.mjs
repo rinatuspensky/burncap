@@ -9,11 +9,12 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WATCHDOG_PATH = path.resolve(__dirname, '..', 'hooks', 'context-watchdog.mjs');
 
-function runWatchdog(payload) {
+function runWatchdog(payload, extraEnv = {}) {
   const out = execFileSync(process.execPath, [WATCHDOG_PATH], {
     input: JSON.stringify(payload),
     encoding: 'utf8',
     timeout: 5000,
+    env: { ...process.env, ...extraEnv },
   });
   return out.trim() ? JSON.parse(out) : {};
 }
@@ -49,9 +50,9 @@ test('context-watchdog: recommends /compact below 4M tokens and new chat at >=4M
     lastUserInput: 'продолжи задачу',
   });
   const freshMsg = resFresh?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
-  assert.match(freshMsg, /1-й \/compact сейчас выгоден/);
-  assert.match(freshMsg, /КПД 61–83/);
-  assert.doesNotMatch(freshMsg, /новый чат вместо \/compact/);
+  assert.match(freshMsg, /Пора сжать чат/);
+  assert.match(freshMsg, /\/compact/);
+  assert.doesNotMatch(freshMsg, /Пора в новый чат/);
 
   // 2) Fatigued session (>= 4M processed, 171K window -> 85% yellow): should recommend new chat instead of /compact
   const fatiguedLines = [];
@@ -74,9 +75,8 @@ test('context-watchdog: recommends /compact below 4M tokens and new chat at >=4M
     lastUserInput: 'продолжи задачу',
   });
   const fatiguedMsg = resFatigued?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
-  assert.match(fatiguedMsg, /начать новый чат вместо \/compact/);
-  assert.match(fatiguedMsg, /прошло 4\.5M токенов/);
-  assert.match(fatiguedMsg, /КПД падает вдвое/);
+  assert.match(fatiguedMsg, /Пора в новый чат/);
+  assert.match(fatiguedMsg, /Нажми \*\*«Новый чат»\*\*/);
   assert.match(fatiguedMsg, /sidecar:\/\/chat-cost-hud\/hud\//);
 
   // 3) Hard-stop on fatigued session (>= 200K window & >= 4M processed): stop banner recommends new chat
@@ -106,9 +106,8 @@ test('context-watchdog: recommends /compact below 4M tokens and new chat at >=4M
   });
   assert.equal(resStop.terminationBehavior, 'terminate');
   const stopMsg = resStop?.injectSteps?.[0]?.errorMessage?.userMessage || '';
-  assert.match(stopMsg, /нужен новый чат вместо \/compact/);
-  assert.match(stopMsg, /испорченный телефон/);
-  assert.match(stopMsg, /в правом верхнем углу панели BurnCap/);
+  assert.match(stopMsg, /Чат переполнен — дальше в 2 раза дороже/);
+  assert.match(stopMsg, /Нажми «Новый чат» в BurnCap/);
 
   // 4) 2+ compactions with lower totalProcessed (~2M) still triggers new chat recommendation
   const compactedLines = [
@@ -132,8 +131,8 @@ test('context-watchdog: recommends /compact below 4M tokens and new chat at >=4M
     lastUserInput: 'дальше',
   });
   const compactedMsg = resCompacted?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
-  assert.match(compactedMsg, /начать новый чат вместо \/compact/);
-  assert.match(compactedMsg, /сжатий: 2/);
+  assert.match(compactedMsg, /Пора в новый чат/);
+  assert.match(compactedMsg, /«Новый чат»/);
 
   // 5) Severe fatigue (>= 10M processed): warns about КПД ~26 and 6-7 errors
   const severeLines = [];
@@ -156,8 +155,8 @@ test('context-watchdog: recommends /compact below 4M tokens and new chat at >=4M
     lastUserInput: 'продолжай',
   });
   const severeMsg = resSevere?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
-  assert.match(severeMsg, /нужен новый чат/);
-  assert.match(severeMsg, /КПД ~26/);
+  assert.match(severeMsg, /Чат устал — пора в новый/);
+  assert.match(severeMsg, /ошибаться чаще/);
 });
 
 test('context-watchdog: hard-stop triggers strictly after actual threshold (model tier or 300K default), not on predicted delta', (t) => {
@@ -210,4 +209,54 @@ test('context-watchdog: hard-stop triggers strictly after actual threshold (mode
     lastUserInput: 'продолжаем',
   });
   assert.equal(resFlatOver.terminationBehavior, 'terminate');
+});
+
+test('context-watchdog: chatWarningsEnabled=false suppresses WARNING/CAUTION chat callouts', (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-wd-mute-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const severeLines = [];
+  for (let i = 1; i <= 120; i += 1) {
+    severeLines.push({
+      step_index: i * 2,
+      type: 'PLANNER_RESPONSE',
+      model: 'gemini-4-neon-medium',
+      input_tokens: 14_000,
+      cache_read_tokens: 140_000,
+      output_tokens: 500,
+    });
+  }
+  const transcriptPath = makeTranscript(tmpDir, 'severe-18m', severeLines);
+
+  const mutedSettingsPath = path.join(tmpDir, 'settings-muted.json');
+  fs.writeFileSync(mutedSettingsPath, JSON.stringify({ chatWarningsEnabled: false }), 'utf8');
+
+  const resMuted = runWatchdog(
+    {
+      conversationId: `test-muted-${Date.now()}`,
+      invocationNum: 8,
+      initialNumSteps: 240,
+      transcriptPath,
+      lastUserInput: 'продолжай',
+    },
+    { BURNCAP_SETTINGS_FILE: mutedSettingsPath },
+  );
+  assert.deepEqual(resMuted, {});
+
+  const enabledSettingsPath = path.join(tmpDir, 'settings-enabled.json');
+  fs.writeFileSync(enabledSettingsPath, JSON.stringify({ chatWarningsEnabled: true }), 'utf8');
+
+  const resEnabled = runWatchdog(
+    {
+      conversationId: `test-enabled-${Date.now()}`,
+      invocationNum: 8,
+      initialNumSteps: 240,
+      transcriptPath,
+      lastUserInput: 'продолжай',
+    },
+    { BURNCAP_SETTINGS_FILE: enabledSettingsPath },
+  );
+  const msg = resEnabled?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
+  assert.match(msg, /> \[!CAUTION\]/);
+  assert.match(msg, /Чат устал — пора в новый/);
 });

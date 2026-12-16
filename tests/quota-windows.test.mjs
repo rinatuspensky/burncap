@@ -23,7 +23,7 @@ test('quota-windows: active calibrated window tracks only steps after calibrated
         '5h': { usedPct: 30, base: 50, resetAt, calibratedAt },
       },
     },
-    quotaLimits: { window5h: 150, window7d: 1000 },
+    quotaLimits: { window5h: 150, window7d: 1000, claudeWindow7d: 1000 },
     nowMs,
   });
 
@@ -49,7 +49,7 @@ test('quota-windows: 7d window auto-rolls forward on fixed 7d cadence and exclud
         '7d': { usedPct: 80, base: 400, resetAt: oldResetAt, calibratedAt: oldResetAt - 2 * D },
       },
     },
-    quotaLimits: { window5h: 150, window7d: 1000 },
+    quotaLimits: { window5h: 150, window7d: 1000, claudeWindow7d: 1000 },
     nowMs,
   });
 
@@ -74,7 +74,7 @@ test('quota-windows: 7d window advances cleanly across multiple missed weeks', (
         '7d': { usedPct: 90, base: 500, resetAt: oldResetAt, calibratedAt: oldResetAt - D },
       },
     },
-    quotaLimits: { window5h: 150, window7d: 1000 },
+    quotaLimits: { window5h: 150, window7d: 1000, claudeWindow7d: 1000 },
     nowMs,
   });
 
@@ -95,7 +95,7 @@ test('quota-windows: 5h window goes idle at 0% after resetAt and auto-starts on 
         '5h': { usedPct: 60, base: 90, resetAt: oldResetAt, calibratedAt: oldResetAt - 2 * H },
       },
     },
-    quotaLimits: { window5h: 150, window7d: 1000 },
+    quotaLimits: { window5h: 150, window7d: 1000, claudeWindow7d: 1000 },
     nowMs: oldResetAt + 10 * 60 * 1000,
   });
 
@@ -114,7 +114,7 @@ test('quota-windows: 5h window goes idle at 0% after resetAt and auto-starts on 
       { effMs: firstNewStepMs + 10 * 60 * 1000, baseModel: 'gemini-3-pro', stepQuota: 15 },
     ],
     poolCalibration: idleRes.updatedCalibration,
-    quotaLimits: { window5h: 150, window7d: 1000 },
+    quotaLimits: { window5h: 150, window7d: 1000, claudeWindow7d: 1000 },
     nowMs: firstNewStepMs + 30 * 60 * 1000,
   });
 
@@ -132,4 +132,22 @@ test('quota-windows: getModelPool classifies gemini/neon/hydrogen/carbon vs clau
   assert.equal(getModelPool('Hydrogen (Med)'), 'gemini');
   assert.equal(getModelPool('claude-sonnet-4-5'), 'claude');
   assert.equal(getModelPool('gpt-5'), 'claude');
+});
+
+test('quota-windows: claude pool uses separate claudeWindow5h/claudeWindow7d limits', () => {
+  const nowMs = Date.UTC(2026, 3, 10, 12, 0, 0);
+  const res = resolvePoolWindows({
+    steps: [
+      { effMs: nowMs - 10 * 60 * 1000, baseModel: 'Claude Sonnet 5.5', stepQuota: 7 },
+      { effMs: nowMs - 10 * 60 * 1000, baseModel: 'Gemini 4 Hydrogen', stepQuota: 15 },
+    ],
+    poolCalibration: {},
+    quotaLimits: { window5h: 150, window7d: 1000, claudeWindow5h: 14, claudeWindow7d: 50 },
+    nowMs,
+  });
+
+  assert.equal(res.pools.claude['5h'].usedPct, 50); // 7 / 14 = 50%
+  assert.equal(res.pools.claude['7d'].usedPct, 14); // 7 / 50 = 14%
+  assert.equal(res.pools.gemini['5h'].usedPct, 10); // 15 / 150 = 10%
+  assert.equal(res.pools.gemini['7d'].usedPct, 1.5); // 15 / 1000 = 1.5%
 });
