@@ -35,7 +35,7 @@
     "README.es.md"
   ],
   "scripts": {
-    "test": "node --test --test-concurrency=4 tests/adapters-codex.test.mjs tests/calc-chat-cost.test.mjs tests/server.smoke.test.mjs tests/quota-windows.test.mjs tests/token-guard.test.mjs tests/thrashing-guard.test.mjs",
+    "test": "node --test --test-concurrency=4 tests/adapters-codex.test.mjs tests/calc-chat-cost.test.mjs tests/outcome-metrics.test.mjs tests/server.smoke.test.mjs tests/quota-windows.test.mjs tests/token-guard.test.mjs tests/thrashing-guard.test.mjs",
     "doctor": "node bin/burncap.mjs doctor",
     "hud:codex": "node bin/burncap.mjs hud --agent codex --open",
     "release:stage": "node scripts/stage-release.mjs"
