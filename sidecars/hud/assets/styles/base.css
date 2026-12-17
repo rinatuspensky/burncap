@@ -148,6 +148,66 @@ select:hover, select:focus { border-color: var(--border-strong); }
   transition: background 0.12s, color 0.12s, border-color 0.12s;
 }
 .collapse-btn:hover { background: var(--card-2); color: var(--text); border-color: var(--border); }
+.card-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.hero-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.drag-handle {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  opacity: 0.34;
+  border-radius: 6px;
+  width: 18px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  flex-shrink: 0;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.drag-handle svg {
+  fill: currentColor;
+  pointer-events: none;
+}
+.card:hover .drag-handle,
+.hero:hover .drag-handle {
+  opacity: 0.72;
+}
+.drag-handle:hover {
+  opacity: 1 !important;
+  color: var(--text);
+  background: var(--card-2);
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+.is-reordering-cards,
+.is-reordering-cards * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+.card.is-dragging,
+.hero.is-dragging {
+  position: relative;
+  z-index: 20;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+  opacity: 0.96;
+}
 .card.is-collapsed .card-body { display: none; }
 .card.is-collapsed .card-head { margin-bottom: 0 !important; }
 .pool-box {

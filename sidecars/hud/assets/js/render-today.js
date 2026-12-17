@@ -1,5 +1,5 @@
-import { ui, getQuotaLimits, persistServerPrefs, fmtTokens, fmtUsd, esc, isCardCollapsed } from './state.js';
-import { tr, collapseBtnHtml } from './i18n.js';
+import { ui, getQuotaLimits, persistServerPrefs, fmtTokens, fmtUsd, esc, isCardCollapsed, resolveCardOrder } from './state.js';
+import { tr, collapseBtnHtml, dragHandleHtml } from './i18n.js';
 import { buildTriggerCard } from './chat-widgets.js';
 import {
   wasteBadgeClass,
@@ -213,6 +213,36 @@ export function renderToday(d) {
     : `<span class="cost-val">~${fmtUsd(d.totalCost)}</span>
        <span class="cost-sub" title="${esc(tr('apiEquivTip'))}">${esc(subUsdLbl)}</span> ${dayUnitPill}`;
 
+  const todayHeroCardHtml = `
+    <div class="hero" data-card-id="today_hero">
+      <div class="hero-top">
+        <div class="cost-group">
+          <span id="today-cost-toggle" style="display:inline-flex;align-items:baseline;gap:6px;cursor:pointer" title="${esc(tr('toggleUnitTip'))}">
+            ${dayHeroMainHtml}
+          </span>
+          ${daySave}
+        </div>
+        <div class="hero-top-right">
+          ${buildWasteBadgeHtml(d.outcome, fmtDayVal)}
+          ${dragHandleHtml('today_hero')}
+        </div>
+      </div>
+      ${daySavBreakdownHtml}
+      <div class="kpi-grid cols-3">
+        <div class="kpi-cell" title="${esc(tr('todaySessionsTip'))}"><div class="kpi-cell-lbl">${esc(tr('todaySessions'))}</div><div class="kpi-cell-val">${d.count || 0}</div></div>
+        <div class="kpi-cell" title="${esc(tr('todayStepsTip'))}"><div class="kpi-cell-lbl">${esc(tr('todaySteps'))}</div><div class="kpi-cell-val">${d.totalSteps || 0}</div></div>
+        <div class="kpi-cell" title="${esc(tr('todayTokensTip'))}"><div class="kpi-cell-lbl">${esc(tr('todayTokens'))}</div><div class="kpi-cell-val">${fmtTokens(d.totalTokens || 0)}</div></div>
+      </div>
+      ${buildOutcomeStripHtml(d.outcome, fmtDayVal)}
+    </div>`;
+
+  const todayCardsById = {
+    today_hero: todayHeroCardHtml,
+    today_outcome: isDetailed ? buildOutcomeDetailCardHtml(d.outcome, fmtDayVal, 'today_outcome', { isPeriod: true }) : '',
+    top_chats: breakdownCard,
+    today_triggers: isDetailed ? buildTriggerCard(d.triggerBreakdown, 'today_triggers', 'triggersDayTitle') : '',
+  };
+
   root.className = '';
   root.innerHTML = `
     <div class="today-toolbar">
@@ -225,27 +255,7 @@ export function renderToday(d) {
         <button type="button" class="seg-btn${ui.heroUnitMode === 'quota' ? ' active' : ''}" data-today-unit="quota">%</button>
       </div>
     </div>
-    <div class="hero">
-      <div class="hero-top">
-        <div class="cost-group">
-          <span id="today-cost-toggle" style="display:inline-flex;align-items:baseline;gap:6px;cursor:pointer" title="${esc(tr('toggleUnitTip'))}">
-            ${dayHeroMainHtml}
-          </span>
-          ${daySave}
-        </div>
-        ${buildWasteBadgeHtml(d.outcome, fmtDayVal)}
-      </div>
-      ${daySavBreakdownHtml}
-      <div class="kpi-grid cols-3">
-        <div class="kpi-cell" title="${esc(tr('todaySessionsTip'))}"><div class="kpi-cell-lbl">${esc(tr('todaySessions'))}</div><div class="kpi-cell-val">${d.count || 0}</div></div>
-        <div class="kpi-cell" title="${esc(tr('todayStepsTip'))}"><div class="kpi-cell-lbl">${esc(tr('todaySteps'))}</div><div class="kpi-cell-val">${d.totalSteps || 0}</div></div>
-        <div class="kpi-cell" title="${esc(tr('todayTokensTip'))}"><div class="kpi-cell-lbl">${esc(tr('todayTokens'))}</div><div class="kpi-cell-val">${fmtTokens(d.totalTokens || 0)}</div></div>
-      </div>
-      ${buildOutcomeStripHtml(d.outcome, fmtDayVal)}
-    </div>
-    ${isDetailed ? buildOutcomeDetailCardHtml(d.outcome, fmtDayVal, 'today_outcome', { isPeriod: true }) : ''}
-    ${breakdownCard}
-    ${isDetailed ? buildTriggerCard(d.triggerBreakdown, 'today_triggers', 'triggersDayTitle') : ''}
+    ${resolveCardOrder('today').map((id) => todayCardsById[id] || '').join('')}
   `;
 
   root.querySelectorAll('tr[data-conv]').forEach((row) => {

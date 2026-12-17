@@ -159,6 +159,10 @@ test('ui.html: references external styles/app module, removes header clock, and 
   assert.match(bundle, /function buildHeroClusterHtml\(/);
   assert.match(bundle, /function buildWindowSpeedometerHtml\(/);
   assert.match(bundle, /function fmtMillionsNum\(/);
+  assert.match(bundle, /function resolveCardOrder\(/);
+  assert.match(bundle, /function saveCardOrderFromDom\(/);
+  assert.match(bundle, /function dragHandleHtml\(/);
+  assert.match(html, /id="btn-reset-card-order"/);
   new vm.Script(bundle, { filename: 'app.bundle.js' });
   const jsDir = path.resolve(path.dirname(UI_HTML_PATH), 'assets', 'js');
   const { execFileSync } = await import('node:child_process');
@@ -209,12 +213,23 @@ test('server: security, CORS, convId validation, and settings persistence', asyn
   const postRes = await fetch(`${base}/api/settings`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ uiMode: 'detailed', lang: 'en' }),
+    body: JSON.stringify({
+      uiMode: 'detailed',
+      lang: 'en',
+      cardOrder: {
+        chat: ['limits', 'chat_hero', 'limits', '../bad', '<xss>'],
+        today: ['top_chats', 'today_hero'],
+      },
+    }),
   });
   const s2 = await postRes.json();
   assert.equal(s2.ok, true);
   assert.equal(s2.settings.uiMode, 'detailed');
   assert.equal(s2.settings.lang, 'en');
+  assert.deepEqual(s2.settings.cardOrder, {
+    chat: ['limits', 'chat_hero'],
+    today: ['top_chats', 'today_hero'],
+  });
 
   // Expired 7d poolCalibration auto-rolls forward on /api/today and persists to settingsPath
   const expired7d = Date.now() - 3600 * 1000;

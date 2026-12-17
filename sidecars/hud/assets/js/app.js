@@ -1,4 +1,4 @@
-import { ui, apiUrl, persistServerPrefs, syncPoolCalFromToday } from './state.js';
+import { ui, apiUrl, persistServerPrefs, syncPoolCalFromToday, saveCardOrderFromDom, resetCardOrder } from './state.js';
 import { UI_I18N, tr, applyStaticI18n } from './i18n.js';
 import { applyHostTheme } from './theme.js';
 import { showBgHoverTip, hideBgHoverTip } from './chart-helpers.js';
@@ -68,6 +68,15 @@ export function fillSettingsForm(s) {
   if (s.collapsedCards && Object.keys(s.collapsedCards).length > 0) {
     Object.assign(ui.collapsedCards, s.collapsedCards);
     try { localStorage.setItem('chat_cost_hud_collapsed_v1', JSON.stringify(ui.collapsedCards)); } catch {}
+  }
+  if (s.cardOrder && typeof s.cardOrder === 'object') {
+    const hasChat = Array.isArray(s.cardOrder.chat) && s.cardOrder.chat.length > 0;
+    const hasToday = Array.isArray(s.cardOrder.today) && s.cardOrder.today.length > 0;
+    if (hasChat || hasToday) {
+      if (hasChat) ui.cardOrder.chat = s.cardOrder.chat.filter((x) => typeof x === 'string');
+      if (hasToday) ui.cardOrder.today = s.cardOrder.today.filter((x) => typeof x === 'string');
+      try { localStorage.setItem('chat_cost_hud_card_order_v1', JSON.stringify(ui.cardOrder)); } catch {}
+    }
   }
 }
 
@@ -169,7 +178,7 @@ export async function refresh() {
             if (todayData && !todayData.error) {
               ui.lastTodayData = todayData;
               syncPoolCalFromToday(todayData);
-              if (ui.activeTab === 'chat' && ui.lastChatData && !ui.showLimitCfg) renderChat(ui.lastChatData);
+              if (ui.activeTab === 'chat' && ui.lastChatData && !ui.showLimitCfg && !ui.isDraggingCard) renderChat(ui.lastChatData);
             }
           })
           .catch(() => {})
@@ -178,14 +187,14 @@ export async function refresh() {
       const chatRes = await fetch(apiUrl('/api/chat', { convId: ui.selectedConv }));
       const data = await chatRes.json();
       if (data?.theme) applyHostTheme(data.theme);
-      if (ui.showLimitCfg) ui.lastChatData = data;
+      if (ui.showLimitCfg || ui.isDraggingCard) ui.lastChatData = data;
       else renderChat(data);
     } else {
       const res = await fetch(apiUrl('/api/today', { period: ui.todayPeriod }));
       const data = await res.json();
       if (data?.theme) applyHostTheme(data.theme);
       syncPoolCalFromToday(data);
-      if (ui.showLimitCfg) ui.lastTodayData = data;
+      if (ui.showLimitCfg || ui.isDraggingCard) ui.lastTodayData = data;
       else renderToday(data);
     }
   } catch {
@@ -237,6 +246,18 @@ if (themeSelectEl) {
     try { localStorage.setItem('chat_cost_hud_theme_v1', ui.themeMode); } catch {}
     persistServerPrefs({ hudThemeMode: ui.themeMode });
     applyHostTheme(ui.lastHostTheme);
+  });
+}
+
+const resetOrderBtnEl = document.getElementById('btn-reset-card-order');
+if (resetOrderBtnEl) {
+  resetOrderBtnEl.addEventListener('click', () => {
+    resetCardOrder();
+    if (ui.lastChatData) renderChat(ui.lastChatData);
+    if (ui.lastTodayData) renderToday(ui.lastTodayData);
+    const prev = resetOrderBtnEl.textContent;
+    resetOrderBtnEl.textContent = tr('orderResetDone');
+    setTimeout(() => { resetOrderBtnEl.textContent = tr('btnResetOrder') || prev; }, 1800);
   });
 }
 
@@ -301,6 +322,97 @@ document.addEventListener('click', (e) => {
     if (ui.activeTab === 'today' && ui.lastTodayData) renderToday(ui.lastTodayData);
     else if (ui.activeTab === 'chat' && ui.lastChatData) renderChat(ui.lastChatData);
   }
+});
+
+let activeDrag = null;
+
+function animateSiblingFlip(el, prevTop) {
+  const deltaY = prevTop - el.getBoundingClientRect().top;
+  if (Math.abs(deltaY) < 1) return;
+  el.style.transition = 'none';
+  el.style.transform = `translateY(${deltaY}px)`;
+  requestAnimationFrame(() => {
+    el.style.transition = 'transform 160ms cubic-bezier(0.2, 0, 0, 1)';
+    el.style.transform = '';
+    const cleanup = () => {
+      el.style.transition = '';
+      el.removeEventListener('transitionend', cleanup);
+    };
+    el.addEventListener('transitionend', cleanup);
+  });
+}
+
+function finishCardDrag() {
+  if (!activeDrag) return;
+  const { handle, pointerId, card, container, scope, changed } = activeDrag;
+  activeDrag = null;
+  ui.isDraggingCard = false;
+  card.classList.remove('is-dragging');
+  document.body.classList.remove('is-reordering-cards');
+  try {
+    if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
+  } catch {}
+  if (changed) {
+    const domIds = [...container.querySelectorAll(':scope > [data-card-id]')]
+      .map((el) => el.getAttribute('data-card-id'))
+      .filter(Boolean);
+    saveCardOrderFromDom(scope, domIds);
+  }
+}
+
+document.addEventListener('pointerdown', (e) => {
+  const handle = e.target?.closest?.('[data-drag-handle]');
+  if (!handle) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const card = handle.closest('[data-card-id]');
+  const container = card?.parentElement;
+  const scope = container?.id === 'today-body' ? 'today' : (container?.id === 'chat-body' ? 'chat' : '');
+  if (!card || !container || !scope) return;
+  const cards = [...container.querySelectorAll(':scope > [data-card-id]')];
+  if (cards.length < 2) return;
+
+  e.preventDefault();
+  e.stopPropagation();
+  ui.isDraggingCard = true;
+  card.classList.add('is-dragging');
+  document.body.classList.add('is-reordering-cards');
+  try { handle.setPointerCapture(e.pointerId); } catch {}
+  activeDrag = { handle, pointerId: e.pointerId, card, container, scope, changed: false };
+});
+
+document.addEventListener('pointermove', (e) => {
+  if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+  const { card, container } = activeDrag;
+  const cards = [...container.querySelectorAll(':scope > [data-card-id]')];
+  const idx = cards.indexOf(card);
+  if (idx < 0) return;
+
+  if (idx > 0) {
+    const prevEl = cards[idx - 1];
+    const prevRect = prevEl.getBoundingClientRect();
+    if (e.clientY < prevRect.top + prevRect.height / 2) {
+      container.insertBefore(card, prevEl);
+      animateSiblingFlip(prevEl, prevRect.top);
+      activeDrag.changed = true;
+      return;
+    }
+  }
+  if (idx < cards.length - 1) {
+    const nextEl = cards[idx + 1];
+    const nextRect = nextEl.getBoundingClientRect();
+    if (e.clientY > nextRect.top + nextRect.height / 2) {
+      container.insertBefore(nextEl, card);
+      animateSiblingFlip(nextEl, nextRect.top);
+      activeDrag.changed = true;
+    }
+  }
+});
+
+document.addEventListener('pointerup', (e) => {
+  if (activeDrag && e.pointerId === activeDrag.pointerId) finishCardDrag();
+});
+document.addEventListener('pointercancel', (e) => {
+  if (activeDrag && e.pointerId === activeDrag.pointerId) finishCardDrag();
 });
 
 document.addEventListener('pointerover', (e) => {

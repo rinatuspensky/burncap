@@ -10,10 +10,11 @@ import {
   getContextCap,
   windowColor,
   isCardCollapsed,
+  resolveCardOrder,
   shortModelLabel,
   modelBandColor,
 } from './state.js';
-import { tr, collapseBtnHtml, fmtTime } from './i18n.js';
+import { tr, collapseBtnHtml, dragHandleHtml, fmtTime } from './i18n.js';
 import { buildBreakdownCard } from './chart-helpers.js';
 import { buildPlotPoints, buildChartBlock } from './chart.js';
 import { buildHeroClusterHtml, buildTriggerCard } from './chat-widgets.js';
@@ -122,7 +123,7 @@ export function renderChat(data) {
   ` : '';
   ui.chartView = prevChartView;
 
-  let detailedTablesHtml = '';
+  let modelsCardHtml = '';
   if (isDetailed) {
     let modelRows = '';
     for (const m of s.byModel) {
@@ -164,8 +165,7 @@ export function renderChat(data) {
         </tr>`;
     }
 
-    detailedTablesHtml = `
-      ${buildBreakdownCard(tlRaw)}
+    modelsCardHtml = `
       <div class="card${isCardCollapsed('models') ? ' is-collapsed' : ''}" data-card-id="models">
         <div class="card-head" style="margin-bottom:6px">
           <div class="card-title">${esc(tr('modelsTitle'))} <span class="title-pill" title="${esc(tr('switchesPillTip'))}">${esc(tr('switchesPill', s.modelSwitches))}</span></div>
@@ -185,9 +185,7 @@ export function renderChat(data) {
             <tbody>${modelRows}</tbody>
           </table>
         </div>
-      </div>
-      ${buildTriggerCard(s.triggerBreakdown, 'triggers', 'triggersTitle', s.webSearch)}
-    `;
+      </div>`;
   }
 
   const chatPct5 = heroLim5 > 0 ? (chatQuota / heroLim5) * 100 : 0;
@@ -209,9 +207,8 @@ export function renderChat(data) {
     ? tr('editsCellTip', s.editedFilesCount, s.plannerSteps)
     : tr('stepsCellTip', s.plannerSteps);
 
-  root.className = '';
-  root.innerHTML = `
-    <div class="hero">
+  const heroCardHtml = `
+    <div class="hero" data-card-id="chat_hero">
       <div class="hero-top">
         <div class="cost-group">
           <span id="hero-cost-toggle" style="display:inline-flex;align-items:baseline;gap:6px;cursor:pointer" title="${esc(tr('toggleUnitTip'))}">
@@ -219,7 +216,10 @@ export function renderChat(data) {
           </span>
           ${saveBadge}
         </div>
-        ${buildWasteBadgeHtml(s.outcome, fmtVal)}
+        <div class="hero-top-right">
+          ${buildWasteBadgeHtml(s.outcome, fmtVal)}
+          ${dragHandleHtml('chat_hero')}
+        </div>
       </div>
       ${savBreakdownHtml}
       ${buildHeroClusterHtml(s, capInfo, sr, fmtVal)}
@@ -242,10 +242,20 @@ export function renderChat(data) {
         </div>
       </div>
       ${buildOutcomeStripHtml(s.outcome, fmtVal)}
-    </div>
-    ${ui.lastTodayData ? buildLimitsCard(ui.lastTodayData) : ''}
-    ${chartCardHtml}${isDetailed ? buildOutcomeDetailCardHtml(s.outcome, fmtVal, 'chat_outcome', { cacheRebuildPct, modelSwitches: s.modelSwitches }) : ''}${detailedTablesHtml}
-  `;
+    </div>`;
+
+  const cardsById = {
+    chat_hero: heroCardHtml,
+    limits: ui.lastTodayData ? buildLimitsCard(ui.lastTodayData) : '',
+    chart: chartCardHtml,
+    chat_outcome: isDetailed ? buildOutcomeDetailCardHtml(s.outcome, fmtVal, 'chat_outcome', { cacheRebuildPct, modelSwitches: s.modelSwitches }) : '',
+    breakdown: isDetailed ? buildBreakdownCard(tlRaw) : '',
+    models: modelsCardHtml,
+    triggers: isDetailed ? buildTriggerCard(s.triggerBreakdown, 'triggers', 'triggersTitle', s.webSearch) : '',
+  };
+
+  root.className = '';
+  root.innerHTML = resolveCardOrder('chat').map((id) => cardsById[id] || '').join('');
 
   root.querySelectorAll('[data-view]').forEach((btn) => {
     btn.addEventListener('click', () => {

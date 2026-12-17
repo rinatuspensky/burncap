@@ -19,9 +19,14 @@ export function catLabel(c) {
   return tr(c.i18n);
 }
 
+export function dragHandleHtml(id) {
+  const tip = esc(tr('dragCardTip'));
+  return `<button type="button" class="drag-handle" data-drag-handle="${esc(id)}" title="${tip}" aria-label="${tip}"><svg width="8" height="12" viewBox="0 0 8 12" aria-hidden="true"><circle cx="2.2" cy="2.2" r="1.1"/><circle cx="5.8" cy="2.2" r="1.1"/><circle cx="2.2" cy="6" r="1.1"/><circle cx="5.8" cy="6" r="1.1"/><circle cx="2.2" cy="9.8" r="1.1"/><circle cx="5.8" cy="9.8" r="1.1"/></svg></button>`;
+}
+
 export function collapseBtnHtml(id) {
   const c = isCardCollapsed(id);
-  return `<button type="button" class="collapse-btn" data-collapse="${id}" title="${esc(c ? tr('expandBlock') : tr('collapseBlock'))}">${c ? '▸' : '▾'}</button>`;
+  return `<span class="card-head-actions"><button type="button" class="collapse-btn" data-collapse="${esc(id)}" title="${esc(c ? tr('expandBlock') : tr('collapseBlock'))}">${c ? '▸' : '▾'}</button>${dragHandleHtml(id)}</span>`;
 }
 
 export function fmtTime(ts) {
@@ -74,6 +79,9 @@ export function applyStaticI18n() {
   setText('cfg-lang-label', 'langLabel');
   setText('cfg-lang-hint', 'langHint');
   setText('cfg-theme-label', 'themeLabel');
+  setText('cfg-order-label', 'cardOrderLabel');
+  setText('cfg-order-hint', 'cardOrderHint');
+  setText('btn-reset-card-order', 'btnResetOrder');
   const umSel = document.getElementById('cfg-ui-mode');
   if (umSel && umSel.options.length >= 2) {
     umSel.options[0].textContent = tr('uiModeMinimal');

@@ -439,4 +439,9 @@ export const EN_DICT = {
   webSearchTip: 'Number of web search queries',
   pool5hTip: 'Short 5-hour subscription limit. The white tick shows elapsed time: staying left of it keeps pace safe.',
   pool7dTip: 'Weekly 7-day subscription limit. The white tick shows how much of the week has passed.',
+  dragCardTip: 'Drag handle to reorder blocks',
+  cardOrderLabel: 'Block order',
+  cardOrderHint: 'Drag any card by the ⋮⋮ handle in its top-right corner',
+  btnResetOrder: '↺ Reset order',
+  orderResetDone: 'Order reset ✓',
 };

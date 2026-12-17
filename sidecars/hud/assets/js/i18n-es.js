@@ -439,4 +439,9 @@ export const ES_DICT = {
   webSearchTip: 'Número de búsquedas en internet',
   pool5hTip: 'Límite corto de 5 horas. La marca blanca indica el tiempo transcurrido: ir a la izquierda mantiene un ritmo seguro.',
   pool7dTip: 'Límite semanal de 7 días. La marca blanca indica cuánto de la semana ha pasado.',
+  dragCardTip: 'Arrastra el tirador para cambiar el orden de los bloques',
+  cardOrderLabel: 'Orden de bloques',
+  cardOrderHint: 'Arrastra cualquier tarjeta desde el icono ⋮⋮ en su esquina superior derecha',
+  btnResetOrder: '↺ Restablecer orden',
+  orderResetDone: 'Orden restablecido ✓',
 };

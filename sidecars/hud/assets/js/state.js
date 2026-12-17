@@ -50,6 +50,11 @@ export const TOKEN_CATS = [
   { key: 'outThink',        dir: 'out', i18n: 'catThink',   color: '#818cf8' },
 ];
 
+export const DEFAULT_CARD_ORDER = {
+  chat: ['chat_hero', 'limits', 'chart', 'chat_outcome', 'breakdown', 'models', 'triggers'],
+  today: ['today_hero', 'today_outcome', 'top_chats', 'today_triggers'],
+};
+
 export const ui = {
   currentLang: savedLang,
   uiMode: savedUiMode,
@@ -75,6 +80,14 @@ export const ui = {
   activeBgSeg: null,
   expandedTriggerKeys: new Set(),
   collapsedCards: readJsonStorage('chat_cost_hud_collapsed_v1', {}),
+  cardOrder: (() => {
+    const parsed = readJsonStorage('chat_cost_hud_card_order_v1', null);
+    return {
+      chat: Array.isArray(parsed?.chat) ? parsed.chat.filter((x) => typeof x === 'string') : [],
+      today: Array.isArray(parsed?.today) ? parsed.today.filter((x) => typeof x === 'string') : [],
+    };
+  })(),
+  isDraggingCard: false,
   visibleCats: (() => {
     const def = {};
     for (const c of TOKEN_CATS) def[c.key] = true;
@@ -112,6 +125,44 @@ export function persistServerPrefs(patch) {
 
 export function isCardCollapsed(id) {
   return Boolean(ui.collapsedCards[id]);
+}
+
+export function resolveCardOrder(scope) {
+  const defaults = DEFAULT_CARD_ORDER[scope] || [];
+  const saved = Array.isArray(ui.cardOrder?.[scope]) ? ui.cardOrder[scope] : [];
+  const validSet = new Set(defaults);
+  const out = [];
+  const seen = new Set();
+  for (const id of saved) {
+    if (validSet.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  for (const id of defaults) {
+    if (!seen.has(id)) out.push(id);
+  }
+  return out;
+}
+
+export function saveCardOrderFromDom(scope, domIds) {
+  const defaults = DEFAULT_CARD_ORDER[scope];
+  if (!defaults || !Array.isArray(domIds) || domIds.length < 2) return;
+  const full = resolveCardOrder(scope);
+  const visibleSet = new Set(domIds.filter((id) => defaults.includes(id)));
+  const cleanDom = domIds.filter((id) => visibleSet.has(id));
+  if (cleanDom.length < 2) return;
+  let ptr = 0;
+  const next = full.map((id) => (visibleSet.has(id) ? cleanDom[ptr++] : id));
+  ui.cardOrder[scope] = next;
+  try { localStorage.setItem('chat_cost_hud_card_order_v1', JSON.stringify(ui.cardOrder)); } catch {}
+  persistServerPrefs({ cardOrder: ui.cardOrder });
+}
+
+export function resetCardOrder() {
+  ui.cardOrder = { chat: [], today: [] };
+  try { localStorage.setItem('chat_cost_hud_card_order_v1', JSON.stringify(ui.cardOrder)); } catch {}
+  persistServerPrefs({ cardOrder: ui.cardOrder });
 }
 
 export function saveVisibleCats() {

@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   uiMode: 'minimal',
   lang: DEFAULT_LANG,
   collapsedCards: {},
+  cardOrder: { chat: [], today: [] },
 });
 
 function clampNum(val, fallback, min, max, decimals = 0) {
@@ -97,6 +98,24 @@ function normalizeCollapsedCards(raw) {
   return out;
 }
 
+function normalizeCardOrder(raw) {
+  const out = { chat: [], today: [] };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const scope of ['chat', 'today']) {
+    const arr = raw[scope];
+    if (!Array.isArray(arr)) continue;
+    const seen = new Set();
+    for (const item of arr) {
+      if (typeof item === 'string' && item.length > 0 && item.length <= 40 && /^[a-z0-9_]+$/.test(item) && !seen.has(item)) {
+        seen.add(item);
+        out[scope].push(item);
+        if (out[scope].length >= 16) break;
+      }
+    }
+  }
+  return out;
+}
+
 export function normalizeBurnCapSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   return {
@@ -121,6 +140,7 @@ export function normalizeBurnCapSettings(raw) {
     uiMode: src.uiMode === 'detailed' ? 'detailed' : 'minimal',
     lang: normalizeLang(src.lang, DEFAULT_LANG),
     collapsedCards: normalizeCollapsedCards(src.collapsedCards),
+    cardOrder: normalizeCardOrder(src.cardOrder),
   };
 }
 
