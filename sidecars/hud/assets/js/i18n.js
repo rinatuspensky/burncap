@@ -68,8 +68,6 @@ export function applyStaticI18n() {
   setText('tab-today', 'tabToday');
   const setTab = document.getElementById('tab-settings');
   if (setTab) setTab.title = tr('tabSettingsTitle');
-  const cpBtn = document.getElementById('compact-alert');
-  if (cpBtn) cpBtn.title = tr('compactBtnTitle');
   setText('cfg-display-title', 'displayTitle');
   setText('cfg-uimode-label', 'uiModeLabel');
   setText('cfg-uimode-hint', 'uiModeHint');

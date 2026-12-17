@@ -155,7 +155,6 @@ export function switchTab(tab) {
   document.getElementById('view-chat').classList.toggle('hidden', tab !== 'chat');
   document.getElementById('view-today').classList.toggle('hidden', tab !== 'today');
   document.getElementById('view-settings').classList.toggle('hidden', tab !== 'settings');
-  document.getElementById('compact-alert')?.classList.toggle('hidden', tab !== 'chat');
 }
 
 export async function refresh() {
@@ -189,11 +188,8 @@ export async function refresh() {
       if (ui.showLimitCfg) ui.lastTodayData = data;
       else renderToday(data);
     }
-    const now = new Date();
-    document.getElementById('sync-time').textContent =
-      now.toLocaleTimeString(tr('locale'), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   } catch {
-    document.getElementById('sync-time').textContent = tr('errShort');
+    // Keep last rendered state on transient local poll failure
   }
 }
 
@@ -202,7 +198,6 @@ ui.onRenderChat = renderChat;
 ui.onRenderToday = renderToday;
 ui.onSwitchTab = switchTab;
 
-document.getElementById('compact-alert').addEventListener('click', copyCompactCommand);
 document.getElementById('tab-chat').addEventListener('click', () => { switchTab('chat'); refresh(); });
 document.getElementById('tab-today').addEventListener('click', () => { switchTab('today'); refresh(); });
 document.getElementById('tab-settings').addEventListener('click', () => { switchTab('settings'); loadSettings(); loadAiIgnoreScan(); });
@@ -272,6 +267,11 @@ document.getElementById('conv-select').addEventListener('change', (e) => {
 });
 
 document.addEventListener('click', (e) => {
+  const compactBtn = e.target?.closest?.('[data-action="compact-cta"]');
+  if (compactBtn) {
+    copyCompactCommand(compactBtn);
+    return;
+  }
   const collapseBtn = e.target?.closest?.('[data-collapse]');
   if (collapseBtn) {
     const id = collapseBtn.getAttribute('data-collapse');

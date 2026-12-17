@@ -1,49 +1,144 @@
-import { ui, apiUrl, fmtTokens, fmtUsd, esc, getContextCap, isCardCollapsed } from './state.js';
+import { ui, apiUrl, fmtTokens, fmtMillionsNum, fmtUsd, esc, getContextCap, windowColor, isCardCollapsed } from './state.js';
 import { tr, collapseBtnHtml } from './i18n.js';
 import { formatTriggerMeta } from './chart-helpers.js';
 
-export function updateCompactBadge(win, capInfo, sessionReset) {
-  const btn = document.getElementById('compact-alert');
-  if (!btn) return;
-  const c = capInfo || getContextCap(ui.lastChatData, ui.lastChatData?.stats);
-  const sr = sessionReset ?? ui.lastChatData?.sessionReset ?? ui.lastChatData?.stats?.sessionReset ?? null;
-  if (Date.now() < ui.compactCopiedUntil) {
-    btn.className = 'compact-alert copied';
-    btn.classList.toggle('hidden', ui.activeTab !== 'chat');
-    btn.textContent = ui.compactCopiedMode === 'new_chat' ? tr('newChatCopied') : tr('compactCopied');
-    return;
-  }
-  if (sr?.shouldStartNewChat) {
-    const proc = fmtTokens(sr.totalProcessed || 0);
-    const thrM = sr.thresholdM || 4;
-    const isCrit = win >= c.red || (sr.totalProcessed || 0) >= (sr.thresholdTokens || 4_000_000) * 1.5;
-    btn.dataset.mode = 'new_chat';
-    btn.title = tr('newChatBtnTitle', proc, thrM);
-    btn.className = isCrit ? 'compact-alert crit' : 'compact-alert warn';
-    btn.classList.toggle('hidden', ui.activeTab !== 'chat');
-    btn.textContent = isCrit ? tr('newChatUrgent') : tr('newChatSoon');
-    return;
-  }
-  btn.dataset.mode = 'compact';
-  btn.title = tr('compactBtnTitle');
-  if (!win || win < c.yellow) {
-    btn.className = 'compact-alert';
-    btn.classList.toggle('hidden', ui.activeTab !== 'chat');
-    btn.textContent = '';
-    return;
-  }
-  if (win >= c.red) {
-    btn.className = 'compact-alert crit';
-    btn.textContent = tr('compactUrgent');
-  } else {
-    btn.className = 'compact-alert warn';
-    btn.textContent = tr('compactSoon');
-  }
-  btn.classList.toggle('hidden', ui.activeTab !== 'chat');
+function gaugePt(frac, r = 58) {
+  const a = Math.PI * (1 - frac);
+  return [(78 + r * Math.cos(a)).toFixed(2), (74 - r * Math.sin(a)).toFixed(2)];
 }
 
-export async function copyCompactCommand() {
-  const btn = document.getElementById('compact-alert');
+function gaugeArc(f0, f1, r = 58) {
+  const [x0, y0] = gaugePt(f0, r);
+  const [x1, y1] = gaugePt(f1, r);
+  return `M ${x0} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y1}`;
+}
+
+function gaugeTickLine(frac) {
+  const [x0, y0] = gaugePt(frac, 53.5);
+  const [x1, y1] = gaugePt(frac, 62.5);
+  return `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" class="speedo-tick" />`;
+}
+
+export function buildWindowSpeedometerHtml(win, capInfo) {
+  const c = capInfo || getContextCap(ui.lastChatData, ui.lastChatData?.stats);
+  const cur = Math.max(0, Number(win) || 0);
+  const cap = Math.max(1, Number(c.cap) || 150000);
+  const rawPct = Math.round((cur / cap) * 100);
+  const frac = Math.max(0, Math.min(1, cur / cap));
+  const col = windowColor(cur, c);
+  const [nx, ny] = gaugePt(frac, 58);
+
+  const isOverTier = c.hasTier && cur > cap;
+  const caption = isOverTier
+    ? tr('speedoCapOverTier', c.mult)
+    : (c.hasTier ? tr('speedoCapTier', c.mult) : tr('speedoCapCompact'));
+  const tip = c.hasTier
+    ? tr('speedoTipTier', fmtTokens(cur), fmtTokens(cap), rawPct, c.mult, fmtTokens(c.yellow))
+    : tr('speedoTipFlat', fmtTokens(cur), fmtTokens(cap), rawPct, fmtTokens(c.yellow));
+
+  const fillArc = frac > 0.004
+    ? `<path d="${gaugeArc(0, frac)}" class="speedo-fill" style="stroke:${col};filter:drop-shadow(0 0 6px color-mix(in srgb, ${col} 38%, transparent))" />`
+    : '';
+
+  return `
+    <div class="speedo-box${isOverTier ? ' is-over' : ''}" title="${esc(tip)}">
+      <svg class="speedo-svg" viewBox="0 0 156 80" aria-hidden="true">
+        <path d="${gaugeArc(0, 0.688)}" class="speedo-zone speedo-zone-green" />
+        <path d="${gaugeArc(0.712, 0.938)}" class="speedo-zone speedo-zone-yellow" />
+        <path d="${gaugeArc(0.962, 1)}" class="speedo-zone speedo-zone-red" />
+        ${gaugeTickLine(0.70)}
+        ${gaugeTickLine(0.95)}
+        ${fillArc}
+        <circle cx="${nx}" cy="${ny}" r="3.8" class="speedo-dot" style="stroke:${col}" />
+        <text x="78" y="53" text-anchor="middle" class="speedo-val">${esc(fmtTokens(cur))}</text>
+        <text x="78" y="68" text-anchor="middle" class="speedo-sub">/ ${esc(fmtTokens(cap))} · ${rawPct}%</text>
+      </svg>
+      <div class="speedo-caption">${esc(caption)}</div>
+    </div>`;
+}
+
+export function buildHeroClusterHtml(s, capInfo, sr, fmtVal) {
+  const c = capInfo || getContextCap(ui.lastChatData, s);
+  const fmt = typeof fmtVal === 'function' ? fmtVal : fmtUsd;
+  const win = Math.max(0, Number(s?.currentWindow) || 0);
+  const compacts = Math.max(0, Number(sr?.compactCount ?? s?.compactCount) || 0);
+  const compactSavUsd = Math.max(0, Number(s?.compactSavingsUsd) || 0);
+  const savLabel = compactSavUsd >= 0.01 ? fmt(compactSavUsd) : '';
+  const rem = Math.max(0, c.cap - win);
+
+  const totalAll = Math.max(0, Number(s?.grandTotalTokens ?? s?.totalProcessed) || 0);
+  const totalMain = Math.max(0, Number(s?.totalProcessed ?? totalAll) || 0);
+  const thrM = Number(sr?.thresholdM || ui.settingsDefaults?.newChatThresholdM || 4);
+  const thrTokens = Number(sr?.thresholdTokens || thrM * 1_000_000);
+
+  const isCopied = Date.now() < ui.compactCopiedUntil;
+  const isNewChat = Boolean(sr?.shouldStartNewChat);
+  const mode = isNewChat ? 'new_chat' : 'compact';
+
+  let stateCls = 'calm';
+  let titleText = tr('compactCtaCalm');
+  let subText = tr('compactBtnIdleSub', fmtTokens(rem));
+  let btnTip = tr('compactCtaTip', compacts, savLabel);
+
+  if (isCopied) {
+    stateCls = 'copied';
+    titleText = ui.compactCopiedMode === 'new_chat' ? tr('newChatCopied') : tr('compactCopied');
+    subText = ui.compactCopiedMode === 'new_chat' ? tr('newChatSubCopied') : tr('compactSubCopied');
+  } else if (isNewChat) {
+    const procTokens = sr?.totalProcessed || totalAll;
+    const isCrit = win >= c.red || procTokens >= thrTokens * 1.5;
+    const ncReason = compacts >= 2
+      ? tr('newChatReasonCompacts', compacts)
+      : tr('newChatReasonVolume', fmtTokens(procTokens));
+    stateCls = isCrit ? 'crit' : 'warn';
+    titleText = isCrit ? tr('newChatUrgent') : tr('newChatSoon');
+    subText = tr('compactSubNewChat', ncReason);
+    btnTip = tr('newChatBtnTitle', fmtTokens(procTokens), thrM);
+  } else if (win >= c.red) {
+    stateCls = 'crit';
+    titleText = tr('compactUrgent');
+    subText = tr('compactBtnCritSub', win >= c.cap, fmtTokens(rem));
+  } else if (win >= c.yellow) {
+    stateCls = 'warn';
+    titleText = tr('compactSoon');
+    subText = tr('compactBtnWarnSub', fmtTokens(rem));
+  }
+
+  const mAllStr = fmtMillionsNum(totalAll);
+  const mMainStr = fmtMillionsNum(totalMain);
+  const odoCls = isNewChat ? (stateCls === 'crit' ? ' is-crit' : ' is-warn') : '';
+  const odoTip = tr('odometerTip', mAllStr, mMainStr, thrM);
+  const savInlineHtml = savLabel ? `<span class="stat-sav-tag">−${esc(savLabel)}</span>` : '';
+  const iconGlyph = isCopied ? '✓' : '⧉';
+
+  return `
+    <div class="hero-cluster">
+      ${buildWindowSpeedometerHtml(win, c)}
+      <div class="hero-right-col">
+        <div class="hero-stats-inline">
+          <div class="hero-stat-item${odoCls}" title="${esc(odoTip)}">
+            <span class="hero-stat-lbl">${esc(tr('odometerLbl'))}</span>
+            <span class="hero-stat-val">${esc(tr('odometerVal', mAllStr))}</span>
+          </div>
+          <div class="hero-stat-item" title="${esc(btnTip)}">
+            <span class="hero-stat-lbl">${esc(tr('compactsStatLbl'))}</span>
+            <span class="hero-stat-val">${compacts}${savInlineHtml}</span>
+          </div>
+        </div>
+        <button type="button" class="compact-cta ${stateCls}" data-action="compact-cta" data-mode="${mode}" title="${esc(btnTip)}">
+          <span class="compact-cta-main">
+            <span class="compact-cta-title">${esc(titleText)}</span>
+            <span class="compact-cta-dot">·</span>
+            <span class="compact-cta-sub">${esc(subText)}</span>
+          </span>
+          <span class="compact-cta-glyph" aria-hidden="true">${iconGlyph}</span>
+        </button>
+      </div>
+    </div>`;
+}
+
+export async function copyCompactCommand(triggerEl) {
+  const btn = triggerEl || document.querySelector('[data-action="compact-cta"]');
   const mode = btn?.dataset?.mode === 'new_chat' ? 'new_chat' : 'compact';
   let textToCopy = '/compact';
   if (mode === 'new_chat') {
@@ -77,10 +172,10 @@ export async function copyCompactCommand() {
     }
     ui.compactCopiedMode = mode;
     ui.compactCopiedUntil = Date.now() + 2400;
-    const c = getContextCap(ui.lastChatData, ui.lastChatData?.stats);
-    const sr = ui.lastChatData?.sessionReset ?? ui.lastChatData?.stats?.sessionReset ?? null;
-    updateCompactBadge(ui.lastChatData?.stats?.currentWindow || 0, c, sr);
-    setTimeout(() => updateCompactBadge(ui.lastChatData?.stats?.currentWindow || 0, c, sr), 2500);
+    if (ui.lastChatData) ui.onRenderChat(ui.lastChatData);
+    setTimeout(() => {
+      if (ui.lastChatData && ui.activeTab === 'chat') ui.onRenderChat(ui.lastChatData);
+    }, 2500);
   } catch {}
 }
 

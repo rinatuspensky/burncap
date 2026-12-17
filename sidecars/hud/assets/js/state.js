@@ -187,6 +187,14 @@ export function fmtTokens(n) {
   return String(Math.round(n));
 }
 
+export function fmtMillionsNum(n) {
+  const num = Math.max(0, Number(n) || 0);
+  if (num === 0) return '0.00';
+  const m = num / 1e6;
+  if (m < 0.01) return m.toFixed(3);
+  return m.toFixed(2);
+}
+
 export function fmtUsd(n) {
   if (!n) return '$0.00';
   if (n < 0.01) return '$' + n.toFixed(4);

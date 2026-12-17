@@ -145,15 +145,20 @@ test('core/pricing: resolves x2 tier threshold by key or label, falls back to 15
   assert.equal(flat.tieredMultiplier <= 1 ? 150_000 : flat.tieredThreshold, 150_000);
 });
 
-test('ui.html: references external styles/app module and all JS modules pass syntax check', async () => {
+test('ui.html: references external styles/app module, removes header clock, and renders speedometer cluster cleanly', async () => {
   const html = fs.readFileSync(UI_HTML_PATH, 'utf8');
   assert.match(html, /<link rel="stylesheet" href="\/assets\/styles\/base\.css"/);
   assert.match(html, /<script src="\/assets\/app\.bundle\.js" defer><\/script>/);
+  assert.doesNotMatch(html, /id="sync-time"/, 'header must not render current clock time');
+  assert.doesNotMatch(html, /class="pulse"/, 'header right pulse block must be removed');
   const { buildHudJsBundle } = await import('../sidecars/hud/assets-handler.mjs');
   const vm = await import('node:vm');
   const bundle = buildHudJsBundle(path.resolve(path.dirname(UI_HTML_PATH), 'assets'));
   assert.match(bundle, /\/\/ --- i18n-es\.js ---/);
   assert.match(bundle, /\/\/ --- outcome-widgets\.js ---/);
+  assert.match(bundle, /function buildHeroClusterHtml\(/);
+  assert.match(bundle, /function buildWindowSpeedometerHtml\(/);
+  assert.match(bundle, /function fmtMillionsNum\(/);
   new vm.Script(bundle, { filename: 'app.bundle.js' });
   const jsDir = path.resolve(path.dirname(UI_HTML_PATH), 'assets', 'js');
   const { execFileSync } = await import('node:child_process');

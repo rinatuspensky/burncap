@@ -16,7 +16,7 @@ import {
 import { tr, collapseBtnHtml, fmtTime } from './i18n.js';
 import { buildBreakdownCard } from './chart-helpers.js';
 import { buildPlotPoints, buildChartBlock } from './chart.js';
-import { updateCompactBadge, buildTriggerCard } from './chat-widgets.js';
+import { buildHeroClusterHtml, buildTriggerCard } from './chat-widgets.js';
 import { buildLimitsCard, bindLimitsCard } from './limits-card.js';
 import { buildWasteBadgeHtml, buildOutcomeStripHtml, buildOutcomeDetailCardHtml } from './outcome-widgets.js';
 
@@ -25,7 +25,6 @@ export function renderChat(data) {
   const isDetailed = ui.uiMode === 'detailed';
   const capInfo = getContextCap(data, data?.stats);
   const sr = data?.sessionReset || data?.stats?.sessionReset || null;
-  updateCompactBadge(data?.stats?.currentWindow || 0, capInfo, sr);
 
   const sel = document.getElementById('conv-select');
   const prevVal = ui.selectedConv;
@@ -65,14 +64,6 @@ export function renderChat(data) {
     return fmtUsd(usd);
   };
 
-  const pct = Math.min(100, Math.round((s.currentWindow / capInfo.cap) * 100));
-  const ncCompacts = sr?.compactCount ?? s.compactCount ?? 0;
-  const ncReason = ncCompacts >= 2
-    ? tr('newChatReasonCompacts', ncCompacts)
-    : tr('newChatReasonVolume', fmtTokens(sr?.totalProcessed || s.totalProcessed || s.grandTotalTokens || 0));
-  const capSuffix = capInfo.hasTier
-    ? tr('toTier', capInfo.mult)
-    : (sr?.shouldStartNewChat ? tr('toNewChatReason', ncReason) : tr('toCompact'));
   const totalSav = s.totalSavingsUsd ?? s.routingSavingsUsd ?? 0;
   const savLines = [];
   if ((s.compactCount || 0) > 0) savLines.push(tr('savCompact', s.compactCount, fmtVal(s.compactSavingsUsd || 0)));
@@ -84,9 +75,6 @@ export function renderChat(data) {
     : ((s.hookBlocks || 0) > 0 ? `<span class="save-pill" title="${esc(savTip)}">${esc(tr('stopsBadge', s.hookBlocks))}</span>` : '');
   const savParts = [];
   if (isDetailed) {
-    if ((s.compactCount || 0) > 0 && (s.compactSavingsUsd || 0) >= 0.01) {
-      savParts.push(`<span>${esc(tr('savCompact', s.compactCount, fmtVal(s.compactSavingsUsd)))}</span>`);
-    }
     if (s.routingSavingsUsd >= 0.01 && s.byModel.length > 1) {
       savParts.push(`<span>${esc(tr('savRouting', fmtVal(s.routingSavingsUsd)))}</span>`);
     }
@@ -95,7 +83,7 @@ export function renderChat(data) {
     }
   }
   const savBreakdownHtml = savParts.length > 0
-    ? `<div style="display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11px;color:var(--muted);margin:-2px 0 10px 0">${savParts.join('')}</div>`
+    ? `<div style="display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11px;color:var(--muted);margin:-4px 0 9px 0">${savParts.join('')}</div>`
     : '';
 
   const tierMult = s.currentTierMultiplier || 1;
@@ -217,6 +205,10 @@ export function renderChat(data) {
   const rebuildInpTotal = tlRaw.reduce((sum, pt) => sum + Number(pt.inpCacheRebuild || 0), 0);
   const cacheRebuildPct = freshInpTotal > 0 ? Math.round((rebuildInpTotal / freshInpTotal) * 100) : 0;
 
+  const fourthCellTip = s.editedFilesCount > 0
+    ? tr('editsCellTip', s.editedFilesCount, s.plannerSteps)
+    : tr('stepsCellTip', s.plannerSteps);
+
   root.className = '';
   root.innerHTML = `
     <div class="hero">
@@ -230,32 +222,23 @@ export function renderChat(data) {
         ${buildWasteBadgeHtml(s.outcome, fmtVal)}
       </div>
       ${savBreakdownHtml}
-      <div class="bar-wrap">
-        <div class="bar-label">
-          <span>${esc(tr('winLabel'))}: <strong>${fmtTokens(s.currentWindow)}</strong> / ${fmtTokens(capInfo.cap)} <span class="muted" style="font-size:10.5px">${esc(capSuffix)}</span></span>
-          <span>${pct}%</span>
+      ${buildHeroClusterHtml(s, capInfo, sr, fmtVal)}
+      <div class="hero-meta-row">
+        <div class="hero-meta-cell" title="${esc(tierTip)}">
+          <div class="hero-meta-lbl">${esc(tr('tierLbl'))}</div>
+          <div class="hero-meta-val"><span class="status-dot" style="background:${tierColor}"></span>${esc(tierLabel)}</div>
         </div>
-        <div class="bar-track">
-          <div class="bar-fill" style="width:${pct}%;background:${windowColor(s.currentWindow, capInfo)}"></div>
-          <div class="bar-tick" style="left:70%" title="${esc(tr('yellowZoneTip', fmtTokens(capInfo.yellow)))}"></div>
+        <div class="hero-meta-cell" title="${esc(tr('cacheTip'))}">
+          <div class="hero-meta-lbl">${esc(tr('cacheLbl'))}</div>
+          <div class="hero-meta-val">${s.cacheHitRate}%</div>
         </div>
-      </div>
-      <div class="kpi-grid">
-        <div class="kpi-cell" title="${esc(tierTip)}">
-          <div class="kpi-cell-lbl">${esc(tr('tierLbl'))}</div>
-          <div class="kpi-cell-val"><span class="status-dot" style="background:${tierColor}"></span>${esc(tierLabel)}</div>
+        <div class="hero-meta-cell" title="${esc(tr('stepTip'))}">
+          <div class="hero-meta-lbl">${esc(tr('stepLbl'))}</div>
+          <div class="hero-meta-val">~${fmtUsd(s.lastStepCost || 0)}</div>
         </div>
-        <div class="kpi-cell" title="${esc(tr('cacheTip'))}">
-          <div class="kpi-cell-lbl">${esc(tr('cacheLbl'))}</div>
-          <div class="kpi-cell-val">${s.cacheHitRate}%</div>
-        </div>
-        <div class="kpi-cell" title="${esc(tr('stepTip'))}">
-          <div class="kpi-cell-lbl">${esc(tr('stepLbl'))}</div>
-          <div class="kpi-cell-val">~${fmtUsd(s.lastStepCost || 0)}</div>
-        </div>
-        <div class="kpi-cell" title="${esc(tr('totalTokTip', fmtTokens(s.grandTotalTokens)))}">
-          <div class="kpi-cell-lbl">${esc(s.editedFilesCount > 0 ? tr('editsLbl') : tr('stepsLbl'))}</div>
-          <div class="kpi-cell-val">${s.editedFilesCount > 0 ? esc(tr('filesShort', s.editedFilesCount)) : s.plannerSteps}</div>
+        <div class="hero-meta-cell" title="${esc(fourthCellTip)}">
+          <div class="hero-meta-lbl">${esc(s.editedFilesCount > 0 ? tr('editsLbl') : tr('stepsLbl'))}</div>
+          <div class="hero-meta-val">${s.editedFilesCount > 0 ? esc(tr('filesShort', s.editedFilesCount)) : s.plannerSteps}</div>
         </div>
       </div>
       ${buildOutcomeStripHtml(s.outcome, fmtVal)}
