@@ -443,16 +443,10 @@
   .breakdown-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .kpi-grid:not(.cols-3) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
-@media (max-width: 350px) {
+@media (max-width: 360px) {
   .hero-cluster {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .hero-meta-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

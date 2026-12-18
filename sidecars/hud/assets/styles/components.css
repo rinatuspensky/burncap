@@ -1,12 +1,15 @@
-/* 4-column KPI Strip */
+/* KPI Strip (2x2 on narrow sidebar, 4-col on wide) */
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1px;
   background: var(--border);
   border: 1px solid var(--border);
   border-radius: 9px;
   overflow: hidden;
+}
+@media (min-width: 580px) {
+  .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .kpi-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kpi-cell {
@@ -18,9 +21,7 @@
   font-size: 1rem;
   color: var(--muted);
   margin-bottom: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
 }
 .kpi-cell-val {
   font-size: 1.25rem;

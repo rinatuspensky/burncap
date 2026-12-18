@@ -243,8 +243,9 @@ select:hover, select:focus { border-color: var(--border-strong); }
 }
 .hero-top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin-bottom: 14px;
 }
@@ -252,7 +253,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
 /* Hero Instrument Cluster: Airy Borderless Speedometer + Stats + Tactile /compact CTA */
 .hero-cluster {
   display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
+  grid-template-columns: minmax(12rem, 13.6rem) minmax(0, 1fr);
   gap: 14px;
   align-items: center;
   margin-bottom: 14px;
@@ -267,7 +268,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
 }
 .speedo-svg {
   width: 100%;
-  max-width: 132px;
+  max-width: 13.6rem;
   height: auto;
   display: block;
   overflow: visible;
@@ -474,13 +475,19 @@ select:hover, select:focus { border-color: var(--border-strong); }
   transform: scale(1.08);
 }
 
-/* Borderless 4-column secondary metrics row inside Hero */
+/* Borderless secondary metrics grid inside Hero (2x2 on narrow sidebar, 4-col on wide) */
 .hero-meta-row {
   display: grid;
-  grid-template-columns: 1.3fr 0.8fr 1fr 0.9fr;
-  gap: 8px 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
   padding-top: 11px;
   border-top: 1px solid var(--row-border);
+}
+@media (min-width: 580px) {
+  .hero-meta-row {
+    grid-template-columns: 1.3fr 0.8fr 1fr 0.9fr;
+    gap: 8px 10px;
+  }
 }
 .hero-meta-cell {
   min-width: 0;
@@ -489,9 +496,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
   font-size: 1rem;
   color: var(--muted);
   margin-bottom: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
 }
 .hero-meta-val {
   font-size: 1.2rem;

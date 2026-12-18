@@ -50,7 +50,11 @@ const DEFAULT_HOST_FONT_SIZE = 14;
 export function computeFontScale(fontSize) {
   const n = Number(fontSize);
   if (!Number.isFinite(n) || n < 10 || n > 32) return 1;
-  return Math.round((n / DEFAULT_HOST_FONT_SIZE) * 1000) / 1000;
+  if (n <= DEFAULT_HOST_FONT_SIZE) {
+    return Math.round((n / DEFAULT_HOST_FONT_SIZE) * 1000) / 1000;
+  }
+  const softened = 1 + ((n - DEFAULT_HOST_FONT_SIZE) / DEFAULT_HOST_FONT_SIZE) * 0.7;
+  return Math.min(1.35, Math.round(softened * 1000) / 1000);
 }
 
 export function applyHostTheme(theme) {
