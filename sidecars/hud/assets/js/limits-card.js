@@ -293,6 +293,9 @@ export function bindLimitsCard(d) {
         return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : fallback;
       };
       const curLim = getQuotaLimits(d?.quotaLimits);
+      const cal = getPoolCal();
+      const resolvedPools = d?.limits?.pools || null;
+      const getResolvedWin = (poolKey, winKey) => resolvedPools?.[poolKey]?.[winKey] || null;
       const userEditedLim =
         parsePosNum('cal-lim-g5', curLim.window5h) !== curLim.window5h ||
         parsePosNum('cal-lim-g7', curLim.window7d) !== curLim.window7d ||
