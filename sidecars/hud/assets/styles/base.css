@@ -25,13 +25,16 @@
   --cyan: #22d3ee;
 }
 * { box-sizing: border-box; }
+html {
+  font-size: calc(10px * var(--font-scale, 1));
+}
 body {
   margin: 0;
   padding: 12px;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
-  font-size: 12.5px;
+  font-size: 1.25rem;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
@@ -59,7 +62,7 @@ body {
   padding: 5px 12px;
   border-radius: 999px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 1.2rem;
   font-weight: 600;
   transition: background 0.15s ease, color 0.15s ease;
 }
@@ -87,7 +90,7 @@ select {
   border: 1px solid var(--border);
   border-radius: 9px;
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: 1.2rem;
   outline: none;
   cursor: pointer;
   transition: border-color 0.15s ease;
@@ -111,7 +114,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
   flex-wrap: wrap;
 }
 .card-title {
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 700;
   color: var(--muted);
   text-transform: uppercase;
@@ -121,7 +124,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
   gap: 6px;
 }
 .title-pill {
-  font-size: 10.5px;
+  font-size: 1.05rem;
   font-weight: 600;
   text-transform: none;
   letter-spacing: 0;
@@ -142,7 +145,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 1.2rem;
   line-height: 1;
   flex-shrink: 0;
   transition: background 0.12s, color 0.12s, border-color 0.12s;
@@ -223,7 +226,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
   justify-content: space-between;
   align-items: center;
   margin-bottom: 7px;
-  font-size: 12px;
+  font-size: 1.2rem;
   font-weight: 700;
   color: var(--text);
 }
@@ -300,20 +303,20 @@ select:hover, select:focus { border-color: var(--border-strong); }
 }
 .speedo-val {
   fill: var(--text);
-  font-size: 20px;
+  font-size: 2rem;
   font-weight: 750;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
 .speedo-sub {
   fill: var(--muted);
-  font-size: 10px;
+  font-size: 1rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .speedo-caption {
   margin-top: 3px;
-  font-size: 10.5px;
+  font-size: 1.05rem;
   font-weight: 500;
   color: var(--muted);
   text-align: center;
@@ -347,13 +350,13 @@ select:hover, select:focus { border-color: var(--border-strong); }
   min-width: 0;
 }
 .hero-stat-lbl {
-  font-size: 10.5px;
+  font-size: 1.05rem;
   font-weight: 500;
   color: var(--muted);
   white-space: nowrap;
 }
 .hero-stat-val {
-  font-size: 17px;
+  font-size: 1.7rem;
   font-weight: 750;
   letter-spacing: -0.025em;
   line-height: 1.15;
@@ -371,7 +374,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
   color: var(--red);
 }
 .stat-sav-tag {
-  font-size: 10.5px;
+  font-size: 1.05rem;
   font-weight: 600;
   color: var(--green);
   letter-spacing: 0;
@@ -438,17 +441,17 @@ select:hover, select:focus { border-color: var(--border-strong); }
   text-align: left;
 }
 .compact-cta-title {
-  font-size: 12.5px;
+  font-size: 1.25rem;
   font-weight: 700;
   color: var(--text);
   white-space: nowrap;
 }
 .compact-cta-dot {
-  font-size: 11px;
+  font-size: 1.1rem;
   color: var(--subtle);
 }
 .compact-cta-sub {
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 500;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -461,7 +464,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
 }
 .compact-cta-glyph {
   flex-shrink: 0;
-  font-size: 12.5px;
+  font-size: 1.25rem;
   color: var(--muted);
   opacity: 0.8;
   transition: opacity 0.15s ease, transform 0.15s ease;
@@ -483,7 +486,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
   min-width: 0;
 }
 .hero-meta-lbl {
-  font-size: 10px;
+  font-size: 1rem;
   color: var(--muted);
   margin-bottom: 2px;
   white-space: nowrap;
@@ -491,7 +494,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
   text-overflow: ellipsis;
 }
 .hero-meta-val {
-  font-size: 12px;
+  font-size: 1.2rem;
   font-weight: 650;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -509,14 +512,14 @@ select:hover, select:focus { border-color: var(--border-strong); }
   gap: 7px;
 }
 .cost-val {
-  font-size: 26px;
+  font-size: 2.6rem;
   font-weight: 700;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
 .cost-sub {
-  font-size: 11px;
+  font-size: 1.1rem;
   color: var(--muted);
 }
 .save-pill {
@@ -525,7 +528,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
   gap: 3px;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 600;
   color: var(--green);
   background: color-mix(in srgb, var(--green) 13%, transparent);
@@ -533,7 +536,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
   font-variant-numeric: tabular-nums;
 }
 .kpi-badge {
-  font-size: 12px;
+  font-size: 1.2rem;
   font-weight: 700;
   padding: 5px 10px;
   border-radius: 999px;
@@ -550,7 +553,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 11.5px;
+  font-size: 1.15rem;
   color: var(--muted);
   margin-bottom: 5px;
   font-variant-numeric: tabular-nums;
@@ -607,11 +610,11 @@ select:hover, select:focus { border-color: var(--border-strong); }
   align-items: baseline;
   gap: 8px;
   margin-bottom: 4px;
-  font-size: 12px;
+  font-size: 1.2rem;
   font-variant-numeric: tabular-nums;
 }
 .quota-name { font-weight: 700; color: var(--text); }
-.quota-meta { display: flex; align-items: baseline; gap: 7px; font-size: 11.5px; }
+.quota-meta { display: flex; align-items: baseline; gap: 7px; font-size: 1.15rem; }
 .quota-pct { font-weight: 700; }
 .quota-track {
   position: relative;
@@ -632,7 +635,7 @@ select:hover, select:focus { border-color: var(--border-strong); }
 }
 .quota-details summary {
   cursor: pointer;
-  font-size: 11px;
+  font-size: 1.1rem;
   color: var(--muted);
   user-select: none;
 }

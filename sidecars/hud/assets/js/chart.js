@@ -129,7 +129,7 @@ function buildBgRibbonHtml(pts, bgTimeline) {
 
 export function buildChartBlock(timeline, bgTimeline = []) {
   if (!Array.isArray(timeline) || timeline.length < 2) {
-    return `<div class="muted" style="font-size:11.5px">${esc(tr('need2Steps'))}</div>`;
+    return `<div class="muted" style="font-size:1.15rem">${esc(tr('need2Steps'))}</div>`;
   }
 
   const effMode = ui.chartView === 'overview'
