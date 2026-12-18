@@ -163,9 +163,9 @@ export function createOutcomeTracker() {
 /**
  * Finalizes tracker state into the strict OutcomeMetrics contract.
  * @param {ReturnType<typeof createOutcomeTracker>} tracker
- * @param {{ totalCost?: number, userTurns?: number, substantialReplies?: number, commandsRun?: number }} [meta]
+ * @param {{ totalCost?: number, userTurns?: number, substantialReplies?: number, commandsRun?: number, isInProgress?: boolean }} [meta]
  */
-export function finalizeOutcome(tracker, { totalCost = 0, userTurns = 0, substantialReplies = 0, commandsRun } = {}) {
+export function finalizeOutcome(tracker, { totalCost = 0, userTurns = 0, substantialReplies = 0, commandsRun, isInProgress = false } = {}) {
   const s = tracker?.state || {};
   const cost = Math.max(0, Number(totalCost) || 0);
   const turns = Math.max(0, Math.round(Number(userTurns) || 0));
@@ -190,7 +190,7 @@ export function finalizeOutcome(tracker, { totalCost = 0, userTurns = 0, substan
   const tier2xOverpayUsd = roundUsd(s.tier2xOverpayUsd || 0);
   const cacheRebuildUsd = roundUsd(s.cacheRebuildUsd || 0);
   const cacheRebuildCount = Math.max(0, Math.round(Number(s.cacheRebuildCount) || 0));
-  const zeroDiffUsd = (mode === 'chat' && cmds >= 3 && editedFilesCount === 0 && replies === 0)
+  const zeroDiffUsd = (!isInProgress && mode === 'chat' && cmds >= 3 && editedFilesCount === 0 && replies === 0)
     ? roundUsd(Math.max(0, cost - errorUsd - reworkFixUsd - tier2xOverpayUsd - cacheRebuildUsd))
     : 0;
   const totalUsd = Math.min(cost, roundUsd(errorUsd + reworkFixUsd + tier2xOverpayUsd + cacheRebuildUsd + zeroDiffUsd));

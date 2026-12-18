@@ -199,6 +199,11 @@ test('outcome-metrics: non-code chat mode and zeroDiffUsd behavior', () => {
   assert.equal(zeroOut.mode, 'chat');
   assert.equal(zeroOut.waste.zeroDiffUsd, 0.8);
   assert.equal(zeroOut.waste.totalUsd, 1.0);
+
+  // Active turn in progress (cmds >= 3 before final reply) must NOT trigger 100% zeroDiff waste
+  const inProgressOut = finalizeOutcome(tZeroDiff, { totalCost: 1.0, userTurns: 1, substantialReplies: 0, commandsRun: 4, isInProgress: true });
+  assert.equal(inProgressOut.waste.zeroDiffUsd, 0);
+  assert.equal(inProgressOut.waste.pct, 20); // only overpay2xUsd ($0.2 / $1.0)
 });
 
 test('aggregateOutcomeMetrics: weighted sums on mixed sessions and safe empty/zero inputs', () => {

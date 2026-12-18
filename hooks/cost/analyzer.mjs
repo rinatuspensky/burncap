@@ -125,7 +125,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   let plannerSteps = 0, userTurns = 0, modelSwitches = 0, modelSwitchCacheRebuilds = 0, prevModel = '', grossLinesAdded = 0;
   let totalInp = 0, totalCache = 0, totalOut = 0, currentWindow = 0, startWindow = 0, maxWindow = 0, windowSum = 0;
   let truncatedToolOutputs = 0, largeSpikeSteps = 0, errorSteps = 0, hookBlocks = 0, commandsRun = 0;
-  let substantialReplies = 0, subagentCallsPending = 0, firstEditStep = 0, greenChecks = 0, gitCommits = 0;
+  let substantialReplies = 0, subagentCallsPending = 0, firstEditStep = 0, greenChecks = 0, gitCommits = 0, hasPendingTurn = false;
   let prevWin = 0, maxMainStepIndex = -1, runningCumCost = 0, pendingCompaction = false;
   let lastMainTimelinePt = null;
   let ownWebSearchHits = 0, ownWebSearchCost = 0, lastEventTs = '';
@@ -147,6 +147,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
 
     if (obj.type === 'USER_INPUT') {
       userTurns += 1;
+      hasPendingTurn = true;
       outcomeTracker.recordUserInput();
       const txt = String(obj.content || '');
       if (/<USER_REQUEST>\s*\/compact\s*<\/USER_REQUEST>/i.test(txt)) pendingCompaction = true;
@@ -275,7 +276,12 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       prevAgg.cost += stepCost; prevAgg.quotaUnits += stepQuota;
       byModel.set(modelId, prevAgg);
 
-      if (typeof obj.content === 'string' && obj.content.trim().length >= 220) substantialReplies += 1;
+      const hasToolCalls = Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0;
+      hasPendingTurn = hasToolCalls;
+      if (typeof obj.content === 'string') {
+        const trimmedLen = obj.content.trim().length;
+        if (trimmedLen >= 220 || (!hasToolCalls && trimmedLen >= 40)) substantialReplies += 1;
+      }
       subagentCallsPending = 0;
       pendingSubagentCalls.length = 0;
 
@@ -499,7 +505,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     trigger: meta.trigger || { key: 'model:subagent', label: 'subagent', kind: 'model', mode: 'auto' },
   }));
 
-  const ownOutcome = finalizeOutcome(outcomeTracker, { totalCost: ownCost, userTurns, substantialReplies, commandsRun });
+  const ownOutcome = finalizeOutcome(outcomeTracker, { totalCost: ownCost, userTurns, substantialReplies, commandsRun, isInProgress: hasPendingTurn });
   let outcome = ownOutcome;
   if (subagents.length > 0) {
     const merged = aggregateOutcomeMetrics([
