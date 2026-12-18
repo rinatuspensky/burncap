@@ -14,6 +14,7 @@ const JS_BUNDLE_ORDER = [
   'i18n.js',
   'theme.js',
   'chart-helpers.js',
+  'chart-burn.js',
   'chart.js',
   'limits-card.js',
   'chat-widgets.js',

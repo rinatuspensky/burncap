@@ -324,10 +324,27 @@ export function renderChat(data) {
       if (cursorEl) { cursorEl.style.display = 'block'; cursorEl.style.left = pctX.toFixed(2) + '%'; }
       const tStr = fmtTime(p.ts);
       const badges = [];
-      if (p.switched) badges.push(tr('legSwitch'));
+      if (p.switched) badges.push(Number(p.cacheRebuildUsd || 0) >= 0.005 ? tr('legHotSwitch') : tr('legSwitch'));
       if (p.compacted) badges.push(tr('legCompact'));
       const badgeStr = badges.length ? ' · ' + badges.join(' · ') : '';
       const modeTag = effMode === 'cum' ? tr('modeTagCum') : effMode === 'win' ? tr('modeTagWin') : '';
+
+      const burnFlags = [];
+      if (Number(p.overpayUsd || 0) >= 0.005) {
+        burnFlags.push(`<span class="tip-flag is-red">${esc(tr('tipOverpay', Number(p.tierMult) || 2, fmtUsd(p.overpayUsd)))}</span>`);
+      }
+      if (Number(p.cacheRebuildUsd || 0) >= 0.005) {
+        burnFlags.push(`<span class="tip-flag is-orange">${esc(tr('tipCacheRebuild', fmtUsd(p.cacheRebuildUsd)))}</span>`);
+      }
+      if (p.inpSpike) {
+        burnFlags.push(`<span class="tip-flag is-amber">${esc(tr('tipInpSpike', fmtTokens(p.inp)))}</span>`);
+      }
+      if (p.error) {
+        burnFlags.push(`<span class="tip-flag is-red">${esc(tr('tipStepError'))}</span>`);
+      } else if (p.rework) {
+        burnFlags.push(`<span class="tip-flag is-amber">${esc(tr('tipStepRework'))}</span>`);
+      }
+      const burnLineHtml = burnFlags.length ? `<br/>${burnFlags.join(' · ')}` : '';
 
       const inParts = [];
       if (p.inpDocs > 0) inParts.push(`${esc(tr('tipCatDocs'))}: <strong>${fmtTokens(p.inpDocs)}</strong>`);
@@ -348,6 +365,7 @@ export function renderChat(data) {
       tipEl.innerHTML =
         `<strong>${esc(tr('stepWord'))} #${p.idx}</strong>${esc(modeTag)} ${tStr ? '(' + esc(tStr) + ')' : ''} · ${esc(shortModelLabel(p.model))}${esc(badgeStr)}<br/>` +
         `${esc(tr('tipWin'))}: <strong>${fmtTokens(p.win)}</strong> · ${esc(tr('tipCache'))}: <strong>${fmtTokens(p.cache)}</strong> · ${esc(tr('tipBill'))}: <strong>${fmtUsd(p.cumCost)}</strong> <span class="muted">(+${fmtUsd(p.stepCost)})</span>` +
+        burnLineHtml +
         (inParts.length ? `<br/><span class="muted">${esc(tr('tipIn'))} (${fmtTokens(inStepTotal)}): ${inParts.join(' · ')}</span>` : '') +
         (outParts.length ? `<br/><span class="muted">${esc(tr('tipOut'))} (${fmtTokens(outStepTotal)}): ${outParts.join(' · ')}</span>` : '');
     };
