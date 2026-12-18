@@ -24,6 +24,12 @@ export function normalizeHex(val) {
   return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s) ? s : '';
 }
 
+export function normalizeFontSize(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 10 || n > 32) return null;
+  return Math.round(n * 10) / 10;
+}
+
 export function resolvePresetSeed(name) {
   const key = String(name || '').trim().toLowerCase();
   if (!key) return null;
@@ -47,10 +53,12 @@ export function readAntigravityTheme(configJsonPath, appStoragePath) {
     let presetDark = '';
     let presetLight = '';
     let hubBg = '';
+    let fontSize = null;
 
     if (cfgMtime > 0) {
       const cfg = JSON.parse(fs.readFileSync(configJsonPath, 'utf8'));
       const us = cfg?.userSettings || {};
+      fontSize = normalizeFontSize(us.fontSize);
       const d = us.customThemeSeedsDark;
       if (d && typeof d === 'object') {
         const bg = normalizeHex(d.background);
@@ -72,16 +80,19 @@ export function readAntigravityTheme(configJsonPath, appStoragePath) {
       presetDark = String(app?.['theme-preset-dark'] || '');
       presetLight = String(app?.['theme-preset-light'] || '');
       hubBg = normalizeHex(app?.hubSurfaceBackgroundColor || '');
+      if (fontSize === null) {
+        fontSize = normalizeFontSize(app?.['jetski.fontSize']);
+      }
     }
 
     if (!dark && presetDark) dark = resolvePresetSeed(presetDark);
     if (!dark && hubBg) dark = { bg: hubBg, fg: '', accent: '' };
     if (!light && presetLight) light = resolvePresetSeed(presetLight);
 
-    const value = { dark, light, presetDark, presetLight };
+    const value = { dark, light, presetDark, presetLight, fontSize };
     themeCache = { cfgMtime, appMtime, value };
     return value;
   } catch {
-    return { dark: null, light: null, presetDark: '', presetLight: '' };
+    return { dark: null, light: null, presetDark: '', presetLight: '', fontSize: null };
   }
 }

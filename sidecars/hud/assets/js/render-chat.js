@@ -84,7 +84,7 @@ export function renderChat(data) {
     }
   }
   const savBreakdownHtml = savParts.length > 0
-    ? `<div style="display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11px;color:var(--muted);margin:-4px 0 9px 0">${savParts.join('')}</div>`
+    ? `<div style="display:flex;flex-wrap:wrap;gap:6px 12px;font-size:1.1rem;color:var(--muted);margin:-4px 0 9px 0">${savParts.join('')}</div>`
     : '';
 
   const tierMult = s.currentTierMultiplier || 1;
@@ -194,7 +194,7 @@ export function renderChat(data) {
     ? `<span class="hero-unit-pill">${esc(tr('heroUnitUsd'))} | <b>${esc(tr('heroUnitQuota'))}</b></span>`
     : `<span class="hero-unit-pill"><b>${esc(tr('heroUnitUsd'))}</b> | ${esc(tr('heroUnitQuota'))}</span>`;
   const heroMainHtml = ui.heroUnitMode === 'quota'
-    ? `<span class="cost-val" style="font-size:21px">${chatPct5.toFixed(1)}% <span class="muted" style="font-size:14px">/ ${chatPct7.toFixed(1)}%</span></span>
+    ? `<span class="cost-val" style="font-size:2.1rem">${chatPct5.toFixed(1)}% <span class="muted" style="font-size:1.4rem">/ ${chatPct7.toFixed(1)}%</span></span>
        <span class="cost-sub">${esc(tr('ofQuota'))}</span> ${unitPillHtml}`
     : `<span class="cost-val">~${fmtUsd(s.grandCost)}</span>
        <span class="cost-sub" title="${esc(tr('apiEquivTip'))}">${esc(tr('apiEquiv'))}</span> ${unitPillHtml}`;

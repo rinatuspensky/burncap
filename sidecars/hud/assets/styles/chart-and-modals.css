@@ -12,7 +12,7 @@
   justify-content: space-between;
   height: 144px;
   align-self: flex-start;
-  font-size: 9.5px;
+  font-size: 0.95rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   padding: 0;
@@ -64,7 +64,7 @@
   position: absolute;
   top: 4px;
   transform: translateX(-50%);
-  font-size: 9.5px;
+  font-size: 0.95rem;
   line-height: 1;
   padding: 2px 4px;
   border-radius: 4px;
@@ -79,7 +79,7 @@
   position: absolute;
   right: 5px;
   transform: translateY(-50%);
-  font-size: 9px;
+  font-size: 0.9rem;
   font-weight: 600;
   opacity: 0.7;
   pointer-events: none;
@@ -110,7 +110,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 5px;
-  font-size: 10.5px;
+  font-size: 1.05rem;
   font-weight: 600;
   color: var(--text);
   padding: 0 4px;
@@ -139,7 +139,7 @@
 }
 .bg-ribbon-lbl {
   flex: 0 0 auto;
-  font-size: 8.5px;
+  font-size: 0.85rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -165,7 +165,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 9px;
+  font-size: 0.9rem;
   font-weight: 600;
   color: var(--text);
   overflow: hidden;
@@ -194,7 +194,7 @@
   border: 1px solid var(--border);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
   color: var(--text);
-  font-size: 11px;
+  font-size: 1.1rem;
   line-height: 1.4;
   opacity: 0;
   transform: translateY(3px);
@@ -210,12 +210,12 @@
   gap: 6px;
   flex-wrap: wrap;
   font-weight: 700;
-  font-size: 11.5px;
+  font-size: 1.15rem;
   margin-bottom: 4px;
 }
 .bg-tip-type {
   display: inline-block;
-  font-size: 9.5px;
+  font-size: 0.95rem;
   font-weight: 700;
   padding: 1px 5px;
   border-radius: 4px;
@@ -226,13 +226,13 @@
 .bg-tip-role {
   color: var(--muted);
   font-weight: 600;
-  font-size: 10.5px;
+  font-size: 1.05rem;
 }
 .bg-tip-row {
   display: flex;
   align-items: baseline;
   gap: 5px;
-  font-size: 10.5px;
+  font-size: 1.05rem;
   color: var(--muted);
   margin-top: 2px;
 }
@@ -241,13 +241,13 @@
   margin-top: 6px;
   padding-top: 6px;
   border-top: 1px solid var(--border);
-  font-size: 10.5px;
+  font-size: 1.05rem;
   color: var(--text);
   word-break: break-word;
 }
 .bg-tip-task-lbl {
   display: block;
-  font-size: 9.5px;
+  font-size: 0.95rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -256,7 +256,7 @@
 }
 .bg-pill {
   display: inline-block;
-  font-size: 9.5px;
+  font-size: 0.95rem;
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 4px;
@@ -267,7 +267,7 @@
 }
 .trig-pill {
   display: inline-block;
-  font-size: 9.5px;
+  font-size: 0.95rem;
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 4px;
@@ -299,7 +299,7 @@
 .x-axis {
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 1rem;
   color: var(--subtle);
   margin-top: 4px;
   font-variant-numeric: tabular-nums;
@@ -312,7 +312,7 @@
   border-radius: 8px;
   background: var(--card-2);
   border: 1px solid var(--border);
-  font-size: 11px;
+  font-size: 1.1rem;
   color: var(--text);
   min-height: 34px;
   line-height: 1.45;
@@ -346,7 +346,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 1.15rem;
   min-width: 0;
 }
 .bd-left {
@@ -377,7 +377,7 @@
   color: var(--muted);
   font-weight: 500;
   margin-left: 3px;
-  font-size: 10.5px;
+  font-size: 1.05rem;
 }
 
 /* QA Fixes: Narrow Panel Responsiveness, Legend Wrap & Hero Unit Switcher */
@@ -412,7 +412,7 @@
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface-tint);
-  font-size: 10px;
+  font-size: 1rem;
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
@@ -431,7 +431,7 @@
   .tab {
     white-space: nowrap;
     padding: 4px 8px;
-    font-size: 11px;
+    font-size: 1.1rem;
   }
   .tab.tab-icon {
     padding: 4px 7px;

@@ -468,3 +468,32 @@ test('qa-fixes: i18n pluralization for RU (1/2/5/11/21) and EN (0/1/2)', () => {
   assert.equal(EN_DICT.ptsUnit(1), 'pt');
   assert.equal(EN_DICT.ptsUnit(2), 'pts');
 });
+
+test('theme: readAntigravityTheme reads host fontSize with app_storage fallback and HUD CSS uses --font-scale rem', async () => {
+  const { readAntigravityTheme, normalizeFontSize } = await import('../sidecars/hud/theme.mjs');
+  assert.equal(normalizeFontSize(16), 16);
+  assert.equal(normalizeFontSize('18.5'), 18.5);
+  assert.equal(normalizeFontSize(5), null);
+  assert.equal(normalizeFontSize('bad'), null);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-theme-'));
+  try {
+    const cfg1 = path.join(tmpDir, 'cfg1.json');
+    const app1 = path.join(tmpDir, 'app1.json');
+    fs.writeFileSync(cfg1, JSON.stringify({ userSettings: { fontSize: 18 } }));
+    fs.writeFileSync(app1, JSON.stringify({ 'jetski.fontSize': '14' }));
+    assert.equal(readAntigravityTheme(cfg1, app1).fontSize, 18);
+
+    const cfg2 = path.join(tmpDir, 'cfg2.json');
+    const app2 = path.join(tmpDir, 'app2.json');
+    fs.writeFileSync(cfg2, JSON.stringify({ userSettings: {} }));
+    fs.writeFileSync(app2, JSON.stringify({ 'jetski.fontSize': '16' }));
+    assert.equal(readAntigravityTheme(cfg2, app2).fontSize, 16);
+
+    const baseCss = fs.readFileSync(path.resolve(__dirname, '..', 'sidecars', 'hud', 'assets', 'styles', 'base.css'), 'utf8');
+    assert.match(baseCss, /--font-scale/);
+    assert.doesNotMatch(baseCss, /font-size:\s*[0-9.]+px/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

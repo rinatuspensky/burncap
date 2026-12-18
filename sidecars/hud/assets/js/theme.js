@@ -45,6 +45,14 @@ export const THEME_PRESETS = {
   'github-light': { bg: '#ffffff', fg: '#1f2328', accent: '#0969da', label: 'GitHub Light' },
 };
 
+const DEFAULT_HOST_FONT_SIZE = 14;
+
+export function computeFontScale(fontSize) {
+  const n = Number(fontSize);
+  if (!Number.isFinite(n) || n < 10 || n > 32) return 1;
+  return Math.round((n / DEFAULT_HOST_FONT_SIZE) * 1000) / 1000;
+}
+
 export function applyHostTheme(theme) {
   if (theme) ui.lastHostTheme = theme;
   const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
@@ -60,7 +68,8 @@ export function applyHostTheme(theme) {
   const fgHex = seed?.fg || fallbackFg;
   const accHex = seed?.accent || fallbackAccent;
 
-  const sig = `${ui.themeMode}|${prefersLight ? 'L' : 'D'}|${bgHex}|${fgHex}|${accHex}`;
+  const fontScale = computeFontScale(ui.lastHostTheme?.fontSize);
+  const sig = `${ui.themeMode}|${prefersLight ? 'L' : 'D'}|${bgHex}|${fgHex}|${accHex}|${fontScale}`;
   const hintEl = document.getElementById('cfg-theme-active-hint');
   if (hintEl) {
     const hostName = (prefersLight ? ui.lastHostTheme?.presetLight : ui.lastHostTheme?.presetDark) || (prefersLight ? tr('themeLight') : tr('themeDark'));
@@ -86,6 +95,7 @@ export function applyHostTheme(theme) {
   const onAccent = relLum(accRgb) > 0.48 ? '#181920' : '#ffffff';
 
   const r = document.documentElement.style;
+  r.setProperty('--font-scale', String(fontScale));
   r.setProperty('--bg', bodyBg);
   r.setProperty('--card', cardBg);
   r.setProperty('--card-2', card2Bg);

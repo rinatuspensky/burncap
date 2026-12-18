@@ -156,8 +156,8 @@ export function buildLimitsCard(d) {
 
   const cfgHtml = ui.showLimitCfg ? `
     <div class="limit-cfg" style="flex-direction:column;align-items:stretch;gap:6px">
-      <div style="font-size:11px;color:var(--muted)">${tr('calHint')}</div>
-      <div style="font-size:11px;font-weight:700;color:var(--text)">${esc(tr('calGemini'))}</div>
+      <div style="font-size:1.1rem;color:var(--muted)">${tr('calHint')}</div>
+      <div style="font-size:1.1rem;font-weight:700;color:var(--text)">${esc(tr('calGemini'))}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <label style="min-width:84px">${esc(tr('calWeekly'))}</label>
         <label><input id="cal-gem-7d" class="limit-input" type="number" min="0" max="100" value="${gLeft7}" /> ${esc(tr('calLeft'))}</label>
@@ -168,7 +168,7 @@ export function buildLimitsCard(d) {
         <label><input id="cal-gem-5h" class="limit-input" type="number" min="0" max="100" value="${gLeft5}" /> ${esc(tr('calLeft'))}</label>
         <label>${esc(tr('calResetsIn'))} ${durInputHtml('cal-gem-5h-t', 'gemini', '5h', `4${tr('durH')} 43${tr('durM')}`)}</label>
       </div>
-      <div style="font-size:11px;font-weight:700;color:var(--text);margin-top:2px">${esc(tr('calClaude'))}</div>
+      <div style="font-size:1.1rem;font-weight:700;color:var(--text);margin-top:2px">${esc(tr('calClaude'))}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <label style="min-width:84px">${esc(tr('calWeekly'))}</label>
         <label><input id="cal-cl-7d" class="limit-input" type="number" min="0" max="100" value="${cLeft7}" /> ${esc(tr('calLeft'))}</label>

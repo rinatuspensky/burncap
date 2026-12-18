@@ -41,7 +41,7 @@ function formatEntityLimitCell(item, d, dayLim, dayQPerUsd, isEntityGroup) {
     <td class="num" title="${esc(tip)}">
       <span class="ent-bar-wrap">
         <span class="ent-bar-track"><span class="ent-bar-fill ${barCls}" style="width:${widthPct}%"></span></span>
-        <span class="${txtCls}" style="font-size:11px;min-width:34px;text-align:right">${pctLabel}</span>
+        <span class="${txtCls}" style="font-size:1.1rem;min-width:34px;text-align:right">${pctLabel}</span>
       </span>
     </td>`;
 }
@@ -68,7 +68,7 @@ function buildBreakdownRows(d, mode, dayLim, dayQPerUsd) {
       parts.push(tr('chatsCountShort', p.chatsCount));
       return `
         <tr>
-          <td><strong>${esc(name)}</strong><div class="muted" style="font-size:10.5px">${esc(parts.join(' · '))}</div></td>
+          <td><strong>${esc(name)}</strong><div class="muted" style="font-size:1.05rem">${esc(parts.join(' · '))}</div></td>
           <td class="num">${fmtTokens(p.tokens)}</td>
           ${formatEntityLimitCell(p, d, dayLim, dayQPerUsd, true)}
           ${formatEntityCostCell(p, dayLim, dayQPerUsd)}
@@ -84,7 +84,7 @@ function buildBreakdownRows(d, mode, dayLim, dayQPerUsd) {
       subParts.push(tr('chatsCountShort', f.chatsCount));
       return `
         <tr title="${esc(f.path || name)}">
-          <td><strong>${esc(name)}</strong><div class="muted" style="font-size:10.5px">${esc(subParts.join(' · '))}</div></td>
+          <td><strong>${esc(name)}</strong><div class="muted" style="font-size:1.05rem">${esc(subParts.join(' · '))}</div></td>
           <td class="num">${fmtTokens(f.tokens)}</td>
           ${formatEntityLimitCell(f, d, dayLim, dayQPerUsd, true)}
           ${formatEntityCostCell(f, dayLim, dayQPerUsd)}
@@ -102,7 +102,7 @@ function buildBreakdownRows(d, mode, dayLim, dayQPerUsd) {
       : '<span class="muted">—</span>';
     return `
       <tr class="clickable-row" data-conv="${esc(c.id)}">
-        <td><strong>${esc(c.shortId)}</strong><div class="muted" style="font-size:10.5px">${esc(subLine)}</div>${buildChatSublineHtml(c.outcomeSummary)}</td>
+        <td><strong>${esc(c.shortId)}</strong><div class="muted" style="font-size:1.05rem">${esc(subLine)}</div>${buildChatSublineHtml(c.outcomeSummary)}</td>
         <td class="num">${fmtTokens(c.tokens)}</td>
         <td class="num">${wasteCell}</td>
         ${formatEntityCostCell(c, dayLim, dayQPerUsd)}
@@ -159,7 +159,7 @@ export function renderToday(d) {
     }
   }
   const daySavBreakdownHtml = daySavParts.length > 0
-    ? `<div style="display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11px;color:var(--muted);margin:-2px 0 10px 0">${daySavParts.join('')}</div>`
+    ? `<div style="display:flex;flex-wrap:wrap;gap:6px 12px;font-size:1.1rem;color:var(--muted);margin:-2px 0 10px 0">${daySavParts.join('')}</div>`
     : '';
 
   const entityColLabel = mode === 'projects'
@@ -208,7 +208,7 @@ export function renderToday(d) {
   const subQuotaLbl = period === '7d' ? tr('ofQuota7d') : tr('ofQuotaDate', d.date);
   const subUsdLbl = period === '7d' ? tr('for7d') : tr('forDate', d.date);
   const dayHeroMainHtml = ui.heroUnitMode === 'quota'
-    ? `<span class="cost-val" style="font-size:21px">${dayPct5.toFixed(1)}% <span class="muted" style="font-size:14px">/ ${dayPct7.toFixed(1)}%</span></span>
+    ? `<span class="cost-val" style="font-size:2.1rem">${dayPct5.toFixed(1)}% <span class="muted" style="font-size:1.4rem">/ ${dayPct7.toFixed(1)}%</span></span>
        <span class="cost-sub">${esc(subQuotaLbl)}</span> ${dayUnitPill}`
     : `<span class="cost-val">~${fmtUsd(d.totalCost)}</span>
        <span class="cost-sub" title="${esc(tr('apiEquivTip'))}">${esc(subUsdLbl)}</span> ${dayUnitPill}`;
