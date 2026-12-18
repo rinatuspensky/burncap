@@ -173,7 +173,6 @@ export const ES_DICT = {
   calResetsIn: 'Reinicio:',
   calApply: 'Aplicar',
   calPoolCapTip: 'El plan y la capacidad se detectan automáticamente al recalibrar con View Usage',
-  calPlanAuto: (plan) => `Plan: ${plan}`,
   poolGemini5h: 'Gemini · 5h',
   poolGemini7d: 'Gemini · 7d',
   poolClaude5h: 'Claude / GPT · 5h',

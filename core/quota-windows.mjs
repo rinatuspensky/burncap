@@ -31,42 +31,6 @@ export function getModelPool(modelName, spec = null) {
   return 'gemini';
 }
 
-/**
- * Infers real pool capacity when the user re-calibrates within the same active window.
- * Returns null if delta is too small (<3%) or window changed.
- */
-export function inferCalibratedPoolLimit({ prevCal, newUsedPct, deltaQuota, nowMs }) {
-  if (!prevCal || !prevCal.resetAt || nowMs >= prevCal.resetAt) return null;
-  if (!prevCal.calibratedAt || nowMs <= prevCal.calibratedAt) return null;
-  const deltaPct = Number(newUsedPct) - Number(prevCal.usedPct || 0);
-  if (!Number.isFinite(deltaPct) || deltaPct < 3) return null;
-  const q = Number(deltaQuota);
-  if (!Number.isFinite(q) || q <= 0) return null;
-  const inferred = Math.round((q / (deltaPct / 100)) * 10) / 10;
-  return inferred >= 5 && inferred <= 50000 ? inferred : null;
-}
-
-export const PLAN_TIERS = Object.freeze({
-  pro: { id: 'pro', label: 'Pro', window5h: 150, window7d: 1000, claudeWindow5h: 14, claudeWindow7d: 50 },
-  ultra5: { id: 'ultra5', label: 'Ultra 5x', window5h: 750, window7d: 5000, claudeWindow5h: 70, claudeWindow7d: 250 },
-  ultra20: { id: 'ultra20', label: 'Ultra 20x', window5h: 3000, window7d: 20000, claudeWindow5h: 280, claudeWindow7d: 1000 },
-});
-
-/**
- * Matches current quotaLimits against known Antigravity subscription tiers.
- */
-export function detectPlanFromQuotaLimits(quotaLimits) {
-  const w7 = Number(quotaLimits?.window7d || 1000);
-  const w5 = Number(quotaLimits?.window5h || 150);
-  const tiers = [PLAN_TIERS.pro, PLAN_TIERS.ultra5, PLAN_TIERS.ultra20];
-  for (const t of tiers) {
-    if (Math.abs(w7 - t.window7d) / t.window7d <= 0.25 && Math.abs(w5 - t.window5h) / t.window5h <= 0.35) {
-      return { id: t.id, label: t.label };
-    }
-  }
-  return { id: 'custom', label: 'Custom' };
-}
-
 function clampPct(val) {
   const n = Number(val);
   if (!Number.isFinite(n)) return 0;

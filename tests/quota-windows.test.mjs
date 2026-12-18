@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MS_5H, MS_7D, getModelPool, inferCalibratedPoolLimit, detectPlanFromQuotaLimits, resolvePoolWindows } from '../core/quota-windows.mjs';
+import { MS_5H, MS_7D, getModelPool, resolvePoolWindows } from '../core/quota-windows.mjs';
 import { loadPricing, getModelSpec } from '../hooks/cost/pricing.mjs';
 
 const H = 3600 * 1000;
@@ -185,25 +185,4 @@ test('quota-windows & pricing: Helium, Argon, Orchestrator and Claude Medium/Hig
   assert.equal(getModelPool('Future Antigravity Model', { openrouterId: 'google/future-model' }), 'gemini');
   assert.equal(getModelPool('Custom Partner Model', { openrouterId: 'anthropic/claude-6' }), 'claude');
   assert.equal(getModelPool('o3-pro'), 'claude');
-
-  // Auto-calibrated pool limit inference within the same active window
-  const inferred = inferCalibratedPoolLimit({
-    prevCal: { usedPct: 12, resetAt: T0 + 4 * D, calibratedAt: T0 },
-    newUsedPct: 30,
-    deltaQuota: 360,
-    nowMs: T0 + 2 * D,
-  });
-  assert.equal(inferred, 2000);
-  assert.equal(
-    inferCalibratedPoolLimit({
-      prevCal: { usedPct: 12, resetAt: T0 + 4 * D, calibratedAt: T0 },
-      newUsedPct: 13,
-      deltaQuota: 10,
-      nowMs: T0 + 2 * D,
-    }),
-    null,
-  );
-  assert.equal(detectPlanFromQuotaLimits({ window5h: 150, window7d: 1000 }).id, 'pro');
-  assert.equal(detectPlanFromQuotaLimits({ window5h: 720, window7d: 4900 }).id, 'ultra5');
-  assert.equal(detectPlanFromQuotaLimits({ window5h: 3000, window7d: 20000 }).id, 'ultra20');
 });

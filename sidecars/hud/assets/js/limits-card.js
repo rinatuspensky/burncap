@@ -154,15 +154,8 @@ export function buildLimitsCard(d) {
     return `<input id="${id}" class="limit-input" style="width:68px" type="text" placeholder="${esc(placeholder)}" value="${esc(val)}" data-orig-val="${esc(val)}" data-orig-reset="${origReset || 0}" />`;
   };
 
-  const detectedPlanLabel = (() => {
-    const w7 = Number(lim.window7d || 1000);
-    if (Math.abs(w7 - 1000) / 1000 <= 0.25) return 'Pro';
-    if (Math.abs(w7 - 5000) / 5000 <= 0.25) return 'Ultra 5x';
-    if (Math.abs(w7 - 20000) / 20000 <= 0.25) return 'Ultra 20x';
-    return `${Math.round(w7)}`;
-  })();
-
-  const cfgHtml = ui.showLimitCfg ? `
+  const isLiveRpc = d?.limits?.source === 'live-rpc';
+  const cfgHtml = !isLiveRpc && ui.showLimitCfg ? `
     <div class="limit-cfg" style="flex-direction:column;align-items:stretch;gap:6px">
       <div style="font-size:1.1rem;color:var(--muted)">${tr('calHint')}</div>
       <div style="font-size:1.1rem;font-weight:700;color:var(--text)">${esc(tr('calGemini'))}</div>
@@ -186,7 +179,6 @@ export function buildLimitsCard(d) {
         <label style="min-width:84px">${esc(tr('cal5h'))}</label>
         <label><input id="cal-cl-5h" class="limit-input" type="number" min="0" max="100" value="${cLeft5}" /> ${esc(tr('calLeft'))}</label>
         <label>${esc(tr('calResetsIn'))} ${durInputHtml('cal-cl-5h-t', 'claude', '5h', '—')}</label>
-        <span style="font-size:1.05rem;color:var(--muted)" title="${esc(tr('calPoolCapTip'))}">${esc(tr('calPlanAuto', detectedPlanLabel))}</span>
         <button type="button" class="cfg-btn" id="btn-cal-apply" style="margin-left:auto;color:var(--text);border-color:var(--accent)">${esc(tr('calApply'))}</button>
       </div>
     </div>` : '';
@@ -203,7 +195,6 @@ export function buildLimitsCard(d) {
     </details>` : '';
 
   const isCodexAgent = (d?.agent || ui.lastChatData?.agent) === 'codex';
-  const isLiveRpc = d?.limits?.source === 'live-rpc';
   const extraPools = Array.isArray(d?.limits?.extraPools) ? d.limits.extraPools : [];
   const extraPoolsHtml = extraPools.map((ep) => {
     const epUsed = Math.max(0, Math.min(100, Number(ep.usedPct || 0)));
@@ -233,7 +224,7 @@ export function buildLimitsCard(d) {
       <div class="card-head" style="margin-bottom:8px">
         <div class="card-title">${esc(tr('limitsTitle'))} ${liveBadgeHtml}</div>
         <div class="ctrl-group">
-          ${isCodexAgent ? '' : `<button type="button" class="cfg-btn" id="btn-limit-cfg">${esc(tr('btnCal'))}</button>`}
+          ${isCodexAgent || isLiveRpc ? '' : `<button type="button" class="cfg-btn" id="btn-limit-cfg">${esc(tr('btnCal'))}</button>`}
           ${collapseBtnHtml('limits')}
         </div>
       </div>
@@ -290,47 +281,17 @@ export function bindLimitsCard(d) {
       const w7List = d?.limits?.window7d?.byModel || [];
       const MS_5H = 5 * 3600000, MS_7D = 7 * 24 * 3600000;
       const curLim = getQuotaLimits(d?.quotaLimits);
-      const cal = getPoolCal();
-      const resolvedPools = d?.limits?.pools || null;
-      const getResolvedWin = (poolKey, winKey) => resolvedPools?.[poolKey]?.[winKey] || null;
-
-      const inferLimitIfSameWin = (poolKey, winKey, newUsedPct, fallbackLim) => {
-        const prev = cal?.[poolKey]?.[winKey];
-        const resolvedCur = getResolvedWin(poolKey, winKey);
-        if (!prev || !prev.resetAt || nowSaveMs >= prev.resetAt || !prev.calibratedAt) return fallbackLim;
-        const deltaPct = newUsedPct - Number(prev.usedPct || 0);
-        if (deltaPct < 3) return fallbackLim;
-        const curUsedPct = Number(resolvedCur?.usedPct);
-        const estDeltaPct = Number.isFinite(curUsedPct) ? curUsedPct - Number(prev.usedPct || 0) : 0;
-        if (estDeltaPct <= 0) return fallbackLim;
-        const deltaQuota = (estDeltaPct / 100) * fallbackLim;
-        const inferred = Math.round((deltaQuota / (deltaPct / 100)) * 10) / 10;
-        return inferred >= 5 && inferred <= 50000 ? inferred : fallbackLim;
-      };
 
       const g5Used = 100 - clampPct(document.getElementById('cal-gem-5h')?.value);
       const g7Used = 100 - clampPct(document.getElementById('cal-gem-7d')?.value);
       const c5Used = 100 - clampPct(document.getElementById('cal-cl-5h')?.value);
       const c7Used = 100 - clampPct(document.getElementById('cal-cl-7d')?.value);
 
-      let nextG5 = inferLimitIfSameWin('gemini', '5h', g5Used, curLim.window5h || 150);
-      const nextG7 = inferLimitIfSameWin('gemini', '7d', g7Used, curLim.window7d || 1000);
-      let nextC5 = inferLimitIfSameWin('claude', '5h', c5Used, curLim.claudeWindow5h || 14);
-      let nextC7 = inferLimitIfSameWin('claude', '7d', c7Used, curLim.claudeWindow7d || 50);
-
-      // If Gemini window auto-calibrated to a different tier scale (e.g. 5x / 20x), scale uncalibrated pools to match
-      if (nextG7 !== (curLim.window7d || 1000)) {
-        const scale = nextG7 / 1000;
-        if (nextG5 === 150) nextG5 = Math.round(150 * scale * 10) / 10;
-        if (nextC5 === 14) nextC5 = Math.round(14 * scale * 10) / 10;
-        if (nextC7 === 50) nextC7 = Math.round(50 * scale * 10) / 10;
-      }
-
       const nextQuotaLimits = {
-        window5h: nextG5,
-        window7d: nextG7,
-        claudeWindow5h: nextC5,
-        claudeWindow7d: nextC7,
+        window5h: curLim.window5h || 150,
+        window7d: curLim.window7d || 1000,
+        claudeWindow5h: curLim.claudeWindow5h || 14,
+        claudeWindow7d: curLim.claudeWindow7d || 50,
       };
       savePoolCal({
         gemini: {

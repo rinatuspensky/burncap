@@ -182,7 +182,6 @@ export const RU_DICT = {
   calResetsIn: 'Сброс:',
   calApply: 'Применить',
   calPoolCapTip: 'Тариф и ёмкость окон определяются автоматически при повторной калибровке с View Usage',
-  calPlanAuto: (plan) => `Тариф: ${plan}`,
   poolGemini5h: 'Gemini · 5ч',
   poolGemini7d: 'Gemini · 7д',
   poolClaude5h: 'Claude / GPT · 5ч',
