@@ -248,7 +248,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       }
 
       if (isStaleParallelStep) {
-        localBgTimeline.push({ ts: obj.created_at || '', model: spec.label, baseModel, convId, stepCost, inp, cache, out, webSearch: stepWebSearch, source: 'parallel' });
+        localBgTimeline.push({ ts: obj.created_at || '', model: spec.label, baseModel, convId, stepCost, stepQuota, inp, cache, out, webSearch: stepWebSearch, source: 'parallel' });
         if (timeline.length > 0) timeline[timeline.length - 1].cumCost = runningCumCost;
       } else {
         const pt = {

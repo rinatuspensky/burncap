@@ -40,6 +40,61 @@
       "quotaLabel": "🟢 Минимальный",
       "openrouterId": "google/gemini-3.8-flash"
     },
+    "gemini-helium-minimal": {
+      "label": "Gemini Helium (Minimal)",
+      "tier": "light",
+      "input": 1.5,
+      "cacheRead": 0.075,
+      "output": 7.5,
+      "tieredMultiplier": 1,
+      "quotaWeight": 0.35,
+      "quotaLabel": "🟢 Низкий",
+      "openrouterId": "google/gemini-helium"
+    },
+    "gemini-helium-low": {
+      "label": "Gemini Helium (Low)",
+      "tier": "light",
+      "input": 1.5,
+      "cacheRead": 0.075,
+      "output": 7.5,
+      "tieredMultiplier": 1,
+      "quotaWeight": 0.4,
+      "quotaLabel": "🟢 Низкий",
+      "openrouterId": "google/gemini-helium"
+    },
+    "gemini-helium-medium": {
+      "label": "Gemini Helium (Med)",
+      "tier": "light",
+      "input": 1.5,
+      "cacheRead": 0.075,
+      "output": 7.5,
+      "tieredMultiplier": 1,
+      "quotaWeight": 0.5,
+      "quotaLabel": "🟢 Низкий",
+      "openrouterId": "google/gemini-helium"
+    },
+    "gemini-helium-high": {
+      "label": "Gemini Helium (High)",
+      "tier": "light",
+      "input": 1.5,
+      "cacheRead": 0.075,
+      "output": 7.5,
+      "tieredMultiplier": 1,
+      "quotaWeight": 0.65,
+      "quotaLabel": "🟡 Умеренный",
+      "openrouterId": "google/gemini-helium"
+    },
+    "gemini-helium-xhigh": {
+      "label": "Gemini Helium (XHigh)",
+      "tier": "light",
+      "input": 1.5,
+      "cacheRead": 0.075,
+      "output": 7.5,
+      "tieredMultiplier": 1,
+      "quotaWeight": 0.8,
+      "quotaLabel": "🟡 Умеренный",
+      "openrouterId": "google/gemini-helium"
+    },
     "gemini-4-hydrogen-low": {
       "label": "Gemini 4 Hydrogen (Low)",
       "tier": "light",
@@ -227,6 +282,42 @@
       "quotaLabel": "🟠 Высокий",
       "openrouterId": "anthropic/claude-sonnet-5.5"
     },
+    "claude-sonnet-5-5-medium": {
+      "label": "Claude Sonnet 5.5 (Med)",
+      "tier": "pro",
+      "input": 2,
+      "cacheRead": 0.1,
+      "output": 10,
+      "tieredThreshold": 300000,
+      "tieredMultiplier": 1,
+      "quotaWeight": 2.3,
+      "quotaLabel": "🟠 Высокий",
+      "openrouterId": "anthropic/claude-sonnet-5.5"
+    },
+    "claude-sonnet-5-5-high": {
+      "label": "Claude Sonnet 5.5 (High)",
+      "tier": "pro",
+      "input": 2,
+      "cacheRead": 0.1,
+      "output": 10,
+      "tieredThreshold": 300000,
+      "tieredMultiplier": 1,
+      "quotaWeight": 2.7,
+      "quotaLabel": "🟠 Высокий",
+      "openrouterId": "anthropic/claude-sonnet-5.5"
+    },
+    "claude-sonnet-5-5-max": {
+      "label": "Claude Sonnet 5.5 (Max)",
+      "tier": "pro",
+      "input": 2,
+      "cacheRead": 0.1,
+      "output": 10,
+      "tieredThreshold": 300000,
+      "tieredMultiplier": 1,
+      "quotaWeight": 3.2,
+      "quotaLabel": "🔥 Максимальный",
+      "openrouterId": "anthropic/claude-sonnet-5.5"
+    },
     "claude-opus-5-5-low": {
       "label": "Claude Opus 5.5 (Low)",
       "tier": "flagship",
@@ -236,6 +327,42 @@
       "tieredThreshold": 300000,
       "tieredMultiplier": 1,
       "quotaWeight": 3.5,
+      "quotaLabel": "🔥 Максимальный",
+      "openrouterId": "anthropic/claude-opus-5.5"
+    },
+    "claude-opus-5-5-medium": {
+      "label": "Claude Opus 5.5 (Med)",
+      "tier": "flagship",
+      "input": 4,
+      "cacheRead": 0.2,
+      "output": 20,
+      "tieredThreshold": 300000,
+      "tieredMultiplier": 1,
+      "quotaWeight": 4,
+      "quotaLabel": "🔥 Максимальный",
+      "openrouterId": "anthropic/claude-opus-5.5"
+    },
+    "claude-opus-5-5-high": {
+      "label": "Claude Opus 5.5 (High)",
+      "tier": "flagship",
+      "input": 4,
+      "cacheRead": 0.2,
+      "output": 20,
+      "tieredThreshold": 300000,
+      "tieredMultiplier": 1,
+      "quotaWeight": 4.6,
+      "quotaLabel": "🔥 Максимальный",
+      "openrouterId": "anthropic/claude-opus-5.5"
+    },
+    "claude-opus-5-5-max": {
+      "label": "Claude Opus 5.5 (Max)",
+      "tier": "flagship",
+      "input": 4,
+      "cacheRead": 0.2,
+      "output": 20,
+      "tieredThreshold": 300000,
+      "tieredMultiplier": 1,
+      "quotaWeight": 5.2,
       "quotaLabel": "🔥 Максимальный",
       "openrouterId": "anthropic/claude-opus-5.5"
     },
