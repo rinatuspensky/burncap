@@ -36,6 +36,7 @@ export function buildWindowSpeedometerHtml(win, capInfo) {
     ? tr('speedoTipTier', fmtTokens(cur), fmtTokens(cap), rawPct, c.mult, fmtTokens(c.yellow))
     : tr('speedoTipFlat', fmtTokens(cur), fmtTokens(cap), rawPct, fmtTokens(c.yellow));
 
+  const yr = Number(c.yellowRatio) > 0 && Number(c.yellowRatio) < 0.9 ? Number(c.yellowRatio) : 0.7;
   const fillArc = frac > 0.004
     ? `<path d="${gaugeArc(0, frac)}" class="speedo-fill" style="stroke:${col};filter:drop-shadow(0 0 6px color-mix(in srgb, ${col} 38%, transparent))" />`
     : '';
@@ -43,10 +44,10 @@ export function buildWindowSpeedometerHtml(win, capInfo) {
   return `
     <div class="speedo-box${isOverTier ? ' is-over' : ''}" title="${esc(tip)}">
       <svg class="speedo-svg" viewBox="0 0 156 80" aria-hidden="true">
-        <path d="${gaugeArc(0, 0.688)}" class="speedo-zone speedo-zone-green" />
-        <path d="${gaugeArc(0.712, 0.938)}" class="speedo-zone speedo-zone-yellow" />
+        <path d="${gaugeArc(0, yr - 0.012)}" class="speedo-zone speedo-zone-green" />
+        <path d="${gaugeArc(yr + 0.012, 0.938)}" class="speedo-zone speedo-zone-yellow" />
         <path d="${gaugeArc(0.962, 1)}" class="speedo-zone speedo-zone-red" />
-        ${gaugeTickLine(0.70)}
+        ${gaugeTickLine(yr)}
         ${gaugeTickLine(0.95)}
         ${fillArc}
         <circle cx="${nx}" cy="${ny}" r="3.8" class="speedo-dot" style="stroke:${col}" />
@@ -244,8 +245,12 @@ export function buildTriggerCard(triggers, cardId, titleKey, webSearch = null) {
         const aName = a.typeName || a.role || tr('bgTag');
         const aRole = a.role && a.role !== aName ? ` (${a.role})` : '';
         const wsBadge = a.webSearchHits > 0 ? ` · <span title="${esc(tr('webSearchTip'))}">🌐×${a.webSearchHits}</span>` : '';
+        const isBloatedSub = (a.maxWindow || 0) >= 150_000 || (a.steps || 0) > 30;
+        const bloatBadge = isBloatedSub
+          ? ` · <span class="outcome-warn" title="${esc(tr('bloatedSubagentTip', fmtTokens(a.maxWindow || 0), a.steps || 0))}">⚠ ${esc(tr('bloatedSubagentBadge'))}</span>`
+          : '';
         subItems.push(`<div class="trig-ex-item" style="cursor:default">
-          <span class="trig-ex-title">🤖 <b>${esc(aName)}</b>${esc(aRole)} · ${a.steps || 0} ${esc(tr('thSteps').toLowerCase())}${wsBadge}</span>
+          <span class="trig-ex-title">🤖 <b>${esc(aName)}</b>${esc(aRole)} · ${a.steps || 0} ${esc(tr('thSteps').toLowerCase())}${wsBadge}${bloatBadge}</span>
           <span class="trig-ex-val">${fmtUsd(a.cost || 0)}</span>
         </div>`);
         for (const c of a.children || []) {

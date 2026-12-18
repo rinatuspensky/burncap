@@ -39,6 +39,7 @@ export function buildAlertInstruction(opts) {
     isHeavyModel,
     isCarbon,
     preferNewChat,
+    earlyCompactMode,
   } = opts;
 
   const isSevereFatigue = totalProcessed >= 10_000_000;
@@ -84,7 +85,11 @@ export function buildAlertInstruction(opts) {
     }
   } else {
     alertHeadline = '**BurnCap · Пора сжать чат**';
-    alertLines.push('Напиши `/compact` — история сожмётся, а шаги станут дешевле без потери качества.');
+    alertLines.push(
+      earlyCompactMode === 'strict'
+        ? 'После 110K качество ответов начинает падать и растёт число переделок. Напиши `/compact`, чтобы сжать историю.'
+        : 'Напиши `/compact` — история сожмётся, а шаги станут дешевле без потери качества.',
+    );
   }
 
   const statsParts = [
@@ -107,6 +112,28 @@ export function buildAlertInstruction(opts) {
   ].join('\n');
 
   const winLabel = currentWindow > 0 ? `${fmtTokens(currentWindow)} токенов` : `${effectiveSteps} шагов`;
+  const oneShotRule =
+    'ОДНОКРАТНО (только в этом одном ответе; в следующих ответах и после сообщений субагентов НЕ повторяй этот блок, пока не придёт новое системное сообщение BurnCap): в самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений (сохрани пустую строку ">"):';
+  return `[BurnCap: ${winLabel}] ${oneShotRule}\n\n${alertBlock}`;
+}
+
+/**
+ * Builds the one-shot systemMessage warning when repeated model switches
+ * inside a long window keep invalidating the prompt cache.
+ * @param {{ currentWindow: number, count: number }} opts
+ * @returns {string}
+ */
+export function buildModelSwitchWarning({ currentWindow = 0, count = 0 }) {
+  const alertBlock = [
+    '> [!WARNING]',
+    '> **BurnCap · Смена модели сжигает кэш**',
+    '>',
+    `> В этом длинном чате модель менялась уже **${count}** раз со сбросом кэша — каждый раз история пересчитывается заново и растёт число переделок. Лучше вынести задачу в субагента или открыть новый чат.`,
+    '>',
+    `> Контекст: **${fmtTokens(currentWindow)}** · Сбросов кэша: **${count}**`,
+  ].join('\n');
+
+  const winLabel = currentWindow > 0 ? `${fmtTokens(currentWindow)} токенов` : `${count} смен модели`;
   const oneShotRule =
     'ОДНОКРАТНО (только в этом одном ответе; в следующих ответах и после сообщений субагентов НЕ повторяй этот блок, пока не придёт новое системное сообщение BurnCap): в самом конце ответа (после пустой строки) добавь дословно этот Markdown-блок без изменений (сохрани пустую строку ">"):';
   return `[BurnCap: ${winLabel}] ${oneShotRule}\n\n${alertBlock}`;

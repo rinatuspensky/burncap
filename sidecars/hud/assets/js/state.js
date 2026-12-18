@@ -62,6 +62,7 @@ export const ui = {
   todayPeriod: savedTodayPeriod,
   todayGroupMode: savedTodayGroup,
   heroUnitMode: readStorage('chat_cost_hud_hero_unit_v1', 'usd'),
+  earlyCompactMode: readStorage('chat_cost_hud_early_compact_v1', 'strict') === 'standard' ? 'standard' : 'strict',
   selectedConv: INIT_CONV || 'auto',
   lastChatData: null,
   lastTodayData: null,
@@ -75,7 +76,7 @@ export const ui = {
   memoryPoolCal: null,
   compactCopiedUntil: 0,
   compactCopiedMode: 'compact',
-  settingsDefaults: { fileGuardEnabled: true, antiBloatGuardEnabled: true, thrashingGuardEnabled: true, chatWarningsEnabled: true, maxTextKb: 40, maxPdfMb: 2, maxMediaMb: 5, maxImageCount: 4, newChatThresholdM: 4, projectBudgetUsd: 0 },
+  settingsDefaults: { fileGuardEnabled: true, antiBloatGuardEnabled: true, thrashingGuardEnabled: true, modelSwitchGuardEnabled: true, earlyCompactMode: 'strict', chatWarningsEnabled: true, maxTextKb: 40, maxPdfMb: 2, maxMediaMb: 5, maxImageCount: 4, newChatThresholdM: 4, projectBudgetUsd: 0 },
   todayInFlight: false,
   activeBgSeg: null,
   expandedTriggerKeys: new Set(),
@@ -268,7 +269,8 @@ export function getContextCap(data, stats) {
   const thr = Number(data?.modelThreshold || stats?.modelTierThreshold || 0);
   const hasTier = mult > 1 && thr > 0;
   const cap = hasTier ? thr : 150000;
-  return { cap, yellow: Math.round(cap * 0.7), red: Math.round(cap * 0.95), hasTier, mult: hasTier ? mult : 1 };
+  const yellowRatio = ui.earlyCompactMode === 'standard' ? 0.7 : 0.55;
+  return { cap, yellow: Math.round(cap * yellowRatio), red: Math.round(cap * 0.95), yellowRatio, hasTier, mult: hasTier ? mult : 1 };
 }
 
 export function windowColor(win, capInfo) {

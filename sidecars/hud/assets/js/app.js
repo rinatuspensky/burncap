@@ -22,6 +22,15 @@ export function fillSettingsForm(s) {
   if (abEl) abEl.checked = Boolean(s.antiBloatGuardEnabled ?? ui.settingsDefaults.antiBloatGuardEnabled);
   const thEl = document.getElementById('cfg-thrashing-guard');
   if (thEl) thEl.checked = Boolean(s.thrashingGuardEnabled ?? ui.settingsDefaults.thrashingGuardEnabled);
+  const msEl = document.getElementById('cfg-model-switch-guard');
+  if (msEl) msEl.checked = Boolean(s.modelSwitchGuardEnabled ?? ui.settingsDefaults.modelSwitchGuardEnabled);
+  const ecEl = document.getElementById('cfg-early-compact-mode');
+  const nextEc = s.earlyCompactMode === 'standard' ? 'standard' : 'strict';
+  if (ecEl) ecEl.value = nextEc;
+  if (nextEc !== ui.earlyCompactMode) {
+    ui.earlyCompactMode = nextEc;
+    try { localStorage.setItem('chat_cost_hud_early_compact_v1', ui.earlyCompactMode); } catch {}
+  }
   const cwEl = document.getElementById('cfg-chat-warnings');
   if (cwEl) cwEl.checked = Boolean(s.chatWarningsEnabled ?? ui.settingsDefaults.chatWarningsEnabled);
   document.getElementById('cfg-max-text-kb').value = s.maxTextKb;
@@ -129,6 +138,8 @@ export async function saveSettings(overrideObj) {
     fileGuardEnabled: document.getElementById('cfg-file-guard').checked,
     antiBloatGuardEnabled: document.getElementById('cfg-anti-bloat-guard')?.checked ?? ui.settingsDefaults.antiBloatGuardEnabled,
     thrashingGuardEnabled: document.getElementById('cfg-thrashing-guard')?.checked ?? ui.settingsDefaults.thrashingGuardEnabled,
+    modelSwitchGuardEnabled: document.getElementById('cfg-model-switch-guard')?.checked ?? ui.settingsDefaults.modelSwitchGuardEnabled,
+    earlyCompactMode: document.getElementById('cfg-early-compact-mode')?.value === 'standard' ? 'standard' : 'strict',
     chatWarningsEnabled: document.getElementById('cfg-chat-warnings')?.checked ?? ui.settingsDefaults.chatWarningsEnabled,
     maxTextKb: Number(document.getElementById('cfg-max-text-kb').value),
     maxPdfMb: Number(document.getElementById('cfg-max-pdf-mb').value),

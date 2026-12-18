@@ -1,4 +1,4 @@
-import { esc, fmtUsd, isCardCollapsed } from './state.js';
+import { esc, fmtUsd, fmtTokens, isCardCollapsed } from './state.js';
 import { tr, collapseBtnHtml } from './i18n.js';
 
 /**
@@ -125,6 +125,37 @@ function buildOutcomeAdvice(outcome, fmt, extra = {}) {
 }
 
 /**
+ * Renders a single-line contextual alert ONLY when an active context leak is happening
+ * (repeated cache-breaking model switches in a long chat, or heavy rework above 110K).
+ * Returns '' when healthy so Minimal mode stays clean (Invariant #3).
+ * @param {object | null | undefined} stats
+ * @param {object | null | undefined} outcome
+ * @param {(usd: number) => string} [fmtVal]
+ * @returns {string}
+ */
+export function buildContextLeakBannerHtml(stats, outcome, fmtVal) {
+  if (!stats || typeof stats !== 'object') return '';
+  const fmt = typeof fmtVal === 'function' ? fmtVal : fmtUsd;
+  const w = outcome?.waste || {};
+  const rebuildCount = Math.max(Number(stats.modelSwitchCacheRebuilds || 0), Number(w.cacheRebuildCount || 0));
+  const rebuildUsd = Math.max(0, Number(w.cacheRebuildUsd) || 0);
+
+  if (rebuildCount >= 2) {
+    const costPart = rebuildUsd >= 0.01 ? ` (−${fmt(rebuildUsd)})` : '';
+    return `<div class="tip warn" style="margin-top:8px" title="${esc(tr('leakBannerSwitchTip'))}">⚠ ${esc(tr('leakBannerSwitch', rebuildCount, costPart))}</div>`;
+  }
+
+  const curWin = Math.max(0, Number(stats.currentWindow) || 0);
+  const reworkPct = Math.max(0, Math.round(Number(outcome?.reworkPct) || 0));
+  const totalEdits = Math.max(0, Math.round(Number(outcome?.totalEditCalls) || 0));
+  if (curWin >= 110_000 && reworkPct >= 35 && totalEdits >= 6) {
+    return `<div class="tip warn" style="margin-top:8px" title="${esc(tr('leakBannerDegradeTip'))}">⚠ ${esc(tr('leakBannerDegrade', fmtTokens(curWin), reworkPct))}</div>`;
+  }
+
+  return '';
+}
+
+/**
  * Renders a simplified 3-row outcome & waste card with actionable advice for detailed mode.
  * @param {object | null | undefined} outcome
  * @param {(usd: number) => string} [fmtVal]
@@ -148,12 +179,15 @@ export function buildOutcomeDetailCardHtml(outcome, fmtVal, cardId = 'outcome', 
   const errUsd = Math.max(0, Number(w.errorUsd) || 0);
   const fixUsd = Math.max(0, Number(w.reworkFixUsd) || 0);
   const tierUsd = Math.max(0, Number(w.tier2xOverpayUsd) || 0);
+  const cacheRebuildUsd = Math.max(0, Number(w.cacheRebuildUsd) || 0);
+  const cacheRebuildCount = Math.max(0, Math.round(Number(w.cacheRebuildCount) || 0));
   const zeroUsd = Math.max(0, Number(w.zeroDiffUsd) || 0);
 
   const wasteTags = [];
   if (errUsd > 0) wasteTags.push({ text: `${tr('outcomeWasteErr')}: ${fmt(errUsd)}`, tip: tr('outcomeWasteErrTip') });
   if (fixUsd > 0) wasteTags.push({ text: `${tr('outcomeWasteFix')}: ${fmt(fixUsd)}`, tip: tr('outcomeWasteFixTip') });
   if (tierUsd > 0) wasteTags.push({ text: `${tr('outcomeWaste2x')}: ${fmt(tierUsd)}`, tip: tr('outcomeWaste2xTip') });
+  if (cacheRebuildUsd > 0) wasteTags.push({ text: `${tr('outcomeWasteCache')}: ${fmt(cacheRebuildUsd)}`, tip: tr('outcomeWasteCacheTip', cacheRebuildCount) });
   if (zeroUsd > 0) wasteTags.push({ text: `${tr('outcomeWasteZero')}: ${fmt(zeroUsd)}`, tip: tr('outcomeWasteZeroTip') });
 
   const checks = outcome.checks || {};

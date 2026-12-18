@@ -143,6 +143,7 @@ function flattenChildSummaries(children, out = []) {
       model: c.byModel?.[0]?.label || '',
       steps: c.ownCost !== undefined ? c.plannerSteps : (c.grandSteps || 0),
       cost: c.ownCost ?? (c.grandCost || 0),
+      maxWindow: c.maxWindow || 0,
       webSearchHits: c.webSearch?.ownHits ?? (c.webSearch?.hits || 0),
     });
     if (Array.isArray(c.subagents) && c.subagents.length > 0) flattenChildSummaries(c.subagents, out);
@@ -164,6 +165,7 @@ function flattenChildSummaries(children, out = []) {
           model: subStats.byModel?.[0]?.label || '',
           steps: subStats.grandSteps || 0,
           cost: subStats.grandCost || 0,
+          maxWindow: subStats.maxWindow || 0,
           webSearchHits: subStats.webSearch?.hits || 0,
           children: flattenChildSummaries(subStats.subagents),
         });
