@@ -10,6 +10,7 @@ import { readAntigravityTheme } from './theme.mjs';
 import { isValidConvId, listRecentConversations } from './conversations.mjs';
 import { buildHandoffPrompt } from './handoff.mjs';
 import { getTodayData, getTodayDataForCodex, invalidateTodayCache } from './today.mjs';
+import { fetchLiveAntigravityQuota } from '../../adapters/agents/antigravity/live-quota.mjs';
 import { serveAsset } from './assets-handler.mjs';
 
 export { isValidConvId, buildHandoffPrompt };
@@ -105,6 +106,7 @@ function buildChatPayload({ agentId, isAuto, targetId, activeTitle, recent, stat
 export function createHudServer(options = {}) {
   const port = Number(options.port ?? PORT);
   const settingsPath = options.settingsPath || undefined;
+  const liveQuotaFetcher = typeof options.liveQuotaFetcher === 'function' ? options.liveQuotaFetcher : fetchLiveAntigravityQuota;
   const allowNoAuth = options.allowNoAuth === true;
   const osAdapter = options.osAdapter || DEFAULT_OS;
   const requestedAgent = options.agent || process.env.BURNCAP_AGENT || 'antigravity';
@@ -242,11 +244,23 @@ export function createHudServer(options = {}) {
 
     if (pathname === '/api/today') {
       const period = urlObj.searchParams.get('period') === '7d' ? '7d' : 'today';
-      const todayPayload =
-        activeAgent.id === 'codex'
-          ? getTodayDataForCodex(activeAgent, settingsPath, { period })
-          : { agent: 'antigravity', ...getTodayData(BRAIN_DIR, ANNOTATIONS_DIR, settingsPath, { period }) };
-      sendJson(res, { ...todayPayload, theme: getTheme() });
+      if (activeAgent.id === 'codex') {
+        const todayPayload = getTodayDataForCodex(activeAgent, settingsPath, { period });
+        sendJson(res, { ...todayPayload, theme: getTheme() });
+        return;
+      }
+      liveQuotaFetcher()
+        .catch(() => null)
+        .then((liveQuota) => {
+          const todayPayload = {
+            agent: 'antigravity',
+            ...getTodayData(BRAIN_DIR, ANNOTATIONS_DIR, settingsPath, { period, liveQuota }),
+          };
+          sendJson(res, { ...todayPayload, theme: getTheme() });
+        })
+        .catch(() => {
+          if (!res.headersSent) sendJson(res, { error: 'today_failed' }, 500);
+        });
       return;
     }
 

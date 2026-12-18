@@ -203,14 +203,35 @@ export function buildLimitsCard(d) {
     </details>` : '';
 
   const isCodexAgent = (d?.agent || ui.lastChatData?.agent) === 'codex';
+  const isLiveRpc = d?.limits?.source === 'live-rpc';
+  const extraPools = Array.isArray(d?.limits?.extraPools) ? d.limits.extraPools : [];
+  const extraPoolsHtml = extraPools.map((ep) => {
+    const epUsed = Math.max(0, Math.min(100, Number(ep.usedPct || 0)));
+    const epCol = limitBarColor(epUsed);
+    const epFill = epUsed > 0 ? Math.max(1.5, epUsed) : 0;
+    return `
+      <div class="bar-wrap" style="margin-bottom:8px">
+        <div class="bar-label">
+          <span><strong>${esc(ep.label)}</strong> <span style="margin-left:6px;color:${epCol};font-weight:700">${epUsed.toFixed(0)}%</span></span>
+          <span class="muted">${ep.idle ? esc(tr('windowNotStarted')) : ''}</span>
+        </div>
+        <div class="bar-track">
+          ${epFill > 0 ? `<div class="bar-fill" style="position:relative;z-index:1;width:${epFill.toFixed(1)}%;background:${epCol}"></div>` : ''}
+        </div>
+      </div>`;
+  }).join('');
   const quotaRowsHtml = isCodexAgent
     ? `${renderQuotaRow(tr('poolCodex5h'), 'claude', '5h', pools.claude.q5)}${renderQuotaRow(tr('poolCodex7d'), 'claude', '7d', pools.claude.q7)}`
-    : `${renderQuotaRow(tr('poolGemini5h'), 'gemini', '5h', pools.gemini.q5)}${renderQuotaRow(tr('poolGemini7d'), 'gemini', '7d', pools.gemini.q7)}${renderQuotaRow(tr('poolClaude5h'), 'claude', '5h', pools.claude.q5)}${renderQuotaRow(tr('poolClaude7d'), 'claude', '7d', pools.claude.q7)}`;
+    : `${renderQuotaRow(tr('poolGemini5h'), 'gemini', '5h', pools.gemini.q5)}${renderQuotaRow(tr('poolGemini7d'), 'gemini', '7d', pools.gemini.q7)}${extraPoolsHtml}${renderQuotaRow(tr('poolClaude5h'), 'claude', '5h', pools.claude.q5)}${renderQuotaRow(tr('poolClaude7d'), 'claude', '7d', pools.claude.q7)}`;
+
+  const liveBadgeHtml = isLiveRpc
+    ? '<span class="title-pill" style="color:var(--green);border-color:var(--green)">LIVE</span>'
+    : `<span class="title-pill">${esc(tr('limitsPill'))}</span>`;
 
   return `
     <div class="card${isCardCollapsed('limits') ? ' is-collapsed' : ''}" data-card-id="limits">
       <div class="card-head" style="margin-bottom:8px">
-        <div class="card-title">${esc(tr('limitsTitle'))} <span class="title-pill">${esc(tr('limitsPill'))}</span></div>
+        <div class="card-title">${esc(tr('limitsTitle'))} ${liveBadgeHtml}</div>
         <div class="ctrl-group">
           ${isCodexAgent ? '' : `<button type="button" class="cfg-btn" id="btn-limit-cfg">${esc(tr('btnCal'))}</button>`}
           ${collapseBtnHtml('limits')}

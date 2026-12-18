@@ -174,7 +174,7 @@ test('ui.html: references external styles/app module, removes header clock, and 
 test('server: security, CORS, convId validation, and settings persistence', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'burncap-test-'));
   const tmpSettings = path.join(tmpDir, 'settings.json');
-  const srv = createHudServer({ port: 0, settingsPath: tmpSettings, allowNoAuth: true });
+  const srv = createHudServer({ port: 0, settingsPath: tmpSettings, allowNoAuth: true, liveQuotaFetcher: async () => null });
 
   await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
   const { port } = srv.address();

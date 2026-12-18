@@ -217,12 +217,15 @@ export function getTodayData(brainDir, annotationsDir, settingsPath, opts = {}) 
   const nowMs = now.getTime();
   const todayStr = getLocalDateStr(now);
   const todayStartMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const liveQuota = opts?.liveQuota && opts.liveQuota.source === 'live-rpc' ? opts.liveQuota : null;
+  const liveSource = liveQuota ? 'live-rpc' : 'estimated';
   const settingsKey = String(settingsPath || '');
   if (
     todayResultCache.value &&
     todayResultCache.settingsKey === settingsKey &&
     todayResultCache.date === todayStr &&
     todayResultCache.period === period &&
+    todayResultCache.liveSource === liveSource &&
     nowMs - todayResultCache.at < 2500
   ) {
     return todayResultCache.value;
@@ -335,9 +338,24 @@ export function getTodayData(brainDir, annotationsDir, settingsPath, opts = {}) 
 
   chats.sort((a, b) => b.cost - a.cost);
   const resolved = resolvePoolWindows({ steps: allSteps7d, poolCalibration: settings.poolCalibration, quotaLimits, nowMs });
-  if (resolved.calibrationChanged) {
+  if (!liveQuota && resolved.calibrationChanged) {
     try { saveBurnCapSettings({ poolCalibration: resolved.updatedCalibration }, settingsPath); } catch { /* Non-critical */ }
   }
+  const mergedPools = liveQuota?.pools
+    ? {
+        gemini: {
+          '5h': liveQuota.pools.gemini?.['5h'] || resolved.pools.gemini?.['5h'],
+          '7d': liveQuota.pools.gemini?.['7d'] || resolved.pools.gemini?.['7d'],
+        },
+        claude: {
+          '5h': liveQuota.pools.claude?.['5h'] || resolved.pools.claude?.['5h'],
+          '7d': liveQuota.pools.claude?.['7d'] || resolved.pools.claude?.['7d'],
+        },
+      }
+    : resolved.pools;
+  const effectiveCalibration = liveQuota?.pools
+    ? settings.poolCalibration
+    : (resolved.calibrationChanged ? resolved.updatedCalibration : settings.poolCalibration);
 
   const result = {
     period,
@@ -360,10 +378,18 @@ export function getTodayData(brainDir, annotationsDir, settingsPath, opts = {}) 
     folders: aggregateByEntity(chats, 'folderKey', 'folderName', 'folderPath'),
     topChats: sanitizeTopChats(chats, 20),
     quotaLimits,
-    poolCalibration: resolved.calibrationChanged ? resolved.updatedCalibration : settings.poolCalibration,
-    limits: { window5h: finalizeWindow(map5h), window7d: finalizeWindow(map7d), pools: resolved.pools, computedAt: nowMs },
+    poolCalibration: effectiveCalibration,
+    limits: {
+      window5h: finalizeWindow(map5h),
+      window7d: finalizeWindow(map7d),
+      pools: mergedPools,
+      extraPools: liveQuota?.extraPools || [],
+      source: liveQuota ? 'live-rpc' : 'estimated',
+      fetchedAt: liveQuota?.fetchedAt || null,
+      computedAt: nowMs,
+    },
   };
-  todayResultCache = { at: Date.now(), settingsKey, date: todayStr, period, value: result };
+  todayResultCache = { at: Date.now(), settingsKey, date: todayStr, period, liveSource, value: result };
   return result;
 }
 
