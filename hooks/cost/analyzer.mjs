@@ -127,6 +127,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
   let truncatedToolOutputs = 0, largeSpikeSteps = 0, errorSteps = 0, hookBlocks = 0, commandsRun = 0;
   let substantialReplies = 0, subagentCallsPending = 0, firstEditStep = 0, greenChecks = 0, gitCommits = 0;
   let prevWin = 0, maxMainStepIndex = -1, runningCumCost = 0, pendingCompaction = false;
+  let lastMainTimelinePt = null;
   let ownWebSearchHits = 0, ownWebSearchCost = 0, lastEventTs = '';
   const localBgTimeline = [];
   const hookBlockTimestamps = [];
@@ -208,9 +209,11 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       const spec = getModelSpec(pricing, modelId);
       if (spec.isFallback && modelId && modelId !== 'unknown') unpricedModels.add(modelId);
       const tierThresh = spec.tieredThreshold || pricing.tieredThreshold || 200_000;
+      const modelTierMult = Number(spec.tieredMultiplier ?? 1);
       const stepCost = calcStepCost(spec, tierThresh, inp, cache, out);
-      const tierMult = win > tierThresh ? (spec.tieredMultiplier || 2.0) : 1.0;
+      const tierMult = win > tierThresh ? modelTierMult : 1.0;
       const overpay2xUsd = tierMult > 1.01 ? stepCost * (1 - 1 / tierMult) : 0;
+      const isInpSpike = !isStaleParallelStep && plannerSteps > 1 && inp >= 14_000;
       let cacheRebuildUsd = 0;
       if (!isStaleParallelStep && switchedHere && !compactedHere && win > 60_000 && inp > 14_000) {
         modelSwitchCacheRebuilds += 1;
@@ -248,13 +251,20 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
         localBgTimeline.push({ ts: obj.created_at || '', model: spec.label, baseModel, convId, stepCost, inp, cache, out, webSearch: stepWebSearch, source: 'parallel' });
         if (timeline.length > 0) timeline[timeline.length - 1].cumCost = runningCumCost;
       } else {
-        timeline.push({
+        const pt = {
           idx: plannerSteps, ts: obj.created_at || '', modelId, model: spec.label, baseModel,
           win, inp, inpCacheRebuild, inpCode, inpDocs, inpTerm, inpUser,
           cache, out, outAnswer, outText, outTools, outThink,
           stepCost, stepQuota, cumCost: runningCumCost, switched: switchedHere, compacted: compactedHere,
+          tierMult: modelTierMult,
+          ...(modelTierMult > 1 ? { tierThreshold: tierThresh } : {}),
+          ...(overpay2xUsd > 0.0001 ? { overpayUsd: overpay2xUsd } : {}),
+          ...(cacheRebuildUsd > 0.0001 ? { cacheRebuildUsd } : {}),
+          ...(isInpSpike ? { inpSpike: true } : {}),
           ...(stepWebSearch > 0 ? { webSearch: stepWebSearch } : {}),
-        });
+        };
+        timeline.push(pt);
+        lastMainTimelinePt = pt;
       }
 
       const prevAgg = byModel.get(modelId) || {
@@ -270,6 +280,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       pendingSubagentCalls.length = 0;
 
       if (Array.isArray(obj.tool_calls)) {
+        const editedBeforeStep = new Set(editedFiles);
         for (const tc of obj.tool_calls) {
           pendingToolKinds.push(classifyToolCall(tc));
           const name = tc?.name || '';
@@ -301,6 +312,9 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
             const isArtifact = Boolean(args.ArtifactMetadata) || p.includes('\\brain\\') || p.includes('/brain/');
             if (p && !p.includes('\\scratch\\inspect-') && !isArtifact) {
               if (!firstEditStep) firstEditStep = plannerSteps;
+              if (editedBeforeStep.has(p) && !isStaleParallelStep && lastMainTimelinePt) {
+                lastMainTimelinePt.rework = true;
+              }
               editedFiles.add(p);
               fileEditCounts.set(p, (fileEditCounts.get(p) || 0) + 1);
               let added = 0;
@@ -349,6 +363,9 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
               const rel = String(args.Arguments?.relative_path || '').trim();
               if (rel) {
                 if (!firstEditStep) firstEditStep = plannerSteps;
+                if (editedBeforeStep.has(rel) && !isStaleParallelStep && lastMainTimelinePt) {
+                  lastMainTimelinePt.rework = true;
+                }
                 editedFiles.add(rel);
                 fileEditCounts.set(rel, (fileEditCounts.get(rel) || 0) + 1);
                 const added = countTextLines(args.Arguments?.body || args.Arguments?.repl || args.Arguments?.replacement);
@@ -393,7 +410,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
 
       if (obj.status === 'ERROR' || obj.type === 'ERROR_MESSAGE') {
         const isHookBlock = errText.includes('hook') || /anti-bloat-guard|thrashing-watchdog|prod-safety-gate|sql-schema-guard|test-runner-guard|burncap-anti-bloat|burncap-thrashing/.test(content);
-        if (isHookBlock) { hookBlocks += 1; hookBlockTimestamps.push(obj.created_at || lastEventTs); } else errorSteps += 1;
+        if (isHookBlock) { hookBlocks += 1; hookBlockTimestamps.push(obj.created_at || lastEventTs); } else { errorSteps += 1; if (lastMainTimelinePt) lastMainTimelinePt.error = true; }
         outcomeTracker.recordToolError();
         if (cmdKind === 'verify') outcomeTracker.recordVerifyResult({ passed: false, hadEdits: editedFiles.size > 0 });
         else if (cmdKind === 'commit') outcomeTracker.recordCommitResult({ passed: false });

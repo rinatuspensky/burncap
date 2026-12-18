@@ -1,5 +1,15 @@
 import { ui, TOKEN_CATS, fmtTokens, fmtUsd, esc, shortModelLabel, modelBandColor } from './state.js';
 import { tr, catLabel, fmtTime, fmtTimeSec } from './i18n.js';
+import {
+  getStepTieredInfo,
+  buildTierThresholdSpans,
+  buildOverageSegments,
+  isCostlyModelSwitch,
+  detectCostSpikes,
+  detectContextSpikes,
+  buildStallSpans,
+  msToChartPct,
+} from './chart-burn.js';
 
 export function buildPlotPoints(timeline, mode) {
   if (mode === 'step' || mode === false) return timeline;
@@ -32,15 +42,7 @@ export function buildPlotPoints(timeline, mode) {
 }
 
 export function getModelTieredInfo(modelId) {
-  if (Number(ui.lastChatData?.modelThreshold) > 0 && ui.lastChatData?.modelTieredMult !== undefined) {
-    return { threshold: Number(ui.lastChatData.modelThreshold), mult: Number(ui.lastChatData.modelTieredMult || 1) };
-  }
-  const m = String(modelId || '').toLowerCase();
-  if (/haiku-5[-.]5/.test(m)) return { threshold: 100000, mult: 5 };
-  if (/gpt-5|codex/.test(m)) return { threshold: 272000, mult: 2 };
-  if (/qwen-plus/.test(m)) return { threshold: 256000, mult: 2 };
-  if (/neon|argon|carbon|3\.1-pro|sonnet-4[-.]5|grok/.test(m)) return { threshold: 200000, mult: 2 };
-  return { threshold: 300000, mult: 1 };
+  return getStepTieredInfo({ modelId });
 }
 
 function layoutAbsTicks(ticks, minGap = 11) {
@@ -114,12 +116,16 @@ function buildBgRibbonHtml(pts, bgTimeline) {
   }
 
   const segsHtml = bgSpans.map((sp, idx) => {
-    const leftPct = Math.max(0, Math.min(96, ((sp.startMs - tMin) / span) * 100));
-    const widthPct = Math.max(2.5, Math.min(100 - leftPct, ((sp.endMs - sp.startMs) / span) * 100 + 2.5));
+    const startPct = msToChartPct(sp.startMs, pts);
+    const endPct = msToChartPct(sp.endMs, pts);
+    const spanPct = Math.max(0, endPct - startPct);
+    const widthPct = Math.max(2.5, Math.min(100, spanPct || 2.5));
+    const midPct = (startPct + endPct) / 2;
+    const leftPct = Math.max(0, Math.min(100 - widthPct, midPct - widthPct / 2));
     const col = subagentBandColor(sp);
     const barText = sp.typeName || sp.role || sp.label;
     const wsPrefix = sp.webSearch > 0 ? '🌐 ' : '';
-    const visText = widthPct >= 14 ? `${wsPrefix}${barText}` : (sp.webSearch > 0 && widthPct >= 5 ? '🌐' : '');
+    const visText = widthPct >= 14 ? `${wsPrefix}${barText}` : (sp.webSearch > 0 && widthPct >= 2.5 ? '🌐' : '');
     window.__bgSpanTips[idx] = sp;
     return `<div class="bg-seg" tabindex="0" data-bg-idx="${idx}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${col}38;border:1px solid ${col}88">${esc(visText)}</div>`;
   }).join('');
@@ -142,15 +148,15 @@ export function buildChartBlock(timeline, bgTimeline = []) {
   const xAt = (i) => (n === 1 ? VW / 2 : (i / (n - 1)) * VW);
   const xPct = (i) => (n === 1 ? 50 : (i / (n - 1)) * 100);
 
-  let series = [], leftMax = 1000, rightMax = 0, rightType = null, rightColor = '#34d399', showThresholds = false;
-  const tieredInfo = getModelTieredInfo(pts[n - 1]?.model || '');
+  let series = [], leftMax = 1000, rightMax = 0, rightType = null, rightColor = '#34d399';
+  const { spans: tierSpans, distinctThresholds } = buildTierThresholdSpans(pts);
+  const maxTierThreshold = distinctThresholds.length > 0 ? distinctThresholds[distinctThresholds.length - 1].threshold : 0;
 
   if (ui.chartView === 'overview') {
     const rawWin = Math.max(0, ...pts.map((p) => p.win || 0));
-    leftMax = Math.max(tieredInfo.mult > 1 ? tieredInfo.threshold * 1.08 : 50000, Math.ceil(rawWin * 1.08));
+    leftMax = Math.max(maxTierThreshold > 0 ? maxTierThreshold * 1.08 : 50000, Math.ceil(rawWin * 1.08));
     rightMax = Math.max(0.02, ...pts.map((p) => p.cumCost || 0));
     rightType = 'usd';
-    showThresholds = tieredInfo.mult > 1;
     series = [
       { key: 'win', label: tr('seriesWin'), color: '#38bdf8', width: 2.2, area: 'winGrad', axis: 'left', get: (p) => p.win || 0 },
       { key: 'cost', label: tr('seriesCost'), color: '#34d399', width: 2.0, dash: '5,4', axis: 'right', get: (p) => p.cumCost || 0 },
@@ -185,9 +191,12 @@ export function buildChartBlock(timeline, bgTimeline = []) {
   const curWinVal = ui.chartView === 'overview' ? (pts[n - 1]?.win || 0) : 0;
   const showPeakLine = ui.chartView === 'overview' && peakWin > 0 && Math.abs(yLeft(peakWin) - yLeft(curWinVal)) > 6;
   if (ui.chartView === 'overview') {
-    if (showThresholds && tieredInfo.threshold <= leftMax) {
-      const y = yLeft(tieredInfo.threshold);
-      threshSvg += `<line x1="0" y1="${y.toFixed(1)}" x2="${VW}" y2="${y.toFixed(1)}" stroke="#ef4444" stroke-opacity="0.7" stroke-width="1.2" stroke-dasharray="5,4" vector-effect="non-scaling-stroke" />`;
+    for (const sp of tierSpans) {
+      if (sp.threshold > leftMax) continue;
+      const y = yLeft(sp.threshold);
+      const x1 = sp.start === 0 ? 0 : xAt(sp.start);
+      const x2 = sp.end === n - 1 ? VW : xAt(sp.end + 1);
+      threshSvg += `<line x1="${x1.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#ef4444" stroke-opacity="0.78" stroke-width="1.3" stroke-dasharray="5,4" vector-effect="non-scaling-stroke" />`;
     }
     if (showPeakLine) {
       const yPeak = yLeft(peakWin);
@@ -201,13 +210,21 @@ export function buildChartBlock(timeline, bgTimeline = []) {
 
   let eventLinesSvg = '', eventTagsHtml = '';
   const swEvents = [];
+  const hotSwEvents = [];
   const cpEvents = [];
   pts.forEach((p, i) => {
     if (!p.switched && !p.compacted) return;
     const x = xAt(i).toFixed(1), pctVal = xPct(i);
     if (p.switched) {
-      eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#c084fc" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
-      swEvents.push({ pctVal, step: i + 1, label: shortModelLabel(p.model) });
+      const hot = isCostlyModelSwitch(p);
+      const rebuildUsd = Number(p.cacheRebuildUsd || 0);
+      if (hot) {
+        eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#f97316" stroke-opacity="0.7" stroke-width="1.3" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
+        hotSwEvents.push({ pctVal, step: i + 1, label: shortModelLabel(p.model), rebuildUsd });
+      } else {
+        eventLinesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="${VH}" stroke="#c084fc" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3,3" vector-effect="non-scaling-stroke" />`;
+        swEvents.push({ pctVal, step: i + 1, label: shortModelLabel(p.model) });
+      }
     }
     if (p.compacted) {
       const prevWin = i > 0 ? (timeline[i - 1]?.win || 0) : 0;
@@ -236,6 +253,12 @@ export function buildChartBlock(timeline, bgTimeline = []) {
     const txt = cl.items.length > 1 ? `⚡×${cl.items.length}` : '⚡';
     eventTagsHtml += `<span class="event-tag sw" style="left:${pct}%" title="${esc(tip)}">${txt}</span>`;
   }
+  for (const cl of clusterEvents(hotSwEvents)) {
+    const pct = Math.max(1.5, Math.min(98.5, cl.pctVal)).toFixed(2);
+    const tip = cl.items.map((e) => tr('hotSwitchTip', e.step, e.label, e.rebuildUsd >= 0.005 ? fmtUsd(e.rebuildUsd) : '')).join('\n');
+    const txt = cl.items.length > 1 ? `🔥⚡×${cl.items.length}` : '🔥⚡';
+    eventTagsHtml += `<span class="event-tag sw-hot" style="left:${pct}%" title="${esc(tip)}">${txt}</span>`;
+  }
   for (const cl of clusterEvents(cpEvents)) {
     const pct = Math.max(1.5, Math.min(98.5, cl.pctVal)).toFixed(2);
     const tip = cl.items.map((e) => e.title).join('\n');
@@ -244,17 +267,13 @@ export function buildChartBlock(timeline, bgTimeline = []) {
   }
 
   const wsRaw = [];
-  const tTimesAll = pts.map((p) => (p.ts ? Date.parse(p.ts) : NaN)).filter(Number.isFinite);
-  const tMinAll = tTimesAll.length ? Math.min(...tTimesAll) : 0;
-  const tMaxAll = tTimesAll.length ? Math.max(...tTimesAll) : 1;
-  const spanAll = Math.max(1000, tMaxAll - tMinAll);
   pts.forEach((p, i) => {
     if ((p.webSearch || 0) > 0) wsRaw.push({ pctVal: xPct(i), count: p.webSearch });
   });
   for (const b of bgTimeline || []) {
     if ((b.webSearch || 0) > 0) {
-      const ms = b.ts ? Date.parse(b.ts) : tMaxAll;
-      const pctVal = Number.isFinite(ms) ? Math.max(0, Math.min(100, ((ms - tMinAll) / spanAll) * 100)) : 100;
+      const ms = b.ts ? Date.parse(b.ts) : NaN;
+      const pctVal = Number.isFinite(ms) ? msToChartPct(ms, pts) : 100;
       wsRaw.push({ pctVal, count: b.webSearch });
     }
   }
@@ -282,6 +301,38 @@ export function buildChartBlock(timeline, bgTimeline = []) {
     pathsSvg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width}" stroke-linecap="round" stroke-linejoin="round"${dash} vector-effect="non-scaling-stroke" />`;
   }
 
+  let hasOverage = false;
+  if (ui.chartView === 'overview') {
+    const overage = buildOverageSegments(pts, xAt, yLeft, VW);
+    hasOverage = overage.hasOverage;
+    for (const fd of overage.fillPaths) {
+      pathsSvg += `<path d="${fd}" fill="url(#overageGrad)" />`;
+    }
+    for (const sd of overage.strokePaths) {
+      pathsSvg += `<path d="${sd}" fill="none" stroke="#ef4444" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />`;
+    }
+
+    const reasonLabelFor = (cs) => {
+      if (cs.reason === 'overpay') return tr('costSpikeReasonOverpay', cs.tierMult > 1 ? cs.tierMult : 2);
+      if (cs.reason === 'rebuild') return tr('costSpikeReasonRebuild');
+      if (cs.reason === 'spike') return tr('costSpikeReasonSpike');
+      return tr('costSpikeReasonHeavy');
+    };
+    for (const cs of detectCostSpikes(pts)) {
+      const leftPct = Math.max(1, Math.min(99, xPct(cs.i))).toFixed(2);
+      const topPct = Math.max(4, Math.min(96, (yRight(cs.cumCost) / VH) * 100)).toFixed(2);
+      const tip = tr('costSpikeTip', cs.i + 1, fmtUsd(cs.stepCost), reasonLabelFor(cs));
+      const hotCls = cs.reason === 'overpay' ? ' is-crit' : '';
+      eventTagsHtml += `<span class="burn-dot${hotCls}" style="left:${leftPct}%;top:${topPct}%" title="${esc(tip)}"></span>`;
+    }
+    for (const sp of detectContextSpikes(pts)) {
+      const leftPct = Math.max(1, Math.min(99, xPct(sp.i))).toFixed(2);
+      const topPct = Math.max(4, Math.min(96, (yLeft(sp.win) / VH) * 100)).toFixed(2);
+      const tip = tr('ctxSpikeTip', sp.i + 1, fmtTokens(sp.delta));
+      eventTagsHtml += `<span class="ctx-spike" style="left:${leftPct}%;top:${topPct}%" title="${esc(tip)}">▲</span>`;
+    }
+  }
+
   let legendHtml = '', legendClass = 'chart-legend';
   if (ui.chartView === 'tokens') {
     legendClass = 'chart-legend grouped';
@@ -292,9 +343,12 @@ export function buildChartBlock(timeline, bgTimeline = []) {
       `<div class="legend-row"><span class="legend-row-lbl">${esc(tr('legIn'))} · ${fmtTokens(inSum)}</span>${TOKEN_CATS.filter((c) => c.dir === 'in').map(mkBtn).join('')}</div>` +
       `<div class="legend-row"><span class="legend-row-lbl">${esc(tr('legOut'))} · ${fmtTokens(outSum)}</span>${TOKEN_CATS.filter((c) => c.dir === 'out').map(mkBtn).join('')}</div>`;
   } else {
+    const maxOverMult = distinctThresholds.length > 0 ? Math.max(...distinctThresholds.map((d) => d.mult)) : 2;
+    const overageLeg = hasOverage ? `<span class="leg-static" style="color:#ef4444"><span class="leg-line" style="background:#ef4444"></span>${esc(tr('legOverage', maxOverMult))}</span>` : '';
+    const hotSwLeg = hotSwEvents.length > 0 ? `<span class="leg-static" style="color:#f97316">${esc(tr('legHotSwitch'))}</span>` : '';
     const wsLeg = wsMerged.length > 0 ? `<span class="leg-static" style="color:#fbbf24">${esc(tr('legWebSearch'))}</span>` : '';
     legendHtml = series.map((s) => `<span class="leg-static"><span class="leg-line" style="background:${s.color}"></span>${esc(s.label)}</span>`).join('') +
-      `<span class="leg-static" style="color:#c084fc">${esc(tr('legSwitch'))}</span><span class="leg-static" style="color:#2dd4bf">${esc(tr('legCompact'))}</span>${wsLeg}`;
+      `${overageLeg}<span class="leg-static" style="color:#c084fc">${esc(tr('legSwitch'))}</span>${hotSwLeg}<span class="leg-static" style="color:#2dd4bf">${esc(tr('legCompact'))}</span>${wsLeg}`;
   }
 
   const segments = [];
@@ -317,11 +371,25 @@ export function buildChartBlock(timeline, bgTimeline = []) {
     return `<div class="ribbon-seg" style="${posStyle};background:${col}28;border:1px solid ${col}66" title="${esc(tr('ribbonTip', seg.label, seg.start + 1, seg.end + 1))}">${pct >= 14 ? esc(seg.label) : ''}</div>`;
   }).join('');
 
+  const stallTicksHtml = buildStallSpans(pts).map((st) => {
+    const leftPct = xPct(st.start);
+    const rightPct = st.end === n - 1 ? 100 : xPct(st.end + 1);
+    const widthPct = Math.max(0.8, rightPct - leftPct);
+    const tip = st.kind === 'error'
+      ? tr('stallErrTip', st.start + 1, st.end + 1, st.count)
+      : tr('stallReworkTip', st.start + 1, st.end + 1, st.count);
+    return `<span class="ribbon-stall is-${st.kind}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%" title="${esc(tip)}"></span>`;
+  }).join('');
+
   let leftAxisHtml = '';
   if (ui.chartView === 'overview') {
     const leftTicks = [{ label: fmtTokens(curWinVal), pct: Math.max(6, Math.min(94, (yLeft(curWinVal) / VH) * 100)), color: '#38bdf8', title: tr('tickCurWin') }];
     if (showPeakLine) leftTicks.push({ label: fmtTokens(peakWin), pct: Math.max(6, Math.min(94, (yLeft(peakWin) / VH) * 100)), color: '#94a3b8', title: tr('tickPeakWin') });
-    if (showThresholds && tieredInfo.threshold <= leftMax) leftTicks.push({ label: fmtTokens(tieredInfo.threshold), pct: Math.max(6, Math.min(94, (yLeft(tieredInfo.threshold) / VH) * 100)), color: '#ef4444', title: tr('tickTier', tieredInfo.mult) });
+    for (const dt of distinctThresholds) {
+      if (dt.threshold <= leftMax) {
+        leftTicks.push({ label: fmtTokens(dt.threshold), pct: Math.max(6, Math.min(94, (yLeft(dt.threshold) / VH) * 100)), color: '#ef4444', title: tr('tickTier', dt.mult) });
+      }
+    }
     leftAxisHtml = `<div class="y-axis left">${layoutAbsTicks(leftTicks)}</div>`;
   } else {
     leftAxisHtml = `<div class="y-axis left"><span>${fmtTokens(leftMax)}</span><span>${fmtTokens(leftMax / 2)}</span><span>0</span></div>`;
@@ -329,8 +397,12 @@ export function buildChartBlock(timeline, bgTimeline = []) {
 
   const curCost = pts[n - 1]?.cumCost || 0;
   const rightTicks = rightType && ui.chartView === 'overview' ? [{ label: fmtUsd(curCost), pct: Math.max(6, Math.min(94, (yRight(curCost) / VH) * 100)), color: rightColor, title: tr('tickCurCost') }] : [];
-  if (ui.chartView === 'overview' && showThresholds && tieredInfo.threshold <= leftMax) {
-    rightTicks.push({ label: `x${tieredInfo.mult}`, pct: Math.max(6, Math.min(94, (yLeft(tieredInfo.threshold) / VH) * 100)), color: '#ef4444', title: tr('tickMult', fmtTokens(tieredInfo.threshold)) });
+  if (ui.chartView === 'overview') {
+    for (const dt of distinctThresholds) {
+      if (dt.threshold <= leftMax) {
+        rightTicks.push({ label: `${dt.mult}x`, pct: Math.max(6, Math.min(94, (yLeft(dt.threshold) / VH) * 100)), color: '#ef4444', title: tr('tickMult', fmtTokens(dt.threshold)) });
+      }
+    }
   }
   const rightAxisHtml = rightType
     ? ui.chartView === 'overview'
@@ -347,6 +419,7 @@ export function buildChartBlock(timeline, bgTimeline = []) {
           <svg class="plot-svg" viewBox="0 0 ${VW} ${VH}" preserveAspectRatio="none">
             <defs>
               <linearGradient id="winGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22" /><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.01" /></linearGradient>
+              <linearGradient id="overageGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ef4444" stop-opacity="0.48" /><stop offset="100%" stop-color="#ef4444" stop-opacity="0.16" /></linearGradient>
               <linearGradient id="cacheGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.20" /><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.01" /></linearGradient>
               <linearGradient id="rebuildGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f59e0b" stop-opacity="0.28" /><stop offset="100%" stop-color="#f59e0b" stop-opacity="0.02" /></linearGradient>
             </defs>
@@ -355,7 +428,7 @@ export function buildChartBlock(timeline, bgTimeline = []) {
           <div class="event-layer">${eventTagsHtml}</div>
           <div class="hover-cursor" id="hover-cursor"></div>
         </div>
-        <div class="model-ribbon">${ribbonHtml}</div>
+        <div class="model-ribbon">${ribbonHtml}${stallTicksHtml}</div>
         ${buildBgRibbonHtml(pts, bgTimeline)}
         ${(() => {
           const midIdx = Math.floor(n / 2);

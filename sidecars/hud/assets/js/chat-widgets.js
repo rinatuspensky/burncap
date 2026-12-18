@@ -88,12 +88,9 @@ export function buildHeroClusterHtml(s, capInfo, sr, fmtVal) {
   } else if (isNewChat) {
     const procTokens = sr?.totalProcessed || totalAll;
     const isCrit = win >= c.red || procTokens >= thrTokens * 1.5;
-    const ncReason = compacts >= 2
-      ? tr('newChatReasonCompacts', compacts)
-      : tr('newChatReasonVolume', fmtTokens(procTokens));
     stateCls = isCrit ? 'crit' : 'warn';
     titleText = isCrit ? tr('newChatUrgent') : tr('newChatSoon');
-    subText = tr('compactSubNewChat', ncReason);
+    subText = compacts >= 2 ? tr('compactSubNewChat', tr('newChatReasonCompacts', compacts)) : '';
     btnTip = tr('newChatBtnTitle', fmtTokens(procTokens), thrM);
   } else if (win >= c.red) {
     stateCls = 'crit';
@@ -129,8 +126,7 @@ export function buildHeroClusterHtml(s, capInfo, sr, fmtVal) {
         <button type="button" class="compact-cta ${stateCls}" data-action="compact-cta" data-mode="${mode}" title="${esc(btnTip)}">
           <span class="compact-cta-main">
             <span class="compact-cta-title">${esc(titleText)}</span>
-            <span class="compact-cta-dot">·</span>
-            <span class="compact-cta-sub">${esc(subText)}</span>
+            ${subText ? `<span class="compact-cta-dot">·</span><span class="compact-cta-sub">${esc(subText)}</span>` : ''}
           </span>
           <span class="compact-cta-glyph" aria-hidden="true">${iconGlyph}</span>
         </button>
