@@ -234,6 +234,17 @@ if (uiModeSelectEl) {
   });
 }
 
+const layoutSelectEl = document.getElementById('cfg-layout-mode');
+if (layoutSelectEl) {
+  layoutSelectEl.value = ui.layoutMode;
+  layoutSelectEl.addEventListener('change', () => {
+    ui.layoutMode = layoutSelectEl.value === 'bento' ? 'bento' : '1col';
+    try { localStorage.setItem('chat_cost_hud_layout_v1', ui.layoutMode); } catch {}
+    if (ui.lastChatData) renderChat(ui.lastChatData);
+    if (ui.lastTodayData) renderToday(ui.lastTodayData);
+  });
+}
+
 const langSelectEl = document.getElementById('cfg-lang');
 if (langSelectEl) {
   langSelectEl.value = ui.currentLang;

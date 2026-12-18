@@ -256,7 +256,15 @@ export function renderChat(data) {
   };
 
   root.className = '';
-  root.innerHTML = resolveCardOrder('chat').map((id) => cardsById[id] || '').join('');
+  const orderedChatIds = resolveCardOrder('chat');
+  if (ui.layoutMode === 'bento') {
+    const leftSet = new Set(['chat_hero', 'chart']);
+    const leftHtml = orderedChatIds.filter((id) => leftSet.has(id)).map((id) => cardsById[id] || '').join('');
+    const rightHtml = orderedChatIds.filter((id) => !leftSet.has(id)).map((id) => cardsById[id] || '').join('');
+    root.innerHTML = `<div class="bento-grid"><div class="bento-col">${leftHtml}</div><div class="bento-col">${rightHtml}</div></div>`;
+  } else {
+    root.innerHTML = orderedChatIds.map((id) => cardsById[id] || '').join('');
+  }
 
   root.querySelectorAll('[data-view]').forEach((btn) => {
     btn.addEventListener('click', () => {

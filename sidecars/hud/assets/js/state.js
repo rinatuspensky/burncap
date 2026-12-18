@@ -58,6 +58,7 @@ export const DEFAULT_CARD_ORDER = {
 export const ui = {
   currentLang: savedLang,
   uiMode: savedUiMode,
+  layoutMode: readStorage('chat_cost_hud_layout_v1', '1col') === 'bento' ? 'bento' : '1col',
   activeTab: 'chat',
   todayPeriod: savedTodayPeriod,
   todayGroupMode: savedTodayGroup,

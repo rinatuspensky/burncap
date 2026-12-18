@@ -76,6 +76,8 @@ export function applyStaticI18n() {
   setText('cfg-display-title', 'displayTitle');
   setText('cfg-uimode-label', 'uiModeLabel');
   setText('cfg-uimode-hint', 'uiModeHint');
+  setText('cfg-layout-label', 'layoutModeLabel');
+  setText('cfg-layout-hint', 'layoutModeHint');
   setText('cfg-lang-label', 'langLabel');
   setText('cfg-lang-hint', 'langHint');
   setText('cfg-theme-label', 'themeLabel');
@@ -87,6 +89,12 @@ export function applyStaticI18n() {
     umSel.options[0].textContent = tr('uiModeMinimal');
     umSel.options[1].textContent = tr('uiModeDetailed');
     umSel.value = ui.uiMode;
+  }
+  const lmSel = document.getElementById('cfg-layout-mode');
+  if (lmSel && lmSel.options.length >= 2) {
+    lmSel.options[0].textContent = tr('layout1Col');
+    lmSel.options[1].textContent = tr('layoutBento');
+    lmSel.value = ui.layoutMode;
   }
   const lSel = document.getElementById('cfg-lang');
   if (lSel) lSel.value = ui.currentLang;

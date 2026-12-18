@@ -243,6 +243,15 @@ export function renderToday(d) {
     today_triggers: isDetailed ? buildTriggerCard(d.triggerBreakdown, 'today_triggers', 'triggersDayTitle') : '',
   };
 
+  const orderedTodayIds = resolveCardOrder('today');
+  const todayCardsHtml = (() => {
+    if (ui.layoutMode !== 'bento') return orderedTodayIds.map((id) => todayCardsById[id] || '').join('');
+    const leftSet = new Set(['today_hero', 'today_outcome']);
+    const leftHtml = orderedTodayIds.filter((id) => leftSet.has(id)).map((id) => todayCardsById[id] || '').join('');
+    const rightHtml = orderedTodayIds.filter((id) => !leftSet.has(id)).map((id) => todayCardsById[id] || '').join('');
+    return `<div class="bento-grid"><div class="bento-col">${leftHtml}</div><div class="bento-col">${rightHtml}</div></div>`;
+  })();
+
   root.className = '';
   root.innerHTML = `
     <div class="today-toolbar">
@@ -255,7 +264,7 @@ export function renderToday(d) {
         <button type="button" class="seg-btn${ui.heroUnitMode === 'quota' ? ' active' : ''}" data-today-unit="quota">%</button>
       </div>
     </div>
-    ${resolveCardOrder('today').map((id) => todayCardsById[id] || '').join('')}
+    ${todayCardsHtml}
   `;
 
   root.querySelectorAll('tr[data-conv]').forEach((row) => {
