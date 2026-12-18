@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MS_5H, MS_7D, getModelPool, inferCalibratedPoolLimit, resolvePoolWindows } from '../core/quota-windows.mjs';
+import { MS_5H, MS_7D, getModelPool, inferCalibratedPoolLimit, detectPlanFromQuotaLimits, resolvePoolWindows } from '../core/quota-windows.mjs';
 import { loadPricing, getModelSpec } from '../hooks/cost/pricing.mjs';
 
 const H = 3600 * 1000;
@@ -203,4 +203,7 @@ test('quota-windows & pricing: Helium, Argon, Orchestrator and Claude Medium/Hig
     }),
     null,
   );
+  assert.equal(detectPlanFromQuotaLimits({ window5h: 150, window7d: 1000 }).id, 'pro');
+  assert.equal(detectPlanFromQuotaLimits({ window5h: 720, window7d: 4900 }).id, 'ultra5');
+  assert.equal(detectPlanFromQuotaLimits({ window5h: 3000, window7d: 20000 }).id, 'ultra20');
 });
