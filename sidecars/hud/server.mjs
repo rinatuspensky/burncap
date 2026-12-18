@@ -42,6 +42,7 @@ const BRAIN_DIR = path.join(DEFAULT_OS.getAntigravityHome(), 'brain');
 const ANNOTATIONS_DIR = path.join(DEFAULT_OS.getAntigravityHome(), 'annotations');
 const CONFIG_JSON_PATH = path.join(DEFAULT_OS.getGeminiConfigDir(), 'config.json');
 const APP_STORAGE_PATH = path.join(DEFAULT_OS.getConfigDir('Antigravity'), 'app_storage.json');
+const USER_SETTINGS_PATH = path.join(DEFAULT_OS.getConfigDir('Antigravity'), 'User', 'settings.json');
 const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 const ASSETS_DIR = path.join(__dirname, 'assets');
 
@@ -116,7 +117,7 @@ export function createHudServer(options = {}) {
     process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN ||
     '';
   const uiToken = allowNoAuth ? '' : (options.uiToken ?? envToken);
-  const getTheme = () => readAntigravityTheme(CONFIG_JSON_PATH, APP_STORAGE_PATH);
+  const getTheme = () => readAntigravityTheme(CONFIG_JSON_PATH, APP_STORAGE_PATH, USER_SETTINGS_PATH);
 
   function isAuthorized(req, urlObj) {
     if (!uiToken) return true;

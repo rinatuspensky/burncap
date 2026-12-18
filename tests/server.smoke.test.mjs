@@ -490,6 +490,10 @@ test('theme: readAntigravityTheme reads host fontSize with app_storage fallback 
     fs.writeFileSync(app2, JSON.stringify({ 'jetski.fontSize': '16' }));
     assert.equal(readAntigravityTheme(cfg2, app2).fontSize, 16);
 
+    const user3 = path.join(tmpDir, 'user3.json');
+    fs.writeFileSync(user3, '{\n  "editor.fontSize": 22,\n}');
+    assert.equal(readAntigravityTheme(cfg1, app1, user3).fontSize, 22);
+
     const baseCss = fs.readFileSync(path.resolve(__dirname, '..', 'sidecars', 'hud', 'assets', 'styles', 'base.css'), 'utf8');
     assert.match(baseCss, /--font-scale/);
     assert.doesNotMatch(baseCss, /font-size:\s*[0-9.]+px/);

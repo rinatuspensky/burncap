@@ -17,7 +17,7 @@ const THEME_PRESET_SEEDS = {
   'github light': { bg: '#ffffff', fg: '#1f2328', accent: '#0969da' },
 };
 
-let themeCache = { cfgMtime: 0, appMtime: 0, value: null };
+let themeCache = { cfgMtime: 0, appMtime: 0, userMtime: 0, value: null };
 
 export function normalizeHex(val) {
   const s = String(val || '').trim();
@@ -40,11 +40,23 @@ export function resolvePresetSeed(name) {
   return null;
 }
 
-export function readAntigravityTheme(configJsonPath, appStoragePath) {
+function readJsonSafe(filePath) {
+  const raw = fs.readFileSync(filePath, 'utf8');
   try {
-    const cfgMtime = fs.existsSync(configJsonPath) ? fs.statSync(configJsonPath).mtimeMs : 0;
-    const appMtime = fs.existsSync(appStoragePath) ? fs.statSync(appStoragePath).mtimeMs : 0;
-    if (themeCache.value && themeCache.cfgMtime === cfgMtime && themeCache.appMtime === appMtime) {
+    return JSON.parse(raw);
+  } catch {
+    // VS Code / Antigravity User/settings.json may contain trailing commas
+    const cleaned = raw.replace(/,\s*([}\]])/g, '$1');
+    return JSON.parse(cleaned);
+  }
+}
+
+export function readAntigravityTheme(configJsonPath, appStoragePath, userSettingsPath = '') {
+  try {
+    const cfgMtime = configJsonPath && fs.existsSync(configJsonPath) ? fs.statSync(configJsonPath).mtimeMs : 0;
+    const appMtime = appStoragePath && fs.existsSync(appStoragePath) ? fs.statSync(appStoragePath).mtimeMs : 0;
+    const userMtime = userSettingsPath && fs.existsSync(userSettingsPath) ? fs.statSync(userSettingsPath).mtimeMs : 0;
+    if (themeCache.value && themeCache.cfgMtime === cfgMtime && themeCache.appMtime === appMtime && themeCache.userMtime === userMtime) {
       return themeCache.value;
     }
 
@@ -54,6 +66,16 @@ export function readAntigravityTheme(configJsonPath, appStoragePath) {
     let presetLight = '';
     let hubBg = '';
     let fontSize = null;
+    let editorFontSize = null;
+
+    if (userMtime > 0) {
+      try {
+        const userCfg = readJsonSafe(userSettingsPath);
+        editorFontSize = normalizeFontSize(userCfg?.['editor.fontSize']);
+      } catch {
+        // ignore malformed User/settings.json
+      }
+    }
 
     if (cfgMtime > 0) {
       const cfg = JSON.parse(fs.readFileSync(configJsonPath, 'utf8'));
@@ -89,8 +111,9 @@ export function readAntigravityTheme(configJsonPath, appStoragePath) {
     if (!dark && hubBg) dark = { bg: hubBg, fg: '', accent: '' };
     if (!light && presetLight) light = resolvePresetSeed(presetLight);
 
-    const value = { dark, light, presetDark, presetLight, fontSize };
-    themeCache = { cfgMtime, appMtime, value };
+    const resolvedFontSize = editorFontSize ?? fontSize;
+    const value = { dark, light, presetDark, presetLight, fontSize: resolvedFontSize };
+    themeCache = { cfgMtime, appMtime, userMtime, value };
     return value;
   } catch {
     return { dark: null, light: null, presetDark: '', presetLight: '', fontSize: null };
