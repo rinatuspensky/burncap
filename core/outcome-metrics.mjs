@@ -68,6 +68,8 @@ export function createOutcomeTracker() {
     errorUsd: 0,
     reworkFixUsd: 0,
     tier2xOverpayUsd: 0,
+    cacheRebuildUsd: 0,
+    cacheRebuildCount: 0,
     green: 0,
     failed: 0,
     commits: 0,
@@ -77,19 +79,22 @@ export function createOutcomeTracker() {
     inFailedVerifyCycle: false,
     pendingEditBatch: false,
     lastBaseStepCost: 0,
+    lastStepCacheRebuildUsd: 0,
     lastStepErrorRecorded: false,
   };
 
   return {
     state,
 
-    recordStep({ stepCost = 0, overpay2xUsd = 0, hasError = false } = {}) {
+    recordStep({ stepCost = 0, overpay2xUsd = 0, cacheRebuildUsd = 0, hasError = false } = {}) {
       const cost = Math.max(0, Number(stepCost) || 0);
       const overpay = Math.min(cost, Math.max(0, Number(overpay2xUsd) || 0));
       const baseStepCost = Math.max(0, cost - overpay);
+      const rebuild = Math.min(baseStepCost, Math.max(0, Number(cacheRebuildUsd) || 0));
 
       state.tier2xOverpayUsd += overpay;
       state.lastBaseStepCost = baseStepCost;
+      state.lastStepCacheRebuildUsd = 0;
       state.lastStepErrorRecorded = false;
 
       if (state.inFailedVerifyCycle) {
@@ -98,6 +103,10 @@ export function createOutcomeTracker() {
       } else if (hasError && baseStepCost > 0) {
         state.errorUsd += baseStepCost;
         state.lastStepErrorRecorded = true;
+      } else if (rebuild > 0) {
+        state.cacheRebuildUsd += rebuild;
+        state.cacheRebuildCount += 1;
+        state.lastStepCacheRebuildUsd = rebuild;
       }
     },
 
@@ -120,8 +129,9 @@ export function createOutcomeTracker() {
 
     recordToolError() {
       if (state.inFailedVerifyCycle || state.lastStepErrorRecorded) return;
-      if (state.lastBaseStepCost > 0) {
-        state.errorUsd += state.lastBaseStepCost;
+      const remainingBase = Math.max(0, state.lastBaseStepCost - state.lastStepCacheRebuildUsd);
+      if (remainingBase > 0) {
+        state.errorUsd += remainingBase;
         state.lastStepErrorRecorded = true;
       }
     },
@@ -178,10 +188,12 @@ export function finalizeOutcome(tracker, { totalCost = 0, userTurns = 0, substan
   const errorUsd = roundUsd(s.errorUsd || 0);
   const reworkFixUsd = roundUsd(s.reworkFixUsd || 0);
   const tier2xOverpayUsd = roundUsd(s.tier2xOverpayUsd || 0);
+  const cacheRebuildUsd = roundUsd(s.cacheRebuildUsd || 0);
+  const cacheRebuildCount = Math.max(0, Math.round(Number(s.cacheRebuildCount) || 0));
   const zeroDiffUsd = (mode === 'chat' && cmds >= 3 && editedFilesCount === 0 && replies === 0)
-    ? roundUsd(Math.max(0, cost - errorUsd - reworkFixUsd - tier2xOverpayUsd))
+    ? roundUsd(Math.max(0, cost - errorUsd - reworkFixUsd - tier2xOverpayUsd - cacheRebuildUsd))
     : 0;
-  const totalUsd = Math.min(cost, roundUsd(errorUsd + reworkFixUsd + tier2xOverpayUsd + zeroDiffUsd));
+  const totalUsd = Math.min(cost, roundUsd(errorUsd + reworkFixUsd + tier2xOverpayUsd + cacheRebuildUsd + zeroDiffUsd));
   const wastePct = cost > 0 ? Math.min(100, Math.max(0, Math.round((totalUsd / cost) * 100))) : 0;
 
   const green = Math.max(0, s.green || 0);
@@ -211,6 +223,8 @@ export function finalizeOutcome(tracker, { totalCost = 0, userTurns = 0, substan
       errorUsd,
       reworkFixUsd,
       tier2xOverpayUsd,
+      cacheRebuildUsd,
+      cacheRebuildCount,
       zeroDiffUsd,
       totalUsd,
       pct: wastePct,
@@ -256,7 +270,7 @@ export function aggregateOutcomeMetrics(items = []) {
   const list = Array.isArray(items) ? items : [];
   let linesAdded = 0, linesDeleted = 0, editedFilesCount = 0;
   let totalEditCalls = 0, repeatEditCalls = 0;
-  let errorUsd = 0, reworkFixUsd = 0, tier2xOverpayUsd = 0, zeroDiffUsd = 0, totalWasteUsd = 0;
+  let errorUsd = 0, reworkFixUsd = 0, tier2xOverpayUsd = 0, cacheRebuildUsd = 0, cacheRebuildCount = 0, zeroDiffUsd = 0, totalWasteUsd = 0;
   let green = 0, failed = 0, commits = 0, verifyBatches = 0, firstPassBatches = 0;
   let unverifiedCodeChatsCount = 0, codeChatsCount = 0, chatCount = 0, interventions = 0, totalCost = 0;
 
@@ -281,6 +295,8 @@ export function aggregateOutcomeMetrics(items = []) {
     errorUsd += Math.max(0, Number(outcome.waste.errorUsd) || 0);
     reworkFixUsd += Math.max(0, Number(outcome.waste.reworkFixUsd) || 0);
     tier2xOverpayUsd += Math.max(0, Number(outcome.waste.tier2xOverpayUsd) || 0);
+    cacheRebuildUsd += Math.max(0, Number(outcome.waste.cacheRebuildUsd) || 0);
+    cacheRebuildCount += Math.max(0, Number(outcome.waste.cacheRebuildCount) || 0);
     zeroDiffUsd += Math.max(0, Number(outcome.waste.zeroDiffUsd) || 0);
     totalWasteUsd += Math.max(0, Number(outcome.waste.totalUsd) || 0);
 
@@ -323,6 +339,8 @@ export function aggregateOutcomeMetrics(items = []) {
       errorUsd: roundUsd(errorUsd),
       reworkFixUsd: roundUsd(reworkFixUsd),
       tier2xOverpayUsd: roundUsd(tier2xOverpayUsd),
+      cacheRebuildUsd: roundUsd(cacheRebuildUsd),
+      cacheRebuildCount,
       zeroDiffUsd: roundUsd(zeroDiffUsd),
       totalUsd: roundedWasteTotal,
       pct: wastePct,

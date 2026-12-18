@@ -6,6 +6,7 @@ import {
   evaluateSessionReset,
   createOutcomeTracker,
   finalizeOutcome,
+  aggregateOutcomeMetrics,
   isVerifyCommand,
   isCommitCommand,
   isCommandOutputFailed,
@@ -121,7 +122,7 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     return bucket;
   }
 
-  let plannerSteps = 0, userTurns = 0, modelSwitches = 0, prevModel = '', grossLinesAdded = 0;
+  let plannerSteps = 0, userTurns = 0, modelSwitches = 0, modelSwitchCacheRebuilds = 0, prevModel = '', grossLinesAdded = 0;
   let totalInp = 0, totalCache = 0, totalOut = 0, currentWindow = 0, startWindow = 0, maxWindow = 0, windowSum = 0;
   let truncatedToolOutputs = 0, largeSpikeSteps = 0, errorSteps = 0, hookBlocks = 0, commandsRun = 0;
   let substantialReplies = 0, subagentCallsPending = 0, firstEditStep = 0, greenChecks = 0, gitCommits = 0;
@@ -210,7 +211,16 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
       const stepCost = calcStepCost(spec, tierThresh, inp, cache, out);
       const tierMult = win > tierThresh ? (spec.tieredMultiplier || 2.0) : 1.0;
       const overpay2xUsd = tierMult > 1.01 ? stepCost * (1 - 1 / tierMult) : 0;
-      outcomeTracker.recordStep({ stepCost, overpay2xUsd });
+      let cacheRebuildUsd = 0;
+      if (!isStaleParallelStep && switchedHere && !compactedHere && win > 60_000 && inp > 14_000) {
+        modelSwitchCacheRebuilds += 1;
+        const rebuildTokens = Math.min(inp, Math.max(inpCacheRebuild || 0, inp - 4_000));
+        if (rebuildTokens > 0) {
+          const cachedStepCost = calcStepCost(spec, tierThresh, inp - rebuildTokens, cache + rebuildTokens, out);
+          cacheRebuildUsd = Math.max(0, stepCost - cachedStepCost);
+        }
+      }
+      outcomeTracker.recordStep({ stepCost, overpay2xUsd, cacheRebuildUsd });
       const stepQuota = stepCost * (spec.quotaWeight || 1.0);
       const baseModel = getBaseModelName(spec.label);
       runningCumCost += stepCost;
@@ -472,9 +482,26 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     trigger: meta.trigger || { key: 'model:subagent', label: 'subagent', kind: 'model', mode: 'auto' },
   }));
 
+  const ownOutcome = finalizeOutcome(outcomeTracker, { totalCost: ownCost, userTurns, substantialReplies, commandsRun });
+  let outcome = ownOutcome;
+  if (subagents.length > 0) {
+    const merged = aggregateOutcomeMetrics([
+      { outcome: ownOutcome, cost: ownCost },
+      ...subagents.filter((a) => a?.outcome).map((a) => ({ outcome: a.outcome, cost: a.grandCost })),
+    ]);
+    outcome = {
+      ...merged,
+      checks: {
+        ...merged.checks,
+        unverified: merged.mode === 'code' && merged.checks.green === 0 && merged.checks.commits === 0,
+      },
+      interventions: userTurns,
+    };
+  }
+
   return {
     convId, plannerSteps, toolSummary: buildToolSummary(toolCounts), touchedFiles: touchedFiles.slice(0, 4),
-    grandSteps, userTurns, modelSwitches,
+    grandSteps, userTurns, modelSwitches, modelSwitchCacheRebuilds,
     byModel: [...byModel.values()].sort((a, b) => b.cost - a.cost),
     subByModel, subagents, triggerBreakdown: buildTriggerBreakdown(triggerMap), subagentTriggers,
     webSearch: {
@@ -498,6 +525,6 @@ export function analyzeConversation(convId, explicitTranscriptPath = '', pricing
     lastStepCost: lastPt ? lastPt.stepCost || 0 : 0,
     counterfactualMaxCost: kpi.counterfactualMaxCost, maxSpecLabel: kpi.maxSpec?.label || '',
     penalties: kpi.penalties, stepsPerUnit: kpi.stepsPerUnit, score: kpi.score, grade: kpi.grade, timeline, bgTimeline,
-    outcome: finalizeOutcome(outcomeTracker, { totalCost: ownCost, userTurns, substantialReplies, commandsRun }),
+    outcome,
   };
 }

@@ -160,6 +160,26 @@
       </div>
       <div class="cfg-row">
         <div class="cfg-label">
+          <span class="cfg-title" id="cfg-early-compact-lbl">Порог напоминания /compact</span>
+          <span class="cfg-hint" id="cfg-early-compact-hint">Строгий (110K) раньше ловит падение качества и переделки; обычный — 140K</span>
+        </div>
+        <select id="cfg-early-compact-mode" style="width:auto;min-width:170px;padding:5px 8px;border-radius:8px;font-size:11.5px">
+          <option value="strict">110K (строгий)</option>
+          <option value="standard">140K (обычный)</option>
+        </select>
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
+          <span class="cfg-title" id="cfg-model-switch-lbl">Защита кэша при смене модели</span>
+          <span class="cfg-hint" id="cfg-model-switch-hint">Предупредит, если частая смена модели в длинном чате сбрасывает кэш</span>
+        </div>
+        <label class="cfg-toggle">
+          <input type="checkbox" id="cfg-model-switch-guard" checked />
+          <span class="cfg-slider"></span>
+        </label>
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
           <span class="cfg-title" id="cfg-chat-warnings-lbl">Предупреждения в чате</span>
           <span class="cfg-hint" id="cfg-chat-warnings-hint">Показывать в ответах блоки BurnCap (WARNING/CAUTION про /compact и новый чат)</span>
         </div>

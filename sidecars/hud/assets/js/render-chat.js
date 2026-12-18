@@ -19,7 +19,7 @@ import { buildBreakdownCard } from './chart-helpers.js';
 import { buildPlotPoints, buildChartBlock } from './chart.js';
 import { buildHeroClusterHtml, buildTriggerCard } from './chat-widgets.js';
 import { buildLimitsCard, bindLimitsCard } from './limits-card.js';
-import { buildWasteBadgeHtml, buildOutcomeStripHtml, buildOutcomeDetailCardHtml } from './outcome-widgets.js';
+import { buildWasteBadgeHtml, buildOutcomeStripHtml, buildOutcomeDetailCardHtml, buildContextLeakBannerHtml } from './outcome-widgets.js';
 
 export function renderChat(data) {
   ui.lastChatData = data;
@@ -242,6 +242,7 @@ export function renderChat(data) {
         </div>
       </div>
       ${buildOutcomeStripHtml(s.outcome, fmtVal)}
+      ${buildContextLeakBannerHtml(s, s.outcome, fmtVal)}
     </div>`;
 
   const cardsById = {

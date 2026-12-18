@@ -115,6 +115,16 @@ export function applyStaticI18n() {
   setText('cfg-newchat-hint', 'newChatHint');
   setText('cfg-proj-budget-lbl', 'projBudgetLbl');
   setText('cfg-proj-budget-hint', 'projBudgetHint');
+  setText('cfg-early-compact-lbl', 'earlyCompactLbl');
+  setText('cfg-early-compact-hint', 'earlyCompactHint');
+  const ecSel = document.getElementById('cfg-early-compact-mode');
+  if (ecSel && ecSel.options.length >= 2) {
+    ecSel.options[0].textContent = tr('earlyCompactStrictOpt');
+    ecSel.options[1].textContent = tr('earlyCompactStandardOpt');
+    ecSel.value = ui.earlyCompactMode;
+  }
+  setText('cfg-model-switch-lbl', 'modelSwitchLbl');
+  setText('cfg-model-switch-hint', 'modelSwitchHint');
   setText('cfg-chat-warnings-lbl', 'chatWarningsLbl');
   setText('cfg-chat-warnings-hint', 'chatWarningsHint');
   setText('cfg-save', 'btnSave');

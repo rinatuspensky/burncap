@@ -13,9 +13,10 @@ import path from 'node:path';
 import { loadBurnCapSettings, getModelPricingInfo, evaluateSessionReset } from '../core/index.mjs';
 import { resolveTranscriptPath, readTranscriptStats } from './watchdog/transcript-stats.mjs';
 import { checkLargeUserPayload } from './watchdog/payload-guard.mjs';
-import { buildHardStopBanner, buildAlertInstruction } from './watchdog/messages.mjs';
+import { buildHardStopBanner, buildAlertInstruction, buildModelSwitchWarning } from './watchdog/messages.mjs';
 
 const YELLOW_RATIO = 0.7;
+const STRICT_YELLOW_RATIO = 0.55;
 const RED_RATIO = 0.95;
 const DEFAULT_TIERED_THRESHOLD = 200_000;
 const FLAT_RATE_THRESHOLD = 300_000;
@@ -139,6 +140,7 @@ try {
     endedWithBurnCapError,
     isFreshUserTurn,
     lastModel,
+    modelSwitchCacheRebuildsSinceCompact,
   } = readTranscriptStats(transcriptPath);
 
   // Use steps since last /compact checkpoint so /compact actually resets the step budget
@@ -155,6 +157,7 @@ try {
       lastCheckpointStep,
       lastHardStopUserStep: -1,
       lastHardStopAt: 0,
+      modelSwitchWarnedCount: 0,
     };
     state[convId] = prev;
     saveState(state);
@@ -196,7 +199,9 @@ try {
   const isCarbon = /carbon|opus/i.test(lastModel);
   const { tieredThreshold: modelThreshold, tieredMultiplier } = loadModelPricingInfo(lastModel);
   const hardStopWindow = tieredMultiplier > 1 ? modelThreshold : FLAT_RATE_THRESHOLD;
-  const yellowWindow = Math.round(hardStopWindow * YELLOW_RATIO);
+  const earlyCompactMode = burncapSettings.earlyCompactMode === 'standard' ? 'standard' : 'strict';
+  const yellowRatio = earlyCompactMode === 'standard' ? YELLOW_RATIO : STRICT_YELLOW_RATIO;
+  const yellowWindow = Math.round(hardStopWindow * yellowRatio);
   const redWindow = Math.round(hardStopWindow * RED_RATIO);
   const hardStopSteps = isHeavyModel ? HARD_STOP_STEPS_HEAVY : HARD_STOP_STEPS_LIGHT;
 
@@ -247,7 +252,7 @@ try {
   // If user ran /compact and window shrank below Yellow, reset tier & snooze
   if (!isHardStop && !isRed && !isYellow) {
     if (prev.tier !== 'none' && currentWindow < yellowWindow * 0.75) {
-      state[convId] = {
+      prev = {
         tier: 'none',
         steps: effectiveSteps,
         window: currentWindow,
@@ -256,9 +261,42 @@ try {
         lastCheckpointStep,
         lastHardStopUserStep: -1,
         lastHardStopAt: 0,
+        modelSwitchWarnedCount: prev.modelSwitchWarnedCount || 0,
       };
+      state[convId] = prev;
       saveState(state);
     }
+
+    // One-shot cache-rebuild guard when repeated model switches in a long window keep invalidating cache
+    const isBackgroundWakeupEarly = invocationNum === 0 && !isFreshUserTurn;
+    if (
+      !isBackgroundWakeupEarly &&
+      burncapSettings.modelSwitchGuardEnabled &&
+      burncapSettings.chatWarningsEnabled &&
+      modelSwitchCacheRebuildsSinceCompact >= 2 &&
+      (prev.modelSwitchWarnedCount || 0) < 2
+    ) {
+      state[convId] = {
+        ...prev,
+        lastCheckpointStep,
+        modelSwitchWarnedCount: modelSwitchCacheRebuildsSinceCompact,
+      };
+      saveState(state);
+      respond({
+        injectSteps: [
+          {
+            systemMessage: {
+              systemMessage: buildModelSwitchWarning({
+                currentWindow,
+                count: modelSwitchCacheRebuildsSinceCompact,
+              }),
+            },
+          },
+        ],
+      });
+      process.exit(0);
+    }
+
     respond({});
     process.exit(0);
   }
@@ -275,6 +313,7 @@ try {
     isHeavyModel,
     isCarbon,
     preferNewChat,
+    earlyCompactMode,
     sessionReset,
   };
 

@@ -15,6 +15,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   fileGuardEnabled: true,
   antiBloatGuardEnabled: true,
   thrashingGuardEnabled: true,
+  modelSwitchGuardEnabled: true,
+  earlyCompactMode: 'strict',
   chatWarningsEnabled: true,
   maxTextKb: 40,
   maxPdfMb: 2,
@@ -125,6 +127,9 @@ export function normalizeBurnCapSettings(raw) {
       typeof src.antiBloatGuardEnabled === 'boolean' ? src.antiBloatGuardEnabled : DEFAULT_SETTINGS.antiBloatGuardEnabled,
     thrashingGuardEnabled:
       typeof src.thrashingGuardEnabled === 'boolean' ? src.thrashingGuardEnabled : DEFAULT_SETTINGS.thrashingGuardEnabled,
+    modelSwitchGuardEnabled:
+      typeof src.modelSwitchGuardEnabled === 'boolean' ? src.modelSwitchGuardEnabled : DEFAULT_SETTINGS.modelSwitchGuardEnabled,
+    earlyCompactMode: src.earlyCompactMode === 'standard' ? 'standard' : 'strict',
     chatWarningsEnabled:
       typeof src.chatWarningsEnabled === 'boolean' ? src.chatWarningsEnabled : DEFAULT_SETTINGS.chatWarningsEnabled,
     maxTextKb: clampNum(src.maxTextKb, DEFAULT_SETTINGS.maxTextKb, 5, 2000, 0),

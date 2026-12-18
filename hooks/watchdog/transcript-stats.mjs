@@ -47,6 +47,7 @@ export function readTranscriptStats(transcriptPath) {
     isFreshUserTurn: false,
     predictedTurnDelta: 0,
     lastModel: '',
+    modelSwitchCacheRebuildsSinceCompact: 0,
   };
   if (!transcriptPath) return empty;
   try {
@@ -61,6 +62,8 @@ export function readTranscriptStats(transcriptPath) {
     let firstStepIndex = -1;
     let lastStepIndex = 0;
     let lastModel = '';
+    let prevModelSinceCompact = '';
+    let modelSwitchCacheRebuildsSinceCompact = 0;
     let lastType = '';
     let lastError = '';
     let turnStartWin = null;
@@ -91,6 +94,8 @@ export function readTranscriptStats(transcriptPath) {
           // /compact resets the active context window and step counter
           currentWindow = 0;
           plannerCallsSinceCompact = 0;
+          prevModelSinceCompact = '';
+          modelSwitchCacheRebuildsSinceCompact = 0;
           turnStartWin = null;
           turnDeltas.length = 0;
         } else if (obj.type === 'PLANNER_RESPONSE') {
@@ -100,7 +105,14 @@ export function readTranscriptStats(transcriptPath) {
           const think = Number(obj.thinking_tokens || 0);
           const win = inp + cache;
           if (win > 0) currentWindow = win;
-          if (obj.model) lastModel = String(obj.model);
+          const stepModel = obj.model ? String(obj.model) : '';
+          if (stepModel) {
+            if (prevModelSinceCompact && stepModel !== prevModelSinceCompact && win > 60_000 && inp > 14_000) {
+              modelSwitchCacheRebuildsSinceCompact += 1;
+            }
+            prevModelSinceCompact = stepModel;
+            lastModel = stepModel;
+          }
           totalProcessed += win + out + think;
           plannerCallsSinceCompact += 1;
         }
@@ -134,6 +146,7 @@ export function readTranscriptStats(transcriptPath) {
       isFreshUserTurn,
       predictedTurnDelta,
       lastModel,
+      modelSwitchCacheRebuildsSinceCompact,
     };
   } catch {
     return empty;
