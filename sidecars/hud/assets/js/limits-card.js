@@ -178,6 +178,18 @@ export function buildLimitsCard(d) {
         <label style="min-width:84px">${esc(tr('cal5h'))}</label>
         <label><input id="cal-cl-5h" class="limit-input" type="number" min="0" max="100" value="${cLeft5}" /> ${esc(tr('calLeft'))}</label>
         <label>${esc(tr('calResetsIn'))} ${durInputHtml('cal-cl-5h-t', 'claude', '5h', '—')}</label>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--border);padding-top:6px;margin-top:2px" title="${esc(tr('calPoolCapTip'))}">
+        <span style="font-size:1.05rem;color:var(--muted)">${esc(tr('calPoolCap'))}</span>
+        <button type="button" class="cfg-btn cal-plan-btn" data-plan="pro">${esc(tr('calPlanPro'))}</button>
+        <button type="button" class="cfg-btn cal-plan-btn" data-plan="ultra5">${esc(tr('calPlanUltra5'))}</button>
+        <button type="button" class="cfg-btn cal-plan-btn" data-plan="ultra20">${esc(tr('calPlanUltra20'))}</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:1.05rem">
+        <label>Gem 5ч <input id="cal-lim-g5" class="limit-input" style="width:52px" type="number" min="1" step="any" value="${lim.window5h}" /></label>
+        <label>7д <input id="cal-lim-g7" class="limit-input" style="width:58px" type="number" min="1" step="any" value="${lim.window7d}" /></label>
+        <label>Cl 5ч <input id="cal-lim-c5" class="limit-input" style="width:46px" type="number" min="1" step="any" value="${lim.claudeWindow5h || 14}" /></label>
+        <label>7д <input id="cal-lim-c7" class="limit-input" style="width:52px" type="number" min="1" step="any" value="${lim.claudeWindow7d || 50}" /></label>
         <button type="button" class="cfg-btn" id="btn-cal-apply" style="margin-left:auto;color:var(--text);border-color:var(--accent)">${esc(tr('calApply'))}</button>
       </div>
     </div>` : '';
@@ -221,6 +233,23 @@ export function bindLimitsCard(d) {
       else if (ui.lastTodayData) ui.onRenderToday(ui.lastTodayData);
     });
   }
+  const PLAN_PRESETS = {
+    pro: { g5: 150, g7: 1000, c5: 14, c7: 50 },
+    ultra5: { g5: 750, g7: 5000, c5: 70, c7: 250 },
+    ultra20: { g5: 3000, g7: 20000, c5: 280, c7: 1000 },
+  };
+  document.querySelectorAll('.cal-plan-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = PLAN_PRESETS[btn.dataset.plan];
+      if (!p) return;
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
+      setVal('cal-lim-g5', p.g5);
+      setVal('cal-lim-g7', p.g7);
+      setVal('cal-lim-c5', p.c5);
+      setVal('cal-lim-c7', p.c7);
+    });
+  });
+
   const calApplyBtn = document.getElementById('btn-cal-apply');
   if (calApplyBtn) {
     calApplyBtn.addEventListener('click', () => {
@@ -259,16 +288,53 @@ export function bindLimitsCard(d) {
       const w5List = d?.limits?.window5h?.byModel || [];
       const w7List = d?.limits?.window7d?.byModel || [];
       const MS_5H = 5 * 3600000, MS_7D = 7 * 24 * 3600000;
+      const parsePosNum = (id, fallback) => {
+        const n = Number(document.getElementById(id)?.value);
+        return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : fallback;
+      };
+      const curLim = getQuotaLimits(d?.quotaLimits);
+      const userEditedLim =
+        parsePosNum('cal-lim-g5', curLim.window5h) !== curLim.window5h ||
+        parsePosNum('cal-lim-g7', curLim.window7d) !== curLim.window7d ||
+        parsePosNum('cal-lim-c5', curLim.claudeWindow5h || 14) !== (curLim.claudeWindow5h || 14) ||
+        parsePosNum('cal-lim-c7', curLim.claudeWindow7d || 50) !== (curLim.claudeWindow7d || 50);
+
+      const inferLimitIfSameWin = (poolKey, winKey, newUsedPct, fallbackLim) => {
+        if (userEditedLim) return fallbackLim;
+        const prev = cal?.[poolKey]?.[winKey];
+        const resolvedCur = getResolvedWin(poolKey, winKey);
+        if (!prev || !prev.resetAt || nowSaveMs >= prev.resetAt || !prev.calibratedAt) return fallbackLim;
+        const deltaPct = newUsedPct - Number(prev.usedPct || 0);
+        if (deltaPct < 3) return fallbackLim;
+        const curUsedPct = Number(resolvedCur?.usedPct);
+        const estDeltaPct = Number.isFinite(curUsedPct) ? curUsedPct - Number(prev.usedPct || 0) : 0;
+        if (estDeltaPct <= 0) return fallbackLim;
+        const deltaQuota = (estDeltaPct / 100) * fallbackLim;
+        const inferred = Math.round((deltaQuota / (deltaPct / 100)) * 10) / 10;
+        return inferred >= 5 && inferred <= 50000 ? inferred : fallbackLim;
+      };
+
+      const g5Used = 100 - clampPct(document.getElementById('cal-gem-5h')?.value);
+      const g7Used = 100 - clampPct(document.getElementById('cal-gem-7d')?.value);
+      const c5Used = 100 - clampPct(document.getElementById('cal-cl-5h')?.value);
+      const c7Used = 100 - clampPct(document.getElementById('cal-cl-7d')?.value);
+
+      const nextQuotaLimits = {
+        window5h: inferLimitIfSameWin('gemini', '5h', g5Used, parsePosNum('cal-lim-g5', curLim.window5h || 150)),
+        window7d: inferLimitIfSameWin('gemini', '7d', g7Used, parsePosNum('cal-lim-g7', curLim.window7d || 1000)),
+        claudeWindow5h: inferLimitIfSameWin('claude', '5h', c5Used, parsePosNum('cal-lim-c5', curLim.claudeWindow5h || 14)),
+        claudeWindow7d: inferLimitIfSameWin('claude', '7d', c7Used, parsePosNum('cal-lim-c7', curLim.claudeWindow7d || 50)),
+      };
       savePoolCal({
         gemini: {
-          '5h': { usedPct: 100 - clampPct(document.getElementById('cal-gem-5h')?.value), base: sumPool('gemini', w5List), resetAt: toResetAt('cal-gem-5h-t', MS_5H), calibratedAt: nowSaveMs },
-          '7d': { usedPct: 100 - clampPct(document.getElementById('cal-gem-7d')?.value), base: sumPool('gemini', w7List), resetAt: toResetAt('cal-gem-7d-t', MS_7D), calibratedAt: nowSaveMs },
+          '5h': { usedPct: g5Used, base: sumPool('gemini', w5List), resetAt: toResetAt('cal-gem-5h-t', MS_5H), calibratedAt: nowSaveMs },
+          '7d': { usedPct: g7Used, base: sumPool('gemini', w7List), resetAt: toResetAt('cal-gem-7d-t', MS_7D), calibratedAt: nowSaveMs },
         },
         claude: {
-          '5h': { usedPct: 100 - clampPct(document.getElementById('cal-cl-5h')?.value), base: sumPool('claude', w5List), resetAt: toResetAt('cal-cl-5h-t', MS_5H), calibratedAt: nowSaveMs },
-          '7d': { usedPct: 100 - clampPct(document.getElementById('cal-cl-7d')?.value), base: sumPool('claude', w7List), resetAt: toResetAt('cal-cl-7d-t', MS_7D), calibratedAt: nowSaveMs },
+          '5h': { usedPct: c5Used, base: sumPool('claude', w5List), resetAt: toResetAt('cal-cl-5h-t', MS_5H), calibratedAt: nowSaveMs },
+          '7d': { usedPct: c7Used, base: sumPool('claude', w7List), resetAt: toResetAt('cal-cl-7d-t', MS_7D), calibratedAt: nowSaveMs },
         },
-      });
+      }, nextQuotaLimits);
       ui.showLimitCfg = false;
       if (ui.activeTab === 'chat' && ui.lastChatData) ui.onRenderChat(ui.lastChatData);
       else if (ui.lastTodayData) ui.onRenderToday(ui.lastTodayData);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MS_5H, MS_7D, getModelPool, resolvePoolWindows } from '../core/quota-windows.mjs';
+import { MS_5H, MS_7D, getModelPool, inferCalibratedPoolLimit, resolvePoolWindows } from '../core/quota-windows.mjs';
+import { loadPricing, getModelSpec } from '../hooks/cost/pricing.mjs';
 
 const H = 3600 * 1000;
 const D = 24 * H;
@@ -150,4 +151,56 @@ test('quota-windows: claude pool uses separate claudeWindow5h/claudeWindow7d lim
   assert.equal(res.pools.claude['7d'].usedPct, 14); // 7 / 50 = 14%
   assert.equal(res.pools.gemini['5h'].usedPct, 10); // 15 / 150 = 10%
   assert.equal(res.pools.gemini['7d'].usedPct, 1.5); // 15 / 1000 = 1.5%
+});
+
+test('quota-windows & pricing: Helium, Argon, Orchestrator and Claude Medium/High/Max resolve cleanly', () => {
+  assert.equal(getModelPool('Gemini Helium (Med)'), 'gemini');
+  assert.equal(getModelPool('helium-xhigh'), 'gemini');
+  assert.equal(getModelPool('Gemini 4 Argon (High)'), 'gemini');
+  assert.equal(getModelPool('Orchestrator'), 'gemini');
+  assert.equal(getModelPool('Claude Opus 5.5 (Med)'), 'claude');
+
+  const pricing = loadPricing();
+  const hel = getModelSpec(pricing, 'gemini-helium-medium');
+  assert.equal(hel.isFallback, false);
+  assert.equal(hel.quotaWeight, 0.5);
+
+  const helFallback = getModelSpec(pricing, 'helium-xhigh');
+  assert.equal(helFallback.label, 'Gemini Helium (XHigh)');
+  assert.equal(helFallback.quotaWeight, 0.8);
+
+  const opusMed = getModelSpec(pricing, 'claude-opus-5-5-medium');
+  assert.equal(opusMed.isFallback, false);
+  assert.equal(opusMed.quotaWeight, 4);
+
+  const sonMed = getModelSpec(pricing, 'claude-sonnet-5-5-medium');
+  assert.equal(sonMed.isFallback, false);
+  assert.equal(sonMed.quotaWeight, 2.3);
+
+  const orch = getModelSpec(pricing, 'orchestrator-medium');
+  assert.equal(orch.label, 'Gemini 4 Neon (Med)');
+
+  // Vendor-based pool routing: unknown future Google codename stays in gemini, third-party goes to claude
+  assert.equal(getModelPool('Gemini 5 Krypton'), 'gemini');
+  assert.equal(getModelPool('Future Antigravity Model', { openrouterId: 'google/future-model' }), 'gemini');
+  assert.equal(getModelPool('Custom Partner Model', { openrouterId: 'anthropic/claude-6' }), 'claude');
+  assert.equal(getModelPool('o3-pro'), 'claude');
+
+  // Auto-calibrated pool limit inference within the same active window
+  const inferred = inferCalibratedPoolLimit({
+    prevCal: { usedPct: 12, resetAt: T0 + 4 * D, calibratedAt: T0 },
+    newUsedPct: 30,
+    deltaQuota: 360,
+    nowMs: T0 + 2 * D,
+  });
+  assert.equal(inferred, 2000);
+  assert.equal(
+    inferCalibratedPoolLimit({
+      prevCal: { usedPct: 12, resetAt: T0 + 4 * D, calibratedAt: T0 },
+      newUsedPct: 13,
+      deltaQuota: 10,
+      nowMs: T0 + 2 * D,
+    }),
+    null,
+  );
 });

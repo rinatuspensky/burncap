@@ -10,16 +10,40 @@ export const MS_7D = 7 * 24 * 3600 * 1000;
 const POOLS = ['gemini', 'claude'];
 const WINDOWS = ['5h', '7d'];
 
+const THIRD_PARTY_VENDOR_RE =
+  /\b(claude|anthropic|opus|sonnet|haiku|openai|gpt|codex|o1|o3|o4|grok|x-ai|deepseek|qwen|mistral|llama)\b/i;
+
 /**
- * Maps a model name to its subscription quota pool ('gemini' or 'claude').
+ * Maps a model name (and optional pricing spec) to its subscription quota pool ('gemini' or 'claude')
+ * by vendor rather than a brittle list of model codenames.
  * @param {string} modelName
+ * @param {{ openrouterId?: string, pool?: string } | null} [spec]
  * @returns {'gemini' | 'claude'}
  */
-export function getModelPool(modelName) {
+export function getModelPool(modelName, spec = null) {
+  if (spec?.pool === 'gemini' || spec?.pool === 'claude') return spec.pool;
+  const vendorId = String(spec?.openrouterId || '').toLowerCase();
+  if (vendorId.startsWith('google/')) return 'gemini';
+  if (vendorId && vendorId.includes('/')) return 'claude';
+
   const s = String(modelName || '').toLowerCase();
-  return s.includes('gemini') || s.includes('neon') || s.includes('hydrogen') || s.includes('carbon')
-    ? 'gemini'
-    : 'claude';
+  if (THIRD_PARTY_VENDOR_RE.test(s)) return 'claude';
+  return 'gemini';
+}
+
+/**
+ * Infers real pool capacity when the user re-calibrates within the same active window.
+ * Returns null if delta is too small (<3%) or window changed.
+ */
+export function inferCalibratedPoolLimit({ prevCal, newUsedPct, deltaQuota, nowMs }) {
+  if (!prevCal || !prevCal.resetAt || nowMs >= prevCal.resetAt) return null;
+  if (!prevCal.calibratedAt || nowMs <= prevCal.calibratedAt) return null;
+  const deltaPct = Number(newUsedPct) - Number(prevCal.usedPct || 0);
+  if (!Number.isFinite(deltaPct) || deltaPct < 3) return null;
+  const q = Number(deltaQuota);
+  if (!Number.isFinite(q) || q <= 0) return null;
+  const inferred = Math.round((q / (deltaPct / 100)) * 10) / 10;
+  return inferred >= 5 && inferred <= 50000 ? inferred : null;
 }
 
 function clampPct(val) {

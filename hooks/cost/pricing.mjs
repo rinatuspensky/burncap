@@ -32,17 +32,31 @@ export function getModelSpec(pricing, modelId) {
     ? 'xhigh'
     : id.includes('high')
       ? 'high'
-      : id.includes('low')
-        ? 'low'
-        : 'medium';
+      : id.includes('minimal')
+        ? 'minimal'
+        : id.includes('low')
+          ? 'low'
+          : 'medium';
+  const claudeLevel = id.includes('max') || id.includes('xhigh')
+    ? 'max'
+    : level === 'minimal'
+      ? 'low'
+      : level;
 
   let matched = null;
-  if (id.includes('opus')) matched = pricing.models['claude-opus-5-5-low'];
-  else if (id.includes('sonnet')) matched = pricing.models['claude-sonnet-5-5-low'];
-  else if (id.includes('carbon')) matched = pricing.models[`gemini-4-carbon-${level}`] || pricing.models['gemini-4-carbon-medium'];
-  else if (id.includes('argon')) matched = pricing.models[`gemini-4-argon-${level}`] || pricing.models['gemini-4-argon-medium'];
-  else if (id.includes('neon')) matched = pricing.models[`gemini-4-neon-${level}`] || pricing.models['gemini-4-neon-medium'];
-  else if (id.includes('hydrogen')) {
+  if (id.includes('opus')) {
+    matched = pricing.models[`claude-opus-5-5-${claudeLevel}`] || pricing.models['claude-opus-5-5-medium'] || pricing.models['claude-opus-5-5-low'];
+  } else if (id.includes('sonnet')) {
+    matched = pricing.models[`claude-sonnet-5-5-${claudeLevel}`] || pricing.models['claude-sonnet-5-5-medium'] || pricing.models['claude-sonnet-5-5-low'];
+  } else if (id.includes('carbon')) {
+    matched = pricing.models[`gemini-4-carbon-${level}`] || pricing.models['gemini-4-carbon-medium'];
+  } else if (id.includes('argon')) {
+    matched = pricing.models[`gemini-4-argon-${level}`] || pricing.models['gemini-4-argon-medium'];
+  } else if (id.includes('neon') || id.includes('orchestrator')) {
+    matched = pricing.models[`gemini-4-neon-${level}`] || pricing.models['gemini-4-neon-medium'];
+  } else if (id.includes('helium')) {
+    matched = pricing.models[`gemini-helium-${level}`] || pricing.models['gemini-helium-medium'];
+  } else if (id.includes('hydrogen')) {
     matched =
       pricing.models[`gemini-4-hydrogen-${level}`] ||
       pricing.models[`gemini-4-hydrogen-tiered-${level}`] ||

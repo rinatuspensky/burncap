@@ -298,7 +298,10 @@ export function getTodayData(brainDir, annotationsDir, settingsPath, opts = {}) 
         const chatRowToday = buildChatRow(d.name, title, daySlice, stats, workspace, { outcomeSummary, outcome });
         const chatRow7d = buildChatRow(d.name, title, weekSlice, stats, workspace, { outcomeSummary, outcome });
         const steps7d = [];
-        for (const p of stats.timeline || []) {
+        const ownParallelSteps = Array.isArray(stats.bgTimeline)
+          ? stats.bgTimeline.filter((p) => p && p.convId === d.name && p.source === 'parallel')
+          : [];
+        for (const p of [...(stats.timeline || []), ...ownParallelSteps]) {
           const stepMs = p.ts ? Date.parse(p.ts) : NaN;
           const effMs = Number.isFinite(stepMs) ? stepMs : st.mtimeMs;
           if (effMs < cutoff7d) continue;

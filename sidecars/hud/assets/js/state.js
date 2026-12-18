@@ -196,9 +196,12 @@ export function getQuotaLimits(defaults) {
   return { window5h: def5, window7d: def7, claudeWindow5h: defC5, claudeWindow7d: defC7 };
 }
 
+const THIRD_PARTY_VENDOR_RE =
+  /\b(claude|anthropic|opus|sonnet|haiku|openai|gpt|codex|o1|o3|o4|grok|x-ai|deepseek|qwen|mistral|llama)\b/i;
+
 export function getModelPool(name) {
   const s = String(name || '').toLowerCase();
-  return (s.includes('gemini') || s.includes('neon') || s.includes('hydrogen') || s.includes('carbon')) ? 'gemini' : 'claude';
+  return THIRD_PARTY_VENDOR_RE.test(s) ? 'claude' : 'gemini';
 }
 
 export function getPoolCal() {
@@ -206,11 +209,17 @@ export function getPoolCal() {
   return readJsonStorage('chat_cost_hud_pool_cal_v1', {});
 }
 
-export function savePoolCal(cal) {
+export function savePoolCal(cal, quotaLimits = null) {
   ui.memoryPoolCal = cal;
   try { localStorage.setItem('chat_cost_hud_pool_cal_v1', JSON.stringify(cal)); } catch {}
+  const patch = { poolCalibration: cal };
+  if (quotaLimits && typeof quotaLimits === 'object') {
+    ui.memoryQuotaLimits = quotaLimits;
+    try { localStorage.setItem('chat_cost_hud_quota_limits_v1', JSON.stringify(quotaLimits)); } catch {}
+    patch.quotaLimits = quotaLimits;
+  }
   if (ui.lastTodayData?.limits) ui.lastTodayData.limits.pools = null;
-  persistServerPrefs({ poolCalibration: cal }).then(() => ui.onRefresh());
+  persistServerPrefs(patch).then(() => ui.onRefresh());
 }
 
 export function syncPoolCalFromToday(todayData) {
