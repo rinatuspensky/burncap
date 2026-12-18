@@ -81,6 +81,8 @@ export function applyStaticI18n() {
   setText('cfg-lang-label', 'langLabel');
   setText('cfg-lang-hint', 'langHint');
   setText('cfg-theme-label', 'themeLabel');
+  setText('cfg-fontsize-label', 'fontSizeLabel');
+  setText('cfg-fontsize-hint', 'fontSizeHint');
   setText('cfg-order-label', 'cardOrderLabel');
   setText('cfg-order-hint', 'cardOrderHint');
   setText('btn-reset-card-order', 'btnResetOrder');
@@ -95,6 +97,16 @@ export function applyStaticI18n() {
     lmSel.options[0].textContent = tr('layout1Col');
     lmSel.options[1].textContent = tr('layoutBento');
     lmSel.value = ui.layoutMode;
+  }
+  const fsSel = document.getElementById('cfg-font-size');
+  if (fsSel && fsSel.options.length >= 6) {
+    fsSel.options[0].textContent = tr('fontSizeAuto');
+    fsSel.options[1].textContent = tr('fontSize12');
+    fsSel.options[2].textContent = tr('fontSize14');
+    fsSel.options[3].textContent = tr('fontSize16');
+    fsSel.options[4].textContent = tr('fontSize18');
+    fsSel.options[5].textContent = tr('fontSize20');
+    fsSel.value = ui.fontSizeMode;
   }
   const lSel = document.getElementById('cfg-lang');
   if (lSel) lSel.value = ui.currentLang;

@@ -70,6 +70,7 @@ export const ui = {
   lastHostTheme: null,
   lastThemeSig: '',
   themeMode: readStorage('chat_cost_hud_theme_v1', 'auto'),
+  fontSizeMode: readStorage('chat_cost_hud_font_size_v1', 'auto'),
   chartView: savedView,
   chartMode: savedMode,
   showLimitCfg: false,

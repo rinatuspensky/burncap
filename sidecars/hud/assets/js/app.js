@@ -271,6 +271,16 @@ if (themeSelectEl) {
   });
 }
 
+const fontSizeSelectEl = document.getElementById('cfg-font-size');
+if (fontSizeSelectEl) {
+  fontSizeSelectEl.value = ui.fontSizeMode;
+  fontSizeSelectEl.addEventListener('change', () => {
+    ui.fontSizeMode = fontSizeSelectEl.value || 'auto';
+    try { localStorage.setItem('chat_cost_hud_font_size_v1', ui.fontSizeMode); } catch {}
+    applyHostTheme(ui.lastHostTheme);
+  });
+}
+
 const resetOrderBtnEl = document.getElementById('btn-reset-card-order');
 if (resetOrderBtnEl) {
   resetOrderBtnEl.addEventListener('click', () => {

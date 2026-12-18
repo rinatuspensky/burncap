@@ -72,8 +72,11 @@ export function applyHostTheme(theme) {
   const fgHex = seed?.fg || fallbackFg;
   const accHex = seed?.accent || fallbackAccent;
 
-  const fontScale = computeFontScale(ui.lastHostTheme?.fontSize);
-  const sig = `${ui.themeMode}|${prefersLight ? 'L' : 'D'}|${bgHex}|${fgHex}|${accHex}|${fontScale}`;
+  const effectiveFontSize = ui.fontSizeMode && ui.fontSizeMode !== 'auto'
+    ? Number(ui.fontSizeMode)
+    : ui.lastHostTheme?.fontSize;
+  const fontScale = computeFontScale(effectiveFontSize);
+  const sig = `${ui.themeMode}|${ui.fontSizeMode}|${prefersLight ? 'L' : 'D'}|${bgHex}|${fgHex}|${accHex}|${fontScale}`;
   const hintEl = document.getElementById('cfg-theme-active-hint');
   if (hintEl) {
     const hostName = (prefersLight ? ui.lastHostTheme?.presetLight : ui.lastHostTheme?.presetDark) || (prefersLight ? tr('themeLight') : tr('themeDark'));
