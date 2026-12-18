@@ -79,7 +79,7 @@ export function renderChat(data) {
     if (s.routingSavingsUsd >= 0.01 && s.byModel.length > 1) {
       savParts.push(`<span>${esc(tr('savRouting', fmtVal(s.routingSavingsUsd)))}</span>`);
     }
-    if ((s.hookBlocks || 0) > 0) {
+    if (totalSav >= 0.01 && (s.hookBlocks || 0) > 0) {
       savParts.push(`<span>🛡 <strong>${esc(tr('savStopsShort'))}:</strong> ${s.hookBlocks}</span>`);
     }
   }

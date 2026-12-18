@@ -95,7 +95,7 @@ export const RU_DICT = {
   toNewChat: '(пора новый чат)',
   toNewChatReason: (reason) => `(пора новый чат: ${reason})`,
   newChatReasonCompacts: (c) => `${c} ${pluralRu(c, 'сжатие', 'сжатия', 'сжатий')}`,
-  newChatReasonVolume: (v) => `объём ${v}`,
+  newChatReasonVolume: (v) => `прогнано ${v}`,
   toTier: (m) => `(до порога ${m}x)`,
   yellowZoneTip: (k) => `${k} — жёлтая зона (70%)`,
   tierLbl: 'Множитель цены',
