@@ -7,6 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_LANG, normalizeLang } from './i18n.mjs';
+import {
+  DEFAULT_GUARD_MODES,
+  GUARD_IDS,
+  GUARD_MODES,
+  normalizeGuardModes,
+} from './guard-modes.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const SETTINGS_FILE = path.resolve(__dirname, '..', 'settings.json');
@@ -16,6 +22,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   antiBloatGuardEnabled: true,
   thrashingGuardEnabled: true,
   modelSwitchGuardEnabled: true,
+  guardModes: DEFAULT_GUARD_MODES,
+  enableModelDiet: false,
   earlyCompactMode: 'strict',
   chatWarningsEnabled: true,
   maxTextKb: 40,
@@ -120,15 +128,15 @@ function normalizeCardOrder(raw) {
 
 export function normalizeBurnCapSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
+  const guardModes = normalizeGuardModes(src.guardModes, src);
   return {
-    fileGuardEnabled:
-      typeof src.fileGuardEnabled === 'boolean' ? src.fileGuardEnabled : DEFAULT_SETTINGS.fileGuardEnabled,
-    antiBloatGuardEnabled:
-      typeof src.antiBloatGuardEnabled === 'boolean' ? src.antiBloatGuardEnabled : DEFAULT_SETTINGS.antiBloatGuardEnabled,
-    thrashingGuardEnabled:
-      typeof src.thrashingGuardEnabled === 'boolean' ? src.thrashingGuardEnabled : DEFAULT_SETTINGS.thrashingGuardEnabled,
+    fileGuardEnabled: guardModes.fileGuard !== 'off',
+    antiBloatGuardEnabled: guardModes.antiBloatGuard !== 'off',
+    thrashingGuardEnabled: guardModes.thrashingGuard !== 'off',
     modelSwitchGuardEnabled:
       typeof src.modelSwitchGuardEnabled === 'boolean' ? src.modelSwitchGuardEnabled : DEFAULT_SETTINGS.modelSwitchGuardEnabled,
+    guardModes,
+    enableModelDiet: typeof src.enableModelDiet === 'boolean' ? src.enableModelDiet : DEFAULT_SETTINGS.enableModelDiet,
     earlyCompactMode: src.earlyCompactMode === 'standard' ? 'standard' : 'strict',
     chatWarningsEnabled:
       typeof src.chatWarningsEnabled === 'boolean' ? src.chatWarningsEnabled : DEFAULT_SETTINGS.chatWarningsEnabled,
@@ -161,7 +169,40 @@ export function loadBurnCapSettings(settingsPath = process.env.BURNCAP_SETTINGS_
 
 export function saveBurnCapSettings(patch, settingsPath = SETTINGS_FILE) {
   const current = loadBurnCapSettings(settingsPath);
-  const next = normalizeBurnCapSettings({ ...current, ...(patch && typeof patch === 'object' ? patch : {}) });
+  const safePatch = patch && typeof patch === 'object' ? patch : {};
+  const mergedGuardModes = { ...current.guardModes };
+  const patchModes =
+    safePatch.guardModes && typeof safePatch.guardModes === 'object' && !Array.isArray(safePatch.guardModes)
+      ? safePatch.guardModes
+      : null;
+
+  for (const id of GUARD_IDS) {
+    if (patchModes && typeof patchModes[id] === 'string' && GUARD_MODES.includes(patchModes[id])) {
+      mergedGuardModes[id] = patchModes[id];
+    }
+  }
+
+  // Legacy boolean compatibility when caller omits guardModes for that guard
+  const legacyPairs = [
+    ['fileGuard', 'fileGuardEnabled'],
+    ['antiBloatGuard', 'antiBloatGuardEnabled'],
+    ['thrashingGuard', 'thrashingGuardEnabled'],
+  ];
+  for (const [guardId, flagKey] of legacyPairs) {
+    if (patchModes && typeof patchModes[guardId] === 'string' && GUARD_MODES.includes(patchModes[guardId])) continue;
+    if (typeof safePatch[flagKey] !== 'boolean') continue;
+    if (safePatch[flagKey] === false) {
+      mergedGuardModes[guardId] = 'off';
+    } else if (mergedGuardModes[guardId] === 'off') {
+      mergedGuardModes[guardId] = 'block';
+    }
+  }
+
+  const next = normalizeBurnCapSettings({
+    ...current,
+    ...safePatch,
+    guardModes: mergedGuardModes,
+  });
   const tmpFile = `${settingsPath}.${process.pid}.${Date.now()}.tmp`;
   try {
     fs.writeFileSync(tmpFile, JSON.stringify(next, null, 2) + '\n', 'utf8');

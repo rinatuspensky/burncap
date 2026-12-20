@@ -27,6 +27,7 @@ const {
   loadBurnCapSettings,
   saveBurnCapSettings,
   DEFAULT_SETTINGS,
+  readGuardStats24h,
   syncPricingFromOpenRouter,
   loadPricing,
   getModelPricingInfo,
@@ -106,6 +107,7 @@ function buildChatPayload({ agentId, isAuto, targetId, activeTitle, recent, stat
 export function createHudServer(options = {}) {
   const port = Number(options.port ?? PORT);
   const settingsPath = options.settingsPath || undefined;
+  const guardEventsPath = options.guardEventsPath || undefined;
   const liveQuotaFetcher = typeof options.liveQuotaFetcher === 'function' ? options.liveQuotaFetcher : fetchLiveAntigravityQuota;
   const allowNoAuth = options.allowNoAuth === true;
   const osAdapter = options.osAdapter || DEFAULT_OS;
@@ -275,6 +277,7 @@ export function createHudServer(options = {}) {
         sendJson(res, {
           settings: loadBurnCapSettings(settingsPath),
           defaults: DEFAULT_SETTINGS,
+          guardStats24h: readGuardStats24h(guardEventsPath),
           pricingMeta: { syncedAt: pricing?.syncedAt || null, syncedFrom: pricing?.syncedFrom || null, modelsCount: Object.keys(pricing?.models || {}).length },
           theme: getTheme(),
         });

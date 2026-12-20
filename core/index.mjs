@@ -14,6 +14,18 @@ export {
   saveBurnCapSettings,
 } from './settings.mjs';
 
+export {
+  GUARD_IDS,
+  GUARD_MODES,
+  DEFAULT_GUARD_MODES,
+  DEFAULT_GUARD_EVENTS_FILE,
+  normalizeGuardMode,
+  normalizeGuardModes,
+  resolveGuardMode,
+  recordGuardEvent,
+  readGuardStats24h,
+} from './guard-modes.mjs';
+
 export { syncPricingFromOpenRouter } from './sync-pricing.mjs';
 export { MS_5H, MS_7D, getModelPool, resolvePoolWindows } from './quota-windows.mjs';
 export {

@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadBurnCapSettings } from '../core/settings.mjs';
+import { resolveGuardMode, recordGuardEvent } from '../core/guard-modes.mjs';
 
 export const SOFT_EDIT_THRESHOLD = 3;
 export const DIAGNOSE_EDIT_THRESHOLD = 4;
@@ -129,15 +130,21 @@ function extractErrorSnippet(input) {
   return (errLine || lines[lines.length - 1] || '').slice(0, 220);
 }
 
+function appendSoftWarning(c, msg) {
+  if (!msg) return;
+  c.pendingSoftWarning = c.pendingSoftWarning ? `${c.pendingSoftWarning}\n${msg}` : msg;
+}
+
 /**
  * Handles PreToolUse for Thrashing Guard.
  * @param {object} input
- * @param {{ settings?: object, stateFile?: string, now?: number }} [opts]
+ * @param {{ settings?: object, stateFile?: string, eventsFile?: string, now?: number, skipLog?: boolean }} [opts]
  * @returns {{ decision: 'allow'|'deny'|'force_ask', reason?: string }}
  */
 export function handleThrashingPreTool(input, opts = {}) {
   const settings = opts.settings || loadBurnCapSettings();
-  if (!settings?.thrashingGuardEnabled) return { decision: 'allow' };
+  const guardMode = resolveGuardMode(settings, 'thrashingGuard');
+  if (guardMode === 'off') return { decision: 'allow' };
 
   const stateFile = opts.stateFile || DEFAULT_STATE_FILE;
   const now = opts.now ?? Date.now();
@@ -148,6 +155,18 @@ export function handleThrashingPreTool(input, opts = {}) {
 
   const state = loadState(stateFile);
   const c = getConvState(state, convId);
+  const logOpts = { eventsFile: opts.eventsFile, now, skipLog: opts.skipLog };
+
+  const emitGuard = (decision, reason, rule) => {
+    if (guardMode === 'warn') {
+      recordGuardEvent({ guard: 'thrashingGuard', mode: 'warn', action: 'warn', rule }, logOpts);
+      appendSoftWarning(c, reason);
+      saveState(stateFile, state);
+      return { decision: 'allow' };
+    }
+    recordGuardEvent({ guard: 'thrashingGuard', mode: 'block', action: 'block', rule }, logOpts);
+    return { decision, reason };
+  };
 
   // 1. Check command streak before running another command
   if (toolName === 'run_command') {
@@ -155,41 +174,45 @@ export function handleThrashingPreTool(input, opts = {}) {
     const isTestCmd = TEST_OR_RESET_CMD_RE.test(cmd);
     if (isTestCmd && c.failedTestStreak >= FAILED_TEST_HARD) {
       const snip = c.lastErrorSnippet ? ` (${c.lastErrorSnippet})` : '';
-      return {
-        decision: 'force_ask',
-        reason: en
+      return emitGuard(
+        'force_ask',
+        en
           ? `[burncap-thrashing] ${c.failedTestStreak} consecutive failed test runs${snip}. Confirm before retrying again, or pause to rethink the root cause.`
           : `[burncap-thrashing] ${c.failedTestStreak} падений тестов подряд${snip}. Подтверди, если точно нужно запускать снова, или остановись и перепроверь причину.`,
-      };
+        'failed_test_hard',
+      );
     }
     if (isTestCmd && c.failedTestStreak === FAILED_TEST_DIAGNOSE) {
       c.failedTestStreak += 1;
       saveState(stateFile, state);
-      return {
-        decision: 'deny',
-        reason: en
+      return emitGuard(
+        'deny',
+        en
           ? `[burncap-thrashing] ${FAILED_TEST_DIAGNOSE} consecutive test failures. Stop retrying blindly — summarize the root-cause hypothesis and propose 1–2 concrete options to the user.`
           : `[burncap-thrashing] ${FAILED_TEST_DIAGNOSE} падений тестов подряд. Остановись: не перезапускай вслепую — сформулируй гипотезу первопричины и предложи 1–2 варианта решения.`,
-      };
+        'failed_test_diagnose',
+      );
     }
     if (c.consecutiveErrorStreak >= CONSECUTIVE_ERR_HARD) {
       const snip = c.lastErrorSnippet ? ` (${c.lastErrorSnippet})` : '';
-      return {
-        decision: 'force_ask',
-        reason: en
+      return emitGuard(
+        'force_ask',
+        en
           ? `[burncap-thrashing] ${c.consecutiveErrorStreak} consecutive failing commands${snip}. Confirm before running another command.`
           : `[burncap-thrashing] ${c.consecutiveErrorStreak} падающих команд подряд${snip}. Подтверди перед следующим запуском.`,
-      };
+        'consecutive_err_hard',
+      );
     }
     if (c.consecutiveErrorStreak === CONSECUTIVE_ERR_DIAGNOSE) {
       c.consecutiveErrorStreak += 1;
       saveState(stateFile, state);
-      return {
-        decision: 'deny',
-        reason: en
+      return emitGuard(
+        'deny',
+        en
           ? `[burncap-thrashing] ${CONSECUTIVE_ERR_DIAGNOSE} consecutive failing commands. Stop looping, inspect the error carefully, and change strategy.`
           : `[burncap-thrashing] ${CONSECUTIVE_ERR_DIAGNOSE} падающих команд подряд. Останови цикл, разбери ошибку и смени подход.`,
-      };
+        'consecutive_err_diagnose',
+      );
     }
     return { decision: 'allow' };
   }
@@ -216,30 +239,35 @@ export function handleThrashingPreTool(input, opts = {}) {
   if (nextCount >= HARD_EDIT_THRESHOLD || recentCount >= RECENT_HARD_EDITS) {
     saveState(stateFile, state);
     const snip = c.lastErrorSnippet ? ` — ${c.lastErrorSnippet}` : '';
-    return {
-      decision: 'force_ask',
-      reason: en
+    return emitGuard(
+      'force_ask',
+      en
         ? `[burncap-thrashing] \`${base}\` edited ${nextCount}× in a row (${recentCount}× in 15m) without a green check${snip}. Approve only if you want to continue editing.`
         : `[burncap-thrashing] Файл \`${base}\` правится уже ${nextCount}-й раз подряд (${recentCount}× за 15 мин) без зелёной проверки${snip}. Подтверди, если точно нужно продолжать.`,
-    };
+      'file_edit_hard',
+    );
   }
 
   // Stage 2: diagnose stop (deny)
   if (nextCount === DIAGNOSE_EDIT_THRESHOLD || recentCount === RECENT_DIAGNOSE_EDITS) {
     saveState(stateFile, state);
-    return {
-      decision: 'deny',
-      reason: en
+    return emitGuard(
+      'deny',
+      en
         ? `[burncap-thrashing] \`${base}\` edited ${nextCount}× without passing tests/build. Stop editing blindly: run a targeted test or step back and verify your root-cause hypothesis.`
         : `[burncap-thrashing] Файл \`${base}\` правится уже ${nextCount}-й раз без зелёных тестов/сборки. Останови правки: прогони точечный тест или перепроверь гипотезу причины.`,
-    };
+      'file_edit_diagnose',
+    );
   }
 
   // Stage 1: soft warning queued for next PreInvocation
   if (nextCount === SOFT_EDIT_THRESHOLD || recentCount === RECENT_SOFT_EDITS) {
-    c.pendingSoftWarning = en
-      ? `BURNCAP THRASHING WARNING: \`${base}\` has been edited ${nextCount}× without a passing test/check. Run a targeted test or verify your root-cause hypothesis before editing again.`
-      : `BURNCAP ПРЕДУПРЕЖДЕНИЕ: файл \`${base}\` правлен уже ${nextCount}× подряд без зелёной проверки. Прогони точечный тест или проверь гипотезу, прежде чем править снова.`;
+    appendSoftWarning(
+      c,
+      en
+        ? `BURNCAP THRASHING WARNING: \`${base}\` has been edited ${nextCount}× without a passing test/check. Run a targeted test or verify your root-cause hypothesis before editing again.`
+        : `BURNCAP ПРЕДУПРЕЖДЕНИЕ: файл \`${base}\` правлен уже ${nextCount}× подряд без зелёной проверки. Прогони точечный тест или проверь гипотезу, прежде чем править снова.`,
+    );
   }
 
   saveState(stateFile, state);
@@ -254,7 +282,7 @@ export function handleThrashingPreTool(input, opts = {}) {
  */
 export function handleThrashingPostTool(input, opts = {}) {
   const settings = opts.settings || loadBurnCapSettings();
-  if (!settings?.thrashingGuardEnabled) return {};
+  if (resolveGuardMode(settings, 'thrashingGuard') === 'off') return {};
 
   const stateFile = opts.stateFile || DEFAULT_STATE_FILE;
   const now = opts.now ?? Date.now();
@@ -315,7 +343,7 @@ export function handleThrashingPostTool(input, opts = {}) {
  */
 export function handleThrashingPreInvocation(input, opts = {}) {
   const settings = opts.settings || loadBurnCapSettings();
-  if (!settings?.thrashingGuardEnabled) return {};
+  if (resolveGuardMode(settings, 'thrashingGuard') === 'off') return {};
 
   const stateFile = opts.stateFile || DEFAULT_STATE_FILE;
   const convId = String(input?.conversation_id || input?.conversationId || 'unknown');

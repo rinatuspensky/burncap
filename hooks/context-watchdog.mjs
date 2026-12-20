@@ -10,7 +10,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadBurnCapSettings, getModelPricingInfo, evaluateSessionReset } from '../core/index.mjs';
+import {
+  loadBurnCapSettings,
+  getModelPricingInfo,
+  evaluateSessionReset,
+  resolveGuardMode,
+  recordGuardEvent,
+} from '../core/index.mjs';
 import { resolveTranscriptPath, readTranscriptStats } from './watchdog/transcript-stats.mjs';
 import { checkLargeUserPayload } from './watchdog/payload-guard.mjs';
 import { buildHardStopBanner, buildAlertInstruction, buildModelSwitchWarning } from './watchdog/messages.mjs';
@@ -176,9 +182,22 @@ try {
   const burncapSettings = loadBurnCapSettings();
 
   // Large user file upload / paste guard: fires on turn start (invocationNum === 0) even in a fresh chat
-  if (invocationNum === 0 && !OVERRIDE_RE.test(userText)) {
+  const fileGuardMode = resolveGuardMode(burncapSettings, 'fileGuard');
+  if (invocationNum === 0 && fileGuardMode !== 'off' && !OVERRIDE_RE.test(userText)) {
     const payloadBanner = checkLargeUserPayload(String(input?.lastUserInput || ''), userText, burncapSettings);
     if (payloadBanner) {
+      if (fileGuardMode === 'warn') {
+        recordGuardEvent({ guard: 'fileGuard', mode: 'warn', action: 'warn', rule: 'large_user_payload' });
+        if (burncapSettings.chatWarningsEnabled) {
+          respond({
+            injectSteps: [{ systemMessage: { systemMessage: payloadBanner } }],
+          });
+        } else {
+          respond({});
+        }
+        process.exit(0);
+      }
+      recordGuardEvent({ guard: 'fileGuard', mode: 'block', action: 'block', rule: 'large_user_payload' });
       state[convId] = {
         ...prev,
         lastCheckpointStep,
@@ -204,6 +223,29 @@ try {
   const yellowWindow = Math.round(hardStopWindow * yellowRatio);
   const redWindow = Math.round(hardStopWindow * RED_RATIO);
   const hardStopSteps = isHeavyModel ? HARD_STOP_STEPS_HEAVY : HARD_STOP_STEPS_LIGHT;
+
+  // One-time soft reminder on heavy models (opt-in only via burncapSettings.enableModelDiet === true)
+  if (burncapSettings.enableModelDiet === true && invocationNum === 0 && isHeavyModel && !prev.heavyModelWarned) {
+    state[convId] = { ...prev, heavyModelWarned: true };
+    saveState(state);
+    const dietLang = burncapSettings.lang === 'en' ? 'en' : burncapSettings.lang === 'es' ? 'es' : 'ru';
+    const dietMessage =
+      dietLang === 'en'
+        ? '[Model Diet] A heavy model is active. If this task is a routine edit, UI tweak, git command, test run, or summary (not architecture or a complex bug), add one short reminder to switch to a lighter model.'
+        : dietLang === 'es'
+          ? '[Model Diet] Hay un modelo pesado activo. Si la tarea es una edición rutinaria, ajuste de UI, git, pruebas o resumen (no arquitectura ni un bug complejo), añade una breve línea recordando cambiar a un modelo más ligero.'
+          : '[Model Diet] Активна тяжёлая модель. Если текущая задача — обычная правка, UI, git, тесты или сводка (а не архитектура или сложный баг), добавь 1 короткую строку-напоминание переключиться на более лёгкую модель.';
+    respond({
+      injectSteps: [
+        {
+          systemMessage: {
+            systemMessage: dietMessage,
+          },
+        },
+      ],
+    });
+    process.exit(0);
+  }
 
   // Soft brake: if the previous user turn hit hard_stop, any next fresh user message
   // automatically snoozes hard-stop for +45K tokens / +25 steps (no magic keyword needed).
@@ -233,12 +275,17 @@ try {
   const allowStepFallback = currentWindow === 0 && (!transcriptPath || plannerCallsSinceCompact > 0);
   const isBackgroundWakeup = invocationNum === 0 && !isFreshUserTurn;
   const canHardStop = !isBackgroundWakeup && !sameUserTurnAsLastHardStop;
+  const contextGuardMode = resolveGuardMode(burncapSettings, 'contextGuard');
   const overHardCap =
     currentWindow > 0 ? currentWindow >= hardStopWindow : allowStepFallback && effectiveSteps >= hardStopSteps;
-  const isHardStop = canHardStop && !snoozed && overHardCap;
+  const rawHardStop = canHardStop && !snoozed && overHardCap;
+  const isHardStop = contextGuardMode === 'block' && rawHardStop;
+  const isHardStopWarn = contextGuardMode === 'warn' && rawHardStop;
   const isRed =
     !isHardStop &&
-    (overHardCap || (currentWindow > 0 ? currentWindow >= redWindow : allowStepFallback && effectiveSteps >= RED_STEPS));
+    (isHardStopWarn ||
+      overHardCap ||
+      (currentWindow > 0 ? currentWindow >= redWindow : allowStepFallback && effectiveSteps >= RED_STEPS));
   const fatiguedYellow =
     preferNewChat &&
     (currentWindow >= Math.round(hardStopWindow * 0.5) ||
@@ -320,6 +367,7 @@ try {
   // Hard-stop terminates immediately on turn start (with 0 LLM tokens spent)
   // NOTE: Uses errorMessage (no metadata map) to avoid Antigravity ScrubInternalFields protojson panic on metadata.user_markdown.
   if (isHardStop) {
+    recordGuardEvent({ guard: 'contextGuard', mode: 'block', action: 'block', rule: 'context_hard_stop' });
     state[convId] = {
       ...prev,
       tier: 'hard_stop',
@@ -344,12 +392,6 @@ try {
     process.exit(0);
   }
 
-  // User disabled WARNING/CAUTION chat callouts in BurnCap settings
-  if (!burncapSettings.chatWarningsEnabled) {
-    respond({});
-    process.exit(0);
-  }
-
   const targetTier = isRed ? 'red' : 'yellow';
   const escalated = prev.tier !== targetTier && !(prev.tier === 'red' && targetTier === 'yellow');
   const cooldownElapsed = !prev.lastNoticeAt || Date.now() - prev.lastNoticeAt >= REPEAT_MIN_MS;
@@ -359,6 +401,27 @@ try {
       (currentWindow > 0 && currentWindow - (prev.window || 0) >= REPEAT_WINDOW_DELTA));
 
   if (!escalated && !grewEnough) {
+    respond({});
+    process.exit(0);
+  }
+
+  if (isHardStopWarn) {
+    recordGuardEvent({ guard: 'contextGuard', mode: 'warn', action: 'warn', rule: 'context_hard_stop' });
+  }
+
+  // User disabled WARNING/CAUTION chat callouts in BurnCap settings
+  if (!burncapSettings.chatWarningsEnabled) {
+    if (isHardStopWarn) {
+      state[convId] = {
+        ...prev,
+        tier: targetTier,
+        steps: effectiveSteps,
+        window: currentWindow,
+        lastCheckpointStep,
+        lastNoticeAt: Date.now(),
+      };
+      saveState(state);
+    }
     respond({});
     process.exit(0);
   }

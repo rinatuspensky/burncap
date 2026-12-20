@@ -1,0 +1,33 @@
+name: 💡 Feature Request / Metric Idea
+description: Suggest a new token leak detector, metric, HUD improvement, or agent adapter
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What token leak or workflow pain are you hitting?
+      description: Describe the real situation where BurnCap could have saved quota or time.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed idea
+      description: What metric, guard, or UI hint would help?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Which tool do you use?
+      options:
+        - Google Antigravity
+        - OpenAI Codex
+        - Claude Code
+        - Cursor
+        - Other
+    validations:
+      required: false

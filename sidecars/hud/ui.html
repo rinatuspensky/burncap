@@ -112,33 +112,59 @@
       <div class="cfg-hint" id="cfg-guard-desc" style="margin-bottom:10px">Остановит отправку тяжёлого файла до списания токенов. Действует сразу.</div>
       <div class="cfg-row">
         <div class="cfg-label">
-          <span class="cfg-title" id="cfg-guard-enable-lbl">Включить защиту</span>
+          <span class="cfg-title" id="cfg-guard-enable-lbl">Большие файлы (PDF / медиа / вложения)</span>
           <span class="cfg-hint" id="cfg-guard-enable-hint">Пауза при загрузке в чат и запрос при чтении тяжёлых PDF/медиа</span>
         </div>
-        <label class="cfg-toggle">
-          <input type="checkbox" id="cfg-file-guard" checked />
-          <span class="cfg-slider"></span>
-        </label>
+        <div class="cfg-guard-ctrl">
+          <span class="cfg-warn-badge hidden" id="cfg-stat-fileGuard"></span>
+          <select class="cfg-guard-select" id="cfg-file-guard-mode">
+            <option value="block">Блокировать</option>
+            <option value="warn">Предупреждать</option>
+            <option value="off">Выкл</option>
+          </select>
+        </div>
       </div>
       <div class="cfg-row">
         <div class="cfg-label">
           <span class="cfg-title" id="cfg-antibloat-lbl">Защита от перекорма (файлы, дампы, SQL)</span>
           <span class="cfg-hint" id="cfg-antibloat-hint">Стоп при чтении файлов >20 КБ целиком, сырых дампов/JSON и SQL без LIMIT</span>
         </div>
-        <label class="cfg-toggle">
-          <input type="checkbox" id="cfg-anti-bloat-guard" checked />
-          <span class="cfg-slider"></span>
-        </label>
+        <div class="cfg-guard-ctrl">
+          <span class="cfg-warn-badge hidden" id="cfg-stat-antiBloatGuard"></span>
+          <select class="cfg-guard-select" id="cfg-anti-bloat-mode">
+            <option value="block">Блокировать</option>
+            <option value="warn">Предупреждать</option>
+            <option value="off">Выкл</option>
+          </select>
+        </div>
       </div>
       <div class="cfg-row">
         <div class="cfg-label">
           <span class="cfg-title" id="cfg-thrashing-lbl">Защита от зацикливания и длинного вывода</span>
           <span class="cfg-hint" id="cfg-thrashing-hint">Стоп при 3–5 правках/ошибках подряд и диета вывода терминала (>12 КБ)</span>
         </div>
-        <label class="cfg-toggle">
-          <input type="checkbox" id="cfg-thrashing-guard" checked />
-          <span class="cfg-slider"></span>
-        </label>
+        <div class="cfg-guard-ctrl">
+          <span class="cfg-warn-badge hidden" id="cfg-stat-thrashingGuard"></span>
+          <select class="cfg-guard-select" id="cfg-thrashing-mode">
+            <option value="block">Блокировать</option>
+            <option value="warn">Предупреждать</option>
+            <option value="off">Выкл</option>
+          </select>
+        </div>
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
+          <span class="cfg-title" id="cfg-context-guard-lbl">Стоп при переполнении окна</span>
+          <span class="cfg-hint" id="cfg-context-guard-hint">Останавливает ход до вызова модели, когда окно перерастает порог</span>
+        </div>
+        <div class="cfg-guard-ctrl">
+          <span class="cfg-warn-badge hidden" id="cfg-stat-contextGuard"></span>
+          <select class="cfg-guard-select" id="cfg-context-guard-mode">
+            <option value="block">Блокировать</option>
+            <option value="warn">Предупреждать</option>
+            <option value="off">Выкл</option>
+          </select>
+        </div>
       </div>
       <div class="cfg-row">
         <div class="cfg-label">
@@ -199,6 +225,16 @@
         </div>
         <label class="cfg-toggle">
           <input type="checkbox" id="cfg-model-switch-guard" checked />
+          <span class="cfg-slider"></span>
+        </label>
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">
+          <span class="cfg-title" id="cfg-model-diet-lbl">Диета моделей</span>
+          <span class="cfg-hint" id="cfg-model-diet-hint">Напоминать переключиться на лёгкую модель для простых задач</span>
+        </div>
+        <label class="cfg-toggle">
+          <input type="checkbox" id="cfg-model-diet" />
           <span class="cfg-slider"></span>
         </label>
       </div>

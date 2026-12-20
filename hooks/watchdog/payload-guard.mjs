@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveGuardMode } from '../../core/guard-modes.mjs';
 
 const PDF_DOC_EXT_RE = /\.(pdf|docx?|xlsx?|pptx?)$/i;
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|tiff?|heic)$/i;
@@ -62,7 +63,7 @@ export function extractAttachedFilePaths(rawLastInput) {
  * @returns {string|null}
  */
 export function checkLargeUserPayload(rawLastInput, userText, settings) {
-  if (!settings?.fileGuardEnabled) return null;
+  if (resolveGuardMode(settings, 'fileGuard') === 'off') return null;
 
   const maxTextBytes = Math.round((settings.maxTextKb || 40) * 1024);
   const maxPdfBytes = Math.round((settings.maxPdfMb || 2) * 1024 * 1024);

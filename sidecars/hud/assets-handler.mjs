@@ -22,6 +22,7 @@ const JS_BUNDLE_ORDER = [
   'render-chat.js',
   'render-today.js',
   'ai-ignore-panel.js',
+  'settings-panel.js',
   'app.js',
 ];
 

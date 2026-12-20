@@ -120,6 +120,18 @@ export function applyStaticI18n() {
   setText('cfg-antibloat-hint', 'antiBloatHint');
   setText('cfg-thrashing-lbl', 'thrashingLbl');
   setText('cfg-thrashing-hint', 'thrashingHint');
+  setText('cfg-context-guard-lbl', 'contextGuardLbl');
+  setText('cfg-context-guard-hint', 'contextGuardHint');
+  for (const selId of ['cfg-file-guard-mode', 'cfg-anti-bloat-mode', 'cfg-thrashing-mode', 'cfg-context-guard-mode']) {
+    const gSel = document.getElementById(selId);
+    if (!gSel) continue;
+    gSel.title = tr('guardModeSelectTip');
+    if (gSel.options.length >= 3) {
+      gSel.options[0].textContent = tr('guardModeBlock');
+      gSel.options[1].textContent = tr('guardModeWarn');
+      gSel.options[2].textContent = tr('guardModeOff');
+    }
+  }
   setText('cfg-text-lbl', 'textLbl');
   const kbEl = document.getElementById('cfg-max-text-kb');
   const kbVal = Math.max(1, Number(kbEl?.value || 40) || 40);
@@ -145,6 +157,10 @@ export function applyStaticI18n() {
   }
   setText('cfg-model-switch-lbl', 'modelSwitchLbl');
   setText('cfg-model-switch-hint', 'modelSwitchHint');
+  setText('cfg-model-diet-lbl', 'modelDietLbl');
+  setText('cfg-model-diet-hint', 'modelDietHint');
+  const mdEl = document.getElementById('cfg-model-diet');
+  if (mdEl) mdEl.title = tr('modelDietTip');
   setText('cfg-chat-warnings-lbl', 'chatWarningsLbl');
   setText('cfg-chat-warnings-hint', 'chatWarningsHint');
   setText('cfg-save', 'btnSave');
